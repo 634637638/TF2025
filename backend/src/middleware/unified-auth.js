@@ -749,6 +749,8 @@ const PERMISSION_ACTIONS = new Set([
   'approve',
   'arrival',
   'upload',
+  'photo-upload',
+  'photo-delete',
   'manage',
   'export',
   'import',

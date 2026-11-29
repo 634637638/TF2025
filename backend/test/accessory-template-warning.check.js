@@ -32,7 +32,8 @@ test('模板预警迁移先备份，只增加字段且可重入，保留原资�
 test('模板预警允许0且拒绝小数负数和超范围，入库不能覆盖模板值', async () => {
   const product = { id: 5, name: '模板', status: 1, min_stock: 3 }
   let threshold
-  const connection = { async beginTransaction() {}, async commit() {}, async rollback() {} }
+  const stockInFixture = require('./helpers/accessory-stock-in')
+  const connection = { execute: stockInFixture.createSequenceExecutor(), async beginTransaction() {}, async commit() {}, async rollback() {} }
   const repository = {
     async withConnection(fn) { return fn(connection) },
     async getReference(id) { return { id, status: 1 } },
@@ -42,7 +43,7 @@ test('模板预警允许0且拒绝小数负数和超范围，入库不能覆盖�
     async updateAccessoryStock(id, store, quantity, operation, minStock) { threshold = minStock },
     async getAccessoryStock() { return {} }
   }
-  require('./helpers/accessory-stock-in')(repository, () => [])
+  stockInFixture(repository, () => [])
   const service = new Service({ repository, inventoryService: inventoryFixture({}) })
   assert.equal((await service.validateProduct({ min_stock: 0 })).min_stock, 0)
   for (const value of [-1, 0.1, 10000, true, '3']) await assert.rejects(service.validateProduct({ min_stock: value }), { code: 'VALIDATION_ERROR' })

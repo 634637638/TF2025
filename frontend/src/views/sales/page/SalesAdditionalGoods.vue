@@ -22,6 +22,7 @@
           />
           <SearchActionButton
             :loading="loading"
+            :show-loading="false"
             :disabled="disabled || !storeId"
             @click="searchCatalogNow"
           >
@@ -55,13 +56,13 @@
         aria-label="商品检索"
       >
         <div
-          v-tf-loading="{ active: loading, text: '正在检索本店商品...' }"
+          v-tf-loading="{ active: loading && options.length > 0, text: catalogLoadingText }"
           class="cashier-products tf-scrollbar-hidden"
           @scroll.passive="handleCatalogScroll"
         >
           <SectionLoading
             v-if="loading && !options.length"
-            text="正在检索本店商品..."
+            :text="catalogLoadingText"
           />
           <DataEmptyState
             v-else-if="!options.length && !failed"
@@ -157,7 +158,6 @@
         <div class="tf-dialog-toolbar">
           <SearchActionButton
             v-if="failed"
-            :loading="loading"
             :disabled="disabled"
             @click="load()"
           >
@@ -165,8 +165,7 @@
           </SearchActionButton>
           <el-button
             v-else-if="options.length < total"
-            :loading="loading"
-            :disabled="disabled"
+            :disabled="disabled || loading"
             @click="loadMore"
           >
             加载更多
@@ -645,6 +644,7 @@ const notices = useNotification(), requests = useLatestRequest()
 const saleType = ref<'sale' | 'gift'>(props.saleOnly || canCreate.value ? 'sale' : 'gift')
 const selectedKey = ref<string>(), linkedPhoneId = ref<number | undefined>(props.phones.length === 1 ? props.phones[0].phone_id : undefined)
 const options = ref<CheckoutGoodsOption[]>([]), loading = ref(false), failed = ref(false), total = ref(0)
+const catalogLoadingText = '正在检索本店商品...'
 let keyword = '', page = 0
 const selectedOption = computed(() => options.value.find(row => keyOf(row) === selectedKey.value))
 const reservedStock = computed(() => {

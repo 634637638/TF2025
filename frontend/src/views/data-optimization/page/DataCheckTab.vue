@@ -6,16 +6,11 @@
         v-if="canViewField('check.action_check_all')"
         type="primary"
         :disabled="loading"
-        :loading="loading"
+        :loading="loading && !(viewMode === 'all' && canViewField('check.all_data_table'))"
         @click="handleCheckAll"
       >
-        <template v-if="loading">
-          检查中...
-        </template>
-        <template v-else>
-          <i class="fas fa-search" />
-          <span>综合检查</span>
-        </template>
+        <i class="fas fa-tasks" />
+        综合检查
       </el-button>
       <el-button
         v-if="canViewField('check.action_statistics')"

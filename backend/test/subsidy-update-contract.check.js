@@ -64,7 +64,7 @@ test('subsidy update service persists canonical fields, mirrors sale date and in
     customer_name: '李四',
     customer_phone: '13800000000',
     imei2: '',
-    sale_time: '2026-11-07',
+    sale_time: '2026-11-07 15:35:45',
     sale_price: '1200',
     store_id: 3,
     apply_time: '2026-11-01T12:00:00',
@@ -79,10 +79,27 @@ test('subsidy update service persists canonical fields, mirrors sale date and in
   assert.ok(fields.includes('handler_name = NULL'))
   assert.ok(!fields.includes('updated_at = NOW()'))
   assert.ok(values.includes('1200.00'))
-  assert.equal(values[3], null)
+  assert.equal(values[fields.indexOf('imei2 = ?')], null)
   assert.ok(values.includes('2026-11-01 00:00:00'))
-  assert.deepEqual(events.find(event => event[0] === 'phone-sale-time'), ['phone-sale-time', 12, '2026-11-07 00:00:00'])
+  assert.equal(values[fields.indexOf('sale_time = ?')], '2026-11-07 15:35:45')
+  assert.deepEqual(events.find(event => event[0] === 'phone-sale-time'), ['phone-sale-time', 12, '2026-11-07 15:35:45'])
   assert.deepEqual(events.at(-1), ['cache', '/subsidy'])
+})
+
+test('国补同一天的编辑保留原销售时分秒，也不改写关联手机', async () => {
+  const service = new Service({
+    repository: {
+      async withTransaction(operation) { return operation(this) },
+      async findExisting() { return { store_id: 1, sale_time: '2026-11-07 15:35:45' } },
+      async updateSubsidy(id, fields, values) {
+        assert.deepEqual([id, fields, values], ['9', ['remarks = ?'], ['更新备注']])
+      },
+      async getPhotoDirectoryNamingInput() { return null }
+    },
+    invalidateCache() {}
+  })
+  const result = await service.update('9', { sale_time: '2026-11-07', remarks: '更新备注' }, scopedActor)
+  assert.equal(result.status, 200)
 })
 
 test('国补编辑非法资料或店铺不产生客户、国补、文件和缓存副作用', async () => {

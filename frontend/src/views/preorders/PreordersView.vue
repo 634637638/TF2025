@@ -21,7 +21,6 @@
           <el-button
             type="info"
             class="tf-button--refresh"
-            :loading="refreshing"
             :disabled="refreshing"
             @click="handleRefresh"
           >
@@ -116,6 +115,7 @@
       <UnifiedSearchPanel
         v-model:expanded="searchExpanded"
         :loading="loading"
+        :show-loading="false"
         @search="handlePreorderSearch"
         @reset="resetPreorderSearch"
       >
@@ -1278,8 +1278,7 @@ const showStatsCards = computed(() => (
 
 // 状态
 const activeTab = ref('new')
-const { loading } = useLoadingState()
-loading.value = true
+const { loading } = useLoadingState(true)
 const refreshing = ref(false)
 const matchedStatus = ref('all')
 const isMobile = ref(isCurrentMobileViewport())

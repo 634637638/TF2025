@@ -51,6 +51,7 @@
     <UnifiedSearchPanel
       v-model:expanded="searchExpanded"
       :loading="loading"
+      :show-loading="false"
       @search="handleSearch"
       @reset="handleReset"
     >
@@ -539,8 +540,7 @@ const showActionColumn = computed(() => shouldShowActionColumn(
   [canEdit.value, canDelete.value]
 ))
 
-const { loading } = useLoadingState()
-loading.value = true
+const { loading } = useLoadingState(true)
 const submitting = ref(false)
 const searchExpanded = ref(false)
 const editDialogVisible = ref(false)

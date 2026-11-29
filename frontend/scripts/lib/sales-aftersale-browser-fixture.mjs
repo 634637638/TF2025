@@ -55,9 +55,44 @@ async function check(page, text) {
 
 export async function verifyPhoneReturn(page, scenario, capture) {
   const collection = scenario === 'phone-collection'
-  await page.waitForFunction(() => document.body.textContent.includes('商品退货门店') && !document.body.textContent.includes('正在读取接收门店'))
-  assert.deepEqual(await page.$$eval('.checkout-return-checklist h3', elements => elements.map(element => element.textContent)),
-    ['存在收费-赠送商品', '商品退货门店'])
+  await page.waitForFunction(() => document.body.textContent.includes('退货门店') && !document.body.textContent.includes('正在读取接收门店'))
+  const dialogSelector = '.el-dialog.query-return-stock-dialog'
+  await page.waitForFunction(() => document.getAnimations().every(animation =>
+    animation.playState !== 'running' || animation.effect.getComputedTiming().iterations === Infinity))
+  assert.deepEqual(await page.$$eval(`${dialogSelector} .el-dialog__footer button`, buttons => buttons.map(button => button.textContent.trim())),
+    ['取消', '价格核算', '确认退货'], '联合退货操作使用弹窗底栏')
+  assert.equal(await page.$eval(dialogSelector, dialog => dialog.querySelectorAll('.el-dialog__body .tf-dialog-actions').length), 0)
+  const footerPosition = await page.$eval(dialogSelector, dialog => {
+    const body = dialog.querySelector('.el-dialog__body'), footer = dialog.querySelector('.el-dialog__footer')
+    const previous = body.scrollTop
+    const before = footer.getBoundingClientRect()
+    body.scrollTop = body.scrollHeight
+    const after = footer.getBoundingClientRect()
+    body.scrollTop = previous
+    return { stable: Math.abs(before.top - after.top) < 1, atBottom: Math.abs(before.bottom - dialog.getBoundingClientRect().bottom) < 2 }
+  })
+  assert.deepEqual(footerPosition, { stable: true, atBottom: true })
+  const sections = await page.$$eval(`${dialogSelector} .tf-query-modal-section`, elements => elements.map(element => {
+    const { left, right, top, bottom } = element.getBoundingClientRect()
+    const { backgroundImage, borderRadius, borderTopWidth } = getComputedStyle(element)
+    return {
+      title: element.querySelector('[role="heading"]').textContent.trim(),
+      labels: [...element.querySelectorAll('.el-form-item__label')].map(label => label.textContent.trim()),
+      left, right, top, bottom, backgroundImage, borderRadius, borderTopWidth
+    }
+  }))
+  assert.deepEqual(sections.map(section => section.title), ['设备信息', '存在收费-赠送商品', '退货门店'])
+  const [device, goods, store] = sections
+  assert.deepEqual(store.labels, ['接收门店', '退货原因', '退货类型', '处理方式', '退货时间'])
+  assert.equal(await page.$eval(`${dialogSelector} textarea`, element => !!element.closest('.tf-query-modal-section')), false, '备注位于退货门店卡片下方')
+  assert.ok(parseFloat(device.borderTopWidth) > 0 && device.backgroundImage !== 'none')
+  for (const [previous, section] of [[device, goods], [goods, store]]) {
+    assert.ok(Math.abs(section.left - device.left) < 1 && Math.abs(section.right - device.right) < 1, '卡片边缘对齐')
+    assert.ok(section.top > previous.bottom, '相邻卡片留有间距')
+    assert.equal(section.borderTopWidth, device.borderTopWidth)
+    assert.equal(section.borderRadius, device.borderRadius)
+    assert.equal(section.backgroundImage, device.backgroundImage)
+  }
   assert.equal(await page.evaluate(() => /SO-ORIGINAL|数量已扣除此前|收费配件可保留或退回|未退回正常收费/.test(document.body.textContent)), false)
   assert.equal(await page.$$('button').then(async buttons => {
     for (const item of buttons) if (await item.evaluate(element => element.checkVisibility() && element.textContent.trim() === '确认退库')) return true
@@ -67,9 +102,20 @@ export async function verifyPhoneReturn(page, scenario, capture) {
   const cards = await page.$$('.return-accessory-card')
   assert.equal(cards.length, 2)
   const cardText = await page.$$eval('.return-accessory-card', elements => elements.map(element => element.textContent))
-  assert.ok(cardText[0].includes('购买数量 3') && cardText[0].includes('价格 20元'))
-  assert.ok(cardText[1].includes('赠送数量 3') && cardText[1].includes('价格 1×5元=5元'))
+  assert.ok(cardText[0].includes('商品名称 收费充电器') && cardText[0].includes('购买数量 3') && cardText[0].includes('价格 20元'))
+  assert.match(cardText[1], /赠送数量\s*剩余 0\s*已退 3\s*价格 5元/)
   assert.equal(await page.evaluate(() => document.body.textContent.includes('剩余赠品约定金额')), false)
+  const alignment = await cards[0].evaluate(card => {
+    const header = card.querySelector('.return-accessory-card__header')
+    const facts = card.querySelector('.return-accessory-card__facts')
+    const returned = card.querySelector('.return-accessory-card__return')
+    const bounds = [header, facts, returned].map(row => row.getBoundingClientRect())
+    const badgeHeight = facts.querySelector('.status-badge').getBoundingClientRect().height
+    const controlHeight = returned.querySelector('.el-input__wrapper').getBoundingClientRect().height
+    return { aligned: bounds.every(row => Math.abs(row.left - bounds[0].left) < 1),
+      sameHeight: Math.abs(badgeHeight - controlHeight) < 1 }
+  })
+  assert.deepEqual(alignment, { aligned: true, sameHeight: true }, '商品信息左对齐，徽章与输入框高度一致')
   const rows = cardText
   assert.ok(rows[0].includes('SN 无')); assert.ok(rows[1].includes('SN01、SN02、SN03'), '核对列显示原商品SN，包括已退SN')
   assert.equal(await page.evaluate(() => /0表示保留|正常收费/.test(document.body.textContent)), false)
@@ -83,10 +129,10 @@ export async function verifyPhoneReturn(page, scenario, capture) {
   await quantity.evaluate(element => element.select())
   await page.keyboard.type('3')
   await page.keyboard.press('Tab')
-  assert.equal(await page.$eval('.return-accessory-card__return-label', element => element.textContent.trim()), '退回数量 3')
+  assert.equal(await page.$eval('.return-accessory-card__return-label', element => element.textContent.trim()), '退回数量')
   const returnCardText = await page.$eval('.return-accessory-card', element => element.textContent)
-  assert.ok(returnCardText.includes('已退 0') && returnCardText.includes('剩余 3'), `历史已退数量和剩余数量保持原单状态: ${returnCardText}`)
-  assert.ok(returnCardText.includes('退回数量 3'), `本次编辑数量单独显示: ${returnCardText}`)
+  assert.match(returnCardText, /剩余 0\s*已退 3/, '退回输入即时更新卡片数量')
+  assert.equal(await quantity.evaluate(element => element.value), '3')
   assert.equal(await page.evaluate(() => document.body.textContent.includes('正常收费')), false, '全退不提示继续收费')
   await clickVisible(quantity)
   await quantity.evaluate(element => element.select())
@@ -103,6 +149,9 @@ export async function verifyPhoneReturn(page, scenario, capture) {
     break
   }
   await page.keyboard.press('Escape')
+  const giftText = await cards[1].evaluate(element => element.textContent)
+  assert.match(giftText, /赠送数量\s*剩余 1\s*已退 2/, '赠品SN选择即时更新卡片数量')
+  assert.match(giftText, /扣除5元/, '只对本次仍未退回的赠品扣款')
   assert.equal(await page.evaluate(() => document.body.textContent.includes('正常收费')), false)
   await checkBoundaries(page)
   await capture?.()

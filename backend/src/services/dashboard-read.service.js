@@ -7,6 +7,7 @@ const DashboardReadRepository = require('../repositories/dashboard-read.reposito
 const { isConnected } = require('../config/database')
 const { addDaysToDateKey, formatBeijingDate, getMonthDateRange, normalizeDateTime } = require('../utils/time')
 const { hasUnifiedPermission } = require('../middleware/unified-auth')
+const { getAttendanceAccessScope } = require('./access-control.service')
 const FieldAccessService = require('./field-access.service')
 const SalaryRecordService = require('./salary-record.service')
 const AttendanceService = require('./attendance.service')
@@ -22,7 +23,7 @@ const activitySources = [
     model_name: 'device_info.model',
     color_name: 'device_info.color',
     memory_size: 'device_info.memory'
-  }, ['time_info.apply_time', 'time_info.sale_time']],
+  }, ['time_info.created_at', 'time_info.apply_time', 'time_info.sale_time']],
   ['preorderActivities', 'preorders:view', 'preorders_preordersview', {
     customer_name: 'customer_info.customer_name',
     model_name: 'product_info.model_name',
@@ -34,9 +35,9 @@ const activitySources = [
 class DashboardReadService extends BaseService {
   constructor({ database, connected = isConnected, repository = new DashboardReadRepository({ database }),
     permissionCheck = hasUnifiedPermission, getFields = (userId, moduleKey) => new FieldAccessService({ moduleKey }).getPermissions(userId),
-    salary = SalaryRecordService, attendance = AttendanceService, now = formatBeijingDate } = {}) {
+    salary = SalaryRecordService, attendance = AttendanceService, attendanceScope = getAttendanceAccessScope, now = formatBeijingDate } = {}) {
     super()
-    Object.assign(this, { repository, connected, permissionCheck, getFields, salary, attendance, now })
+    Object.assign(this, { repository, connected, permissionCheck, getFields, salary, attendance, attendanceScope, now })
   }
 
   async getDashboardData(actor) {
@@ -110,7 +111,7 @@ class DashboardReadService extends BaseService {
     const today = this.now()
     const dayStart = `${today} 00:00:00`
     const nextDay = `${addDaysToDateKey(today, 1)} 00:00:00`
-    const sources = await Promise.all(activitySources.map(async ([method, permission, moduleKey, fieldMap, timeFields]) => {
+    const sources = await Promise.all([...activitySources.map(async ([method, permission, moduleKey, fieldMap, timeFields]) => {
       if (!await this.permissionCheck(actor, permission)) return []
       const { hiddenFields: hidden = [] } = await this.getFields(actor.id, moduleKey)
       if (timeFields.some(field => hidden.includes(field))) return []
@@ -122,7 +123,7 @@ class DashboardReadService extends BaseService {
         }
         return visible
       })
-    }))
+    }), this.getAttendanceActivities(actor, scope, sourceLimit)])
 
     const buildDescription = activity => {
       const productName = [activity.brand_name, activity.model_name]
@@ -142,12 +143,23 @@ class DashboardReadService extends BaseService {
       case 'repair':
         return `${activity.event_label || '维修动态'}：${productName || '设备'}`
       case 'subsidy':
+        if (activity.event_label === '新增国补') {
+          return `${activity.customer_name || '客户'}新增国补：${productName || '手机'} ${[activity.color_name, activity.memory_size].filter(Boolean).join(' ')} 一台`.replace(/\s+/g, ' ').trim()
+        }
         if (activity.event_label === '国补申报') {
           return `${activity.customer_name || '客户'}国补${productName || '手机'} ${[activity.color_name, activity.memory_size].filter(Boolean).join(' ')} 一台`.replace(/\s+/g, ' ').trim()
         }
         return `${activity.customer_name || '客户'}关联国补：${productName || '手机'} ${[activity.color_name, activity.memory_size].filter(Boolean).join(' ')} 一台`.replace(/\s+/g, ' ').trim()
       case 'preorder':
         return `${activity.customer_name || '客户'}预定了一台${productName || '手机'} ${[activity.color_name, activity.memory_size].filter(Boolean).join(' ')}`.replace(/\s+/g, ' ').trim()
+      case 'attendance': {
+        const employee = activity.employee_name || '员工'
+        const action = activity.self_submitted ? '申请' : '登记'
+        if (activity.record_type === 'monthly_leave') return `${employee}${action}休假`
+        if (activity.record_type === 'leave') return `${employee}${action}请假`
+        const hours = Number(activity.overtime_hours)
+        return `${employee}${action}加班${Number.isFinite(hours) && hours > 0 ? ` ${hours} 小时` : ''}`
+      }
       default:
         return '发生一项业务活动'
       }
@@ -173,6 +185,20 @@ class DashboardReadService extends BaseService {
         counts.set(type, count)
         return count <= sourceLimit
       })
+  }
+
+  async getAttendanceActivities(actor, scope, sourceLimit) {
+    const access = await this.attendanceScope(actor.id)
+    if (!access.canView) return []
+    const moduleKey = access.canViewAll ? 'attendance_attendanceview' : 'attendance_myattendanceview'
+    const { hiddenFields = [] } = await this.getFields(actor.id, moduleKey)
+    if (hiddenFields.includes('attendance.created_at') || hiddenFields.includes('attendance.record_type')) return []
+    const [rows] = await this.repository.attendanceActivities(sourceLimit, scope, access.canViewAll ? null : actor.id)
+    return rows.map(row => ({
+      ...row,
+      employee_name: hiddenFields.includes('attendance.employee_name') ? undefined : row.employee_name,
+      overtime_hours: hiddenFields.includes('attendance.overtime_hours') ? undefined : row.overtime_hours
+    }))
   }
 
   async getMyMonthlyStats(actor) {

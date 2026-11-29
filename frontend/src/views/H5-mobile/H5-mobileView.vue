@@ -41,10 +41,16 @@
       :class="{ 'with-header': showHeader, 'with-bottom-nav': showBottomNav }"
     >
       <router-view v-slot="{ Component }">
+        <KeepAlive v-if="keepProductList">
+          <component
+            :is="Component"
+            v-if="route.name === 'MobileProducts' && Component"
+          />
+        </KeepAlive>
         <component
           :is="Component"
-          v-if="Component"
-          :key="routeViewKey"
+          v-if="route.name !== 'MobileProducts' && Component"
+          :key="route.fullPath"
         />
       </router-view>
     </div>
@@ -115,9 +121,11 @@
     >
       <div class="service-info">
         <!-- 一行显示两个选项 -->
-        <div class="service-row">
+        <div
+          v-if="shopConfig.shop_phone && shopConfig.wechat_id"
+          class="service-row"
+        >
           <div
-            v-if="shopConfig.shop_phone"
             class="service-item phone-item"
             @click="callPhone"
           >
@@ -129,13 +137,12 @@
                 拨打
               </div>
               <div class="service-value">
-                {{ shopConfig.shop_phone }}
+                {{ formatPhone(shopConfig.shop_phone, '-') }}
               </div>
             </div>
           </div>
 
           <div
-            v-if="shopConfig.wechat_id"
             class="service-item wechat-item"
             @click="copyWechat"
           >
@@ -155,7 +162,7 @@
 
         <!-- 只有一个选项时居中显示 -->
         <div
-          v-if="shopConfig.shop_phone && !shopConfig.wechat_id"
+          v-else-if="shopConfig.shop_phone"
           class="service-single"
           @click="callPhone"
         >
@@ -167,14 +174,14 @@
               客服电话
             </div>
             <div class="info-value">
-              {{ shopConfig.shop_phone }}
+              {{ formatPhone(shopConfig.shop_phone, '-') }}
             </div>
           </div>
           <i class="fas fa-chevron-right info-arrow" />
         </div>
 
         <div
-          v-if="!shopConfig.shop_phone && shopConfig.wechat_id"
+          v-else-if="shopConfig.wechat_id"
           class="service-single"
           @click="copyWechat"
         >
@@ -193,7 +200,7 @@
         </div>
 
         <div
-          v-if="!shopConfig.shop_phone && !shopConfig.wechat_id"
+          v-else
           class="no-service"
         >
           <i class="fas fa-info-circle" />
@@ -209,7 +216,9 @@ import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
 import { getPublicConfig, type ShopConfig } from '@/api/shop-public'
+import { formatPhone } from '@/utils/format'
 import { storage } from '@/services/storage'
+import { H5_SESSION_EXPIRED_EVENT } from '@/utils/auth-session'
 import { logger } from '@/utils/logger'
 import { useNotification } from '@/composables/useNotification'
 const globalNotifications = useNotification()
@@ -255,7 +264,9 @@ const showBottomNav = computed(() => {
   return !hideBottomNavRoutes.some(path => route.path.startsWith(path))
 })
 
-const routeViewKey = computed(() => route.fullPath)
+const keepProductList = computed(() => (
+  route.name === 'MobileProducts' || route.path === '/m/product' || route.path.startsWith('/m/product/')
+))
 
 // 页面标题
 const pageTitle = computed(() => {
@@ -366,16 +377,25 @@ const handleCartStorageChange = (event: StorageEvent) => {
   cartCount.value = event.newValue ? parseInt(event.newValue, 10) || 0 : 0
 }
 
+const handleSessionExpired = () => {
+  if (route.name === 'MobileLogin' || route.name === 'MobileRegister') return
+
+  globalNotifications.warning('商城登录已失效，请重新登录')
+  void router.replace({ name: 'MobileLogin', query: { redirect: route.fullPath } })
+}
+
 onMounted(() => {
   loadConfig()
   updateCartCount()
 
   // 监听购物车变化
   window.addEventListener('storage', handleCartStorageChange)
+  window.addEventListener(H5_SESSION_EXPIRED_EVENT, handleSessionExpired)
 })
 
 onUnmounted(() => {
   window.removeEventListener('storage', handleCartStorageChange)
+  window.removeEventListener(H5_SESSION_EXPIRED_EVENT, handleSessionExpired)
 })
 
 // 暴露方法供子组件调用
@@ -386,144 +406,3 @@ defineExpose({
 
 <style scoped lang="scss" src="./styles/h5-mobile-view/shell.scss"></style>
 <style scoped lang="scss" src="./styles/h5-mobile-view/service-and-navigation.scss"></style>
-
-<style lang="scss">
-// 悬浮客服按钮（全局样式，确保在所有页面都能正常显示）
-.floating-service {
-  position: fixed;
-  bottom: var(--tf-service-float-bottom);
-  right: var(--tf-service-float-right);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: var(--tf-space-1);
-  cursor: pointer;
-  z-index: 1000;
-  animation: pulse 2s infinite;
-
-  @keyframes pulse {
-    0%, 100% {
-      transform: scale(1);
-    }
-    50% {
-      transform: scale(1.05);
-    }
-  }
-
-  .service-icon {
-    width: var(--tf-service-float-size);
-    height: var(--tf-service-float-size);
-    border-radius: var(--tf-radius-full);
-    background: linear-gradient(135deg, var(--tf-color-accent-green) 0%, var(--tf-color-green-accent) 100%);
-    box-shadow: 0 4px 16px rgba(0, 200, 83, 0.4);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    color: var(--color-bg-white);
-
-    i {
-      font-size: var(--tf-service-float-icon-size);
-    }
-  }
-
-  .service-text {
-    font-size: var(--tf-type-scale-12);
-    color: var(--tf-color-accent-green);
-    font-weight: 500;
-    background: rgba(255, 255, 255, 0.9);
-    padding: var(--tf-space-1) var(--tf-space-2);
-    border-radius: var(--tf-radius-full);
-    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
-  }
-}
-
-// 客服信息弹窗样式（全局样式）
-.service-info {
-  .info-item {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    padding: 16px;
-    background: var(--tf-color-surface-muted);
-    border-radius: 8px;
-    margin-bottom: 12px;
-    cursor: pointer;
-    transition: all 0.3s;
-
-    &:last-child {
-      margin-bottom: 0;
-    }
-
-    &:active {
-      background: var(--tf-color-border-muted);
-      transform: scale(0.98);
-    }
-
-    .info-icon {
-      width: 44px;
-      height: 44px;
-      border-radius: 50%;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      color: var(--color-bg-white);
-      flex-shrink: 0;
-
-      &.phone-icon {
-        background: linear-gradient(135deg, var(--tf-color-indigo-brand) 0%, var(--tf-color-purple-brand) 100%);
-      }
-
-      &.wechat-icon {
-        background: linear-gradient(135deg, var(--tf-color-accent-green) 0%, var(--tf-color-green-accent) 100%);
-      }
-
-      i {
-        font-size: var(--tf-type-scale-20);
-      }
-    }
-
-    .info-content {
-      flex: 1;
-      min-width: 0;
-
-      .info-label {
-        font-size: var(--tf-type-scale-12);
-        color: var(--text-secondary);
-        margin-bottom: 4px;
-      }
-
-      .info-value {
-        font-size: var(--tf-type-scale-15);
-        font-weight: 500;
-        color: var(--text-primary);
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-      }
-    }
-
-    .info-arrow {
-      color: var(--tf-color-gray-300-alt);
-      font-size: var(--tf-type-scale-14);
-      flex-shrink: 0;
-    }
-  }
-
-  .no-service {
-    text-align: center;
-    padding: 32px 16px;
-    color: var(--text-muted);
-
-    i {
-      font-size: var(--tf-type-scale-40);
-      margin-bottom: 12px;
-      opacity: 0.5;
-    }
-
-    p {
-      font-size: var(--tf-type-scale-14);
-      margin: 0;
-    }
-  }
-}
-</style>

@@ -100,7 +100,7 @@ class SalesPhoneReturnService extends SalesGoodsReturnService {
         Number(data.order.customer_id) !== Number(order.customer_id)) reject('关联商品不属于手机原单的真实换货链')
       let charge = null
       if (data.plan.item.sale_type === 'gift' && data.plan.remaining_quantity > 0) {
-        if (!row.charge_missing || !row.charge_confirmed) reject('赠品必须退回，或核对原单约定并确认未退扣款')
+        if (!row.charge_missing || !row.charge_confirmed) reject('请退回赠品，或按成交时销售价确认未退扣款')
         if (!await hasGoodsPermission(actor, 'gift', this.permissionCheck)) reject('缺少赠品未退扣款确认权限', 'PERMISSION_DENIED', 403)
         charge = planGiftCharge(data.plan, row.serial_numbers)
       } else if (row.charge_missing || row.charge_confirmed) reject('该商品不存在待扣款赠品，不能填写未退扣款确认')

@@ -379,7 +379,11 @@ class StockInService extends BaseService {
         if (existingRecords.length === 0) throw this.createError('入库记录不存在', 404)
         assertStoreInScope(storeScope, existingRecords[0].store_id)
 
-        const updateData = body
+        const updateData = { ...body }
+        if (updateData.inventory_time !== undefined) {
+          updateData.inventory_time = this.normalizeBusinessDateTime(updateData.inventory_time, undefined, existingRecords[0].inventory_time)
+          if (!updateData.inventory_time) throw this.createError('入库时间格式无效', 400)
+        }
         const updateFields = []
         const updateValues = []
         const fieldMap = [

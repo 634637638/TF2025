@@ -26,6 +26,8 @@
 
 国补无 IMEI 设备的 `national_subsidies.imei1` 允许为空。使用 `npm --prefix backend run migrate:subsidy-identifier-nullability` 预览，确认云端结构后追加 `-- --apply` 执行，迁移脚本会回读字段约束；只有没有空 IMEI1 记录时才允许使用 `-- --rollback` 回退。
 
+国补新增记录时间使用 `national_subsidies.created_at DATETIME NULL`，由新增服务按北京时间写到秒。使用 `npm --prefix backend run migrate:subsidy-created-at` 预览。经授权后带 `-- --apply --backup-file=<不公开的备份文件路径>` 执行，脚本独占创建表备份并核对旧列摘要。2026-11-28 云端已执行并回读，556 条原记录内容一致，新增列初始值均为空。应用回退时可保留这项兼容列和已记录时刻。首页读取契约见[首页活动与个人月度汇总](../backend/INDEX.md#首页活动与个人月度汇总)。
+
 相关入口：
 
 - 字段/API 契约：`backend/scripts/config/field-contracts.json`

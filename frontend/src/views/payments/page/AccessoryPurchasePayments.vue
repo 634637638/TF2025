@@ -96,6 +96,7 @@
     <UnifiedSearchPanel
       v-model:expanded="searchExpanded"
       :loading="loading"
+      :show-loading="false"
       @search="search"
       @reset="reset"
     >
@@ -268,7 +269,7 @@
             @click="clearPurchaseSelection"
           >
             <i class="fas fa-times" />
-            清空选择
+            清空
           </el-button>
           <el-button
             v-if="canBatchPay"
@@ -623,6 +624,7 @@
         >
           <el-date-picker
             v-model="form.payment_time"
+            v-bind="isMobile ? mobileFormDatePickerProps : {}"
             type="datetime"
             :format="TIME_FORMATS.DATETIME"
             :value-format="TIME_FORMATS.DATETIME"
@@ -688,33 +690,14 @@
       destroy-on-close
     >
       <div class="payment-details accessory-batch-payment-details">
-        <div class="details-info payment-summary-cards payment-summary-cards-four">
-          <div
-            v-if="visible('payment.supplier_name')"
-            class="info-row"
-          >
-            <label>供应商:</label>
-            <span>{{ batchSupplierName || '-' }}</span>
-          </div>
-          <div class="info-row">
-            <label>采购单:</label>
-            <span class="highlight">{{ selectedPurchaseRows.length }} 张</span>
-          </div>
-          <div
-            v-if="visible('payment.purchase_cost')"
-            class="info-row"
-          >
-            <label>商品货款:</label>
-            <span class="amount">¥{{ formatAmount(batchPurchaseAmount) }}</span>
-          </div>
-          <div
-            v-if="visible('purchase.quantity')"
-            class="info-row"
-          >
-            <label>采购数量:</label>
-            <span class="highlight">{{ batchPurchaseQuantity }} 件</span>
-          </div>
-        </div>
+        <SettlementSummary
+          :items="[
+            { label: '供应商', value: batchSupplierName || '-', visible: visible('payment.supplier_name'), tone: 'reference' },
+            { label: '采购单', value: selectedPurchaseRows.length + ' 张', tone: 'count' },
+            { label: '商品货款', value: '¥' + formatAmount(batchPurchaseAmount), visible: visible('payment.purchase_cost'), tone: 'amount' },
+            { label: '采购数量', value: batchPurchaseQuantity + ' 件', visible: visible('purchase.quantity'), tone: 'count' }
+          ]"
+        />
 
         <div class="batch-details-table">
           <div class="table-responsive payment-dialog-table-container">
@@ -828,6 +811,7 @@
             <label><i class="fas fa-calendar-day" />打款时间</label>
             <el-date-picker
               v-model="batchPaymentForm.payment_time"
+              v-bind="isMobile ? mobileFormDatePickerProps : {}"
               type="datetime"
               :format="TIME_FORMATS.DATETIME"
               :value-format="TIME_FORMATS.DATETIME"
@@ -1002,7 +986,9 @@
 
 <script setup lang="ts">
 import TableLoadingRow from '@/components/TableLoadingRow.vue'
+import { SettlementSummary } from '@/components/payment'
 import { useMobile } from '@/composables/mobile'
+import { mobileFormDatePickerProps } from '@/utils/element-plus-defaults'
 import { useMobileTableDetail } from '@/composables/useMobileTableDetail'
 import type { RecordDetailField } from '@/types/component'
 import { computed, reactive, ref, watch } from 'vue'

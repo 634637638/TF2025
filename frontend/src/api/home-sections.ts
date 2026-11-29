@@ -43,7 +43,7 @@ export interface HomeSectionProduct {
   imei?: string
   quality_grade?: string | number
   condition_grade?: string
-  memory_name?: string
+  memory_name?: string | null
 }
 
 export interface SearchProduct {

@@ -40,7 +40,7 @@
     <!-- 商品基本信息卡片 -->
     <div class="info-card">
       <h1 class="product-title">
-        {{ productData.brand_name }} {{ productData.model_name }} {{ productData.color_name }}
+        {{ productData.brand_name }} {{ productData.model_name }} {{ productData.color_name }} {{ selectedMemory?.name }}
       </h1>
     </div>
 
@@ -74,6 +74,11 @@
       </div>
       <div class="price-values">
         <span class="price-value inquire">电询</span>
+        <a
+          v-if="config.shop_phone"
+          class="price-value inquire inquiry-phone"
+          :href="`tel:${config.shop_phone}`"
+        >{{ formatPhone(config.shop_phone, '-') }}</a>
       </div>
     </div>
 
@@ -84,30 +89,26 @@
           <i class="fas fa-memory" />
           选择内存规格
         </h3>
-        <span class="required-mark">必选</span>
+        <span class="required-mark">{{ hasAvailableMemory ? '必选' : '暂无库存' }}</span>
       </div>
       <div class="memory-options">
-        <div
+        <el-button
           v-for="memory in productData.memories"
           :key="memory.id"
-          class="memory-option"
-          :class="{
-            active: selectedMemory?.id === memory.id,
-            disabled: memory.stock === 0
-          }"
+          class="memory-option tf-button--content tf-button--compact"
+          :aria-pressed="selectedMemory?.id === memory.id"
           @click="selectMemory(memory)"
         >
-          <div class="memory-info">
+          <span class="memory-info">
             <span class="memory-name">{{ memory.name }}</span>
-            <span class="memory-price">¥{{ formatAmount(memory.price) }}</span>
-          </div>
-          <div class="memory-check">
-            <i
-              v-if="selectedMemory?.id === memory.id"
-              class="fas fa-check"
-            />
-          </div>
-        </div>
+            <el-tag
+              size="small"
+              class="tf-tag--compact"
+              :type="memory.stock > 0 ? 'success' : 'info'"
+              :class="{ 'tf-tag--neutral': memory.stock <= 0 }"
+            >{{ memory.stock > 0 ? '有货' : '缺货' }}</el-tag>
+          </span>
+        </el-button>
       </div>
     </div>
 
@@ -147,20 +148,31 @@
                 />
               </div>
             </div>
-            <p
-              v-if="store.store_address"
-              class="store-address"
+            <div
+              v-if="store.store_address || store.store_phone"
+              class="store-contacts"
             >
-              <i class="fas fa-map-marker-alt" />
-              {{ store.store_address }}
-            </p>
-            <p
-              v-if="store.store_phone"
-              class="store-phone"
-            >
-              <i class="fas fa-phone" />
-              {{ store.store_phone }}
-            </p>
+              <span
+                v-if="store.store_address"
+                class="store-address"
+              >
+                <i
+                  class="fas fa-map-marker-alt fa-fw"
+                  aria-hidden="true"
+                />
+                {{ store.store_address }}
+              </span>
+              <span
+                v-if="store.store_phone"
+                class="store-phone"
+              >
+                <i
+                  class="fas fa-phone fa-fw"
+                  aria-hidden="true"
+                />
+                {{ formatPhone(store.store_phone, '-') }}
+              </span>
+            </div>
           </div>
         </div>
       </div>
@@ -236,7 +248,7 @@
           :disabled="!canPurchase"
           @click="buyNow"
         >
-          立即购买
+          {{ purchaseLabel }}
         </el-button>
       </template>
 
@@ -267,15 +279,16 @@ import { Pagination, Autoplay } from 'swiper/modules'
 import SectionLoading from '@/components/SectionLoading.vue'
 import 'swiper/css'
 import 'swiper/css/pagination'
-import { getPublicConfig, getStockDistribution, getProductDetail, getAggregatedProducts, type ProductDetail, type ShopConfig } from '@/api/shop-public'
+import { getPublicConfig, getStockDistribution, getProductDetail, getAggregatedProducts, type ShopConfig } from '@/api/shop-public'
 import type { AggregatedProduct, StockDistribution, StoreStock } from '@/api/shop-public'
 import { useCart } from '@/composables'
-import { formatAmount, formatImageUrl } from '@/utils/format'
+import { formatAmount, formatImageUrl, formatPhone } from '@/utils/format'
 import { storage } from '@/services/storage'
 import { H5_STORAGE_KEYS } from '@/constants/storage'
 import { logger } from '@/utils/logger'
 import { getRequestErrorMessage } from '@/utils/api-response'
 import { useNotification } from '@/composables/useNotification'
+import { useLatestRequest } from '@/composables/useLatestRequest'
 const globalNotifications = useNotification()
 
 // 注册 Swiper 模块
@@ -293,6 +306,7 @@ const loadSequence = ref(0)
 const config = ref<Partial<ShopConfig>>({ cart_enabled: true, direct_buy_enabled: true })
 const productData = ref<AggregatedProduct | null>(null)
 const stockDistribution = ref<StockDistribution | null>(null)
+const stockRequests = useLatestRequest()
 const selectedMemory = ref<AggregatedProduct['memories'][0] | null>(null)
 const selectedStore = ref<StoreStock | null>(null)
 
@@ -330,9 +344,16 @@ const productImages = computed(() => {
   return []
 })
 
-// 是否可以购买
-const canPurchase = computed(() => {
-  return selectedMemory.value && selectedMemory.value.stock > 0 && selectedStore.value
+const hasAvailableMemory = computed(() => productData.value?.memories.some(memory => memory.stock > 0) ?? false)
+const hasSelectedPrice = computed(() => (selectedMemory.value?.price ?? 0) > 0)
+const canPurchase = computed(() => hasSelectedPrice.value && Boolean(selectedStore.value?.items.length))
+const purchaseLabel = computed(() => {
+  if (selectedMemory.value && selectedMemory.value.stock <= 0) return '该规格缺货'
+  if (!hasAvailableMemory.value) return '暂无库存'
+  if (!selectedMemory.value) return '请选择内存规格'
+  if (!hasSelectedPrice.value) return '价格电询'
+  if (!canPurchase.value) return '请选择店铺'
+  return '立即购买'
 })
 
 // 是否可以加入购物车
@@ -342,15 +363,14 @@ const canAddToCart = computed(() => {
 
 // 价格显示计算属性
 const displayMinPrice = computed(() => {
-  if (!productData.value) return null
-  const price = Number(productData.value.min_price)
-  return price && price > 0 ? formatAmount(price) : null
+  const price = selectedMemory.value ? selectedMemory.value.price : Number(productData.value?.min_price)
+  return price !== null && price > 0 ? formatAmount(price) : null
 })
 
 const displayMaxPrice = computed(() => {
-  if (!productData.value) return null
-  const price = Number(productData.value.max_price)
-  return price && price > 0 ? formatAmount(price) : null
+  if (selectedMemory.value) return null
+  const price = Number(productData.value?.max_price)
+  return price > 0 ? formatAmount(price) : null
 })
 
 const routeProductKey = computed(() => JSON.stringify({
@@ -362,6 +382,7 @@ const routeProductKey = computed(() => JSON.stringify({
 }))
 
 const resetDetailState = () => {
+  stockRequests.cancelLatest()
   loading.value = true
   productData.value = null
   stockDistribution.value = null
@@ -418,7 +439,7 @@ const loadProductByTemplateId = async (templateId: number, sequence = loadSequen
   loading.value = true
   try {
     // 直接通过模板 ID 获取模板详情
-    const templateData = await getProductDetail(templateId) as ProductDetail & { template_name?: string, color_id?: number, memory_ids?: number[], price_options?: Array<{ memory_id: number, memory_name: string, display_price?: number, sale_price?: number, stock?: number }>, stock_count?: number, min_wholesale_price?: number }
+    const templateData = await getProductDetail(templateId, { useCache: false })
     if (sequence !== loadSequence.value) {
       return
     }
@@ -431,105 +452,32 @@ const loadProductByTemplateId = async (templateId: number, sequence = loadSequen
       return
     }
 
-    // 获取聚合商品数据以获得完整的库存信息
-    const result = await getAggregatedProducts({
+    const memories = (templateData.price_options ?? []).map(option => ({
+      id: option.memory_id,
+      name: option.memory_name,
+      price: option.sale_price,
+      stock: Number(option.stock) || 0
+    }))
+    const prices = memories.map(memory => memory.price ?? 0).filter(price => price > 0)
+    const templatePrice = Number(templateData.sale_price) || 0
+
+    productData.value = {
+      product_key: `${templateData.brand_id}-${templateData.model_id}-${templateData.color_id}-1`,
       brand_id: templateData.brand_id,
+      brand_name: templateData.brand_name,
       model_id: templateData.model_id,
-      color_id: templateData.color_id,
-      is_new: true,
-      page: 1,
-      page_size: 1
-    })
-    if (sequence !== loadSequence.value) {
-      return
-    }
-
-    // 使用聚合商品数据（包含库存信息），但使用模板数据的图片和价格
-    if (result.data && result.data.length > 0) {
-      const aggregatedData = result.data[0]
-
-      // 从 price_options 计算价格范围
-      const prices = (templateData.price_options || [])
-        .map(po => {
-          const price = Number(po.display_price || po.sale_price || 0)
-          return price
-        })
-        .filter((p: number) => p > 0)
-
-      // 优先使用独立的 H5 价格选项，没有选项时使用模板计算结果。
-      let calculatedMinPrice: number
-      let calculatedMaxPrice: number
-
-      if (prices.length > 0) {
-        calculatedMinPrice = Math.min(...prices)
-        calculatedMaxPrice = Math.max(...prices)
-      } else {
-        // price_options 为空，使用模板数据的价格
-        const templatePrice = Number(templateData.sale_price || templateData.min_wholesale_price || 0)
-        calculatedMinPrice = templatePrice
-        calculatedMaxPrice = templatePrice
-      }
-
-      productData.value = {
-        ...aggregatedData,
-        min_price: calculatedMinPrice,
-        max_price: calculatedMaxPrice,
-        images: templateData.images?.map(image => typeof image === 'string' ? image : image.image_url) || aggregatedData.images,
-        main_image: templateData.main_image || aggregatedData.main_image,
-        // 如果模板有价格选项，使用模板的价格，否则使用聚合数据的价格
-        memories: templateData.price_options?.map(po => ({
-          id: po.memory_id,
-          name: po.memory_name,
-          price: Number(po.display_price || po.sale_price || 0),
-          // 使用模板的库存数量，如果没有则使用聚合数据的总库存
-          stock: Number(po.stock || aggregatedData.total_stock || 0)
-        })) || aggregatedData.memories || []
-      }
-    } else {
-      // 如果没有聚合数据，使用模板数据（库存为0）
-      // 从 price_options 计算价格范围
-      const prices = (templateData.price_options || [])
-        .map(po => Number(po.display_price || po.sale_price || 0))
-        .filter((p: number) => p > 0)
-
-      // 优先使用独立的 H5 价格选项，没有选项时使用模板计算结果。
-      let calculatedMinPrice: number
-      let calculatedMaxPrice: number
-
-      if (prices.length > 0) {
-        calculatedMinPrice = Math.min(...prices)
-        calculatedMaxPrice = Math.max(...prices)
-      } else {
-        // price_options 为空，使用模板数据的价格
-        const templatePrice = Number(templateData.sale_price || templateData.min_wholesale_price || 0)
-        calculatedMinPrice = templatePrice
-        calculatedMaxPrice = templatePrice
-      }
-
-      productData.value = {
-        product_key: `${templateData.brand_id}-${templateData.model_id}-${templateData.color_id}-1`,
-        brand_id: templateData.brand_id,
-        brand_name: templateData.brand_name,
-        model_id: templateData.model_id,
-        model_name: templateData.model_name,
-        color_id: Number(templateData.color_id || 0),
-        color_name: templateData.color_name,
-        is_new: 1,
-        min_price: calculatedMinPrice,
-        max_price: calculatedMaxPrice,
-        total_stock: Number(templateData.stock_count || 0),
-        main_image: templateData.main_image,
-        images: templateData.images?.map(image => typeof image === 'string' ? image : image.image_url) || [],
-        template_id: templateId,
-        memory_ids: templateData.memory_ids,
-        memories: templateData.price_options?.map(po => ({
-          id: po.memory_id,
-          name: po.memory_name,
-          price: Number(po.display_price || po.sale_price || 0),
-          // 使用模板的库存数量，如果没有则使用总库存
-          stock: Number(po.stock || templateData.stock_count || 0)
-        })) || []
-      }
+      model_name: templateData.model_name,
+      color_id: Number(templateData.color_id || 0),
+      color_name: templateData.color_name,
+      is_new: 1,
+      min_price: prices.length ? Math.min(...prices) : templatePrice,
+      max_price: prices.length ? Math.max(...prices) : templatePrice,
+      total_stock: Number(templateData.stock_count || 0),
+      main_image: templateData.main_image,
+      images: templateData.images?.map(image => typeof image === 'string' ? image : image.image_url) || [],
+      template_id: templateId,
+      memory_ids: templateData.memory_ids,
+      memories
     }
   } catch (error) {
     if (sequence !== loadSequence.value) {
@@ -561,8 +509,11 @@ const loadProductByQuery = async (brandId: number, modelId: number, colorId: num
       return
     }
 
-    if (result.data.length > 0) {
-      productData.value = result.data[0]
+    const product = result.data[0]
+    if (product?.template_id) {
+      await loadProductByTemplateId(product.template_id, sequence)
+    } else if (product) {
+      productData.value = { ...product, memories: product.memories ?? [] }
     } else {
       globalNotifications.error('商品不存在')
       router.push('/m')
@@ -583,26 +534,35 @@ const loadProductByQuery = async (brandId: number, modelId: number, colorId: num
 
 // 选择内存规格
 const selectMemory = async (memory: AggregatedProduct['memories'][0]) => {
-  if (memory.stock === 0) {
-    globalNotifications.warning('该规格暂时缺货')
-    return
-  }
+  const product = productData.value
+  if (!product) return
 
   selectedMemory.value = memory
   selectedStore.value = null
+  stockDistribution.value = null
+  if (memory.stock <= 0) {
+    stockRequests.cancelLatest()
+    return
+  }
 
-  // 加载该内存规格的库存分布
+  const request = stockRequests.nextRequest()
   try {
     const result = await getStockDistribution({
-      brand_id: productData.value!.brand_id,
-      model_id: productData.value!.model_id,
-      color_id: productData.value!.color_id,
+      brand_id: product.brand_id,
+      model_id: product.model_id,
+      color_id: product.color_id,
       memory_id: memory.id,
-      is_new: Number(productData.value!.is_new) === 1
-    })
-    // 如果返回的是 axios 响应对象，取 data 属性
+      is_new: Number(product.is_new) === 1
+    }, { signal: request.signal, useCache: false })
+    if (!request.isLatest()) return
+    if (result.total_stock === 0 || result.stores.length === 0) {
+      memory.stock = 0
+      globalNotifications.warning('该规格暂时缺货')
+      return
+    }
     stockDistribution.value = result
   } catch (error) {
+    if (!request.isLatest()) return
     logger.error('获取库存分布失败:', error)
     globalNotifications.error('获取库存信息失败')
   }
@@ -615,7 +575,7 @@ const selectStore = (store: StoreStock) => {
 
 // 加入购物车
 const addToCart = async () => {
-  if (!canAddToCart.value || !selectedStore.value) {
+  if (!canPurchase.value || !canAddToCart.value || !selectedStore.value) {
     globalNotifications.warning('请先选择内存规格和店铺')
     return
   }
@@ -645,16 +605,14 @@ const addToCart = async () => {
 
 // 立即购买
 const buyNow = async () => {
-  if (!canPurchase.value || !selectedStore.value) {
+  const memory = selectedMemory.value
+  if (!canPurchase.value || !selectedStore.value || !memory || memory.price === null) {
     globalNotifications.warning('请先选择内存规格和店铺')
     return
   }
 
   // 选择该店铺的第一个库存商品
   const firstItem = selectedStore.value.items[0]
-
-  // 获取价格：优先使用内存选择的价格，否则使用商品价格
-  const priceValue = selectedMemory.value!.price ?? firstItem.sale_price
 
   // 构建商品数据
   const itemData = {
@@ -663,8 +621,8 @@ const buyNow = async () => {
     brand_name: productData.value!.brand_name,
     model_name: productData.value!.model_name,
     color_name: productData.value!.color_name,
-    memory_name: selectedMemory.value!.name,
-    salePrice: typeof priceValue === 'number' ? priceValue : parseFloat(priceValue as string) || 0,
+    memory_name: memory.name,
+    salePrice: memory.price,
     image: firstItem.image_url,
     // 添加店铺信息
     store_id: selectedStore.value.store_id,

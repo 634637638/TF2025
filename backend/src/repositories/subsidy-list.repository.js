@@ -11,10 +11,10 @@ class SubsidyListRepository {
     const whereClause = whereConditions.join(' AND ')
     const listQuery = `
       SELECT
-        id, sale_id, phone_id, customer_name, customer_phone, customer_idcard,
+        id, sale_id, phone_id, created_at, customer_name, customer_phone, customer_idcard,
         phone_brand, phone_model, phone_color, phone_memory, serial_number,
         imei1, imei2, sale_price,
-        DATE_FORMAT(sale_time, '%Y-%m-%d') as sale_time,
+        sale_time,
         store_id, store_name, salesman_name, subsidy_amount, subsidy_rate,
         DATE_FORMAT(apply_time, '%Y-%m-%d') as apply_time,
         apply_status,

@@ -36,7 +36,7 @@
 ## 数据、生命周期与反馈
 
 - API 和响应处理遵循 [API 规范](../guides/api-standards.md)，基础下拉选项使用既有 `reference-options` 等服务。
-- 首次页面请求由统一 API/路由的全局 Loading 负责，遵循统一延迟；首次表格不得叠加局部遮罩。已有数据刷新时保留内容，由 `v-tf-loading` 锁定表格区域。
+- 自动读取的首屏从首次渲染使用公共结果区占位，等待覆盖权限初始化和列表请求。已有数据刷新时保留内容，由 `v-tf-loading` 锁定表格区域。统一 API 和路由的全局反馈仍遵循统一延迟，并由公共 Loading 仲裁。
 - 顶部刷新使用独立 `refreshing` 和 `useRefreshData`，统一提示“数据刷新成功”或“刷新失败，请重试”；失败只由一层提示。完整分工见 [Loading 规范](global-loading-standard.md)。
 - 搜索、筛选、分页使用 [最新请求处理](latest-request-standard.md)，卸载时取消请求；共享缓存请求是否支持取消应以服务签名为准，不能假传 `signal`。
 - 被刷新函数必须在失败时抛出，不能捕获后当成功返回，导致公共刷新误报成功。
@@ -62,7 +62,8 @@
         <el-table v-tf-loading="loading" :data="rows">
           <el-table-column v-if="nameVisible" prop="name" label="品牌名称" />
           <template #empty>
-            <DataEmptyState v-if="!loading" description="暂无品牌" />
+            <TableLoadingRow v-if="loading" mode="block" text="正在读取品牌列表..." />
+            <DataEmptyState v-else description="暂无品牌" />
           </template>
         </el-table>
       </div>
@@ -72,6 +73,7 @@
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import TableLoadingRow from '@/components/TableLoadingRow.vue'
 import { useLoadingState } from '@/composables'
 import { usePagePermissions } from '@/composables/usePagePermissions'
 import { useRefreshData } from '@/composables/useRefreshData'

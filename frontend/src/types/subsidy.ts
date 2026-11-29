@@ -18,6 +18,7 @@ export interface NationalSubsidyExistingRecord {
 
 export interface NationalSubsidyRecord {
   id: number
+  created_at?: string | null
   sale_id?: number | null
   phone_id?: number | null
   customer_name?: string | null

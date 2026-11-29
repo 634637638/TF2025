@@ -350,8 +350,9 @@ import { normalizePhoneDigits } from '@/utils/security'
 import { storage } from '@/services/storage'
 import { H5_STORAGE_KEYS } from '@/constants/storage'
 import { tokenManager, userManager, getUserProfile, type AuthUser } from '@/api/auth'
+import { formatCustomerAddress } from '@/services/region-options'
 import { logger } from '@/utils/logger'
-import { getRequestErrorMessage } from '@/utils/api-response'
+import { getRequestErrorMessage, getRequestErrorStatus } from '@/utils/api-response'
 import { getShopPaymentOptions, isOnlinePaymentMethod } from '@/utils/shop-payment'
 import { useNotification } from '@/composables/useNotification'
 const globalNotifications = useNotification()
@@ -952,7 +953,11 @@ const loadUserDefaultAddress = async (forceRemote = false) => {
     }
 
     const profile = await getUserProfile()
-    const profileAddress = buildDefaultAddress(profile)
+    const profileAddress = buildDefaultAddress({
+      name: profile.name,
+      phone: profile.phone,
+      address: profile.address ? formatCustomerAddress(profile, Boolean(profile.region_version)) : ''
+    })
 
     if (profileAddress) {
       userDefaultAddress.value = profileAddress
@@ -966,6 +971,12 @@ const loadUserDefaultAddress = async (forceRemote = false) => {
       syncDefaultAddressToOrder(true)
     }
   } catch (error) {
+    if (getRequestErrorStatus(error) === 401) {
+      if (!tokenManager.isAuthenticated() && orderItems.value.length) {
+        storage.set(H5_STORAGE_KEYS.CHECKOUT_ITEMS, orderItems.value, 'session')
+      }
+      return
+    }
     logger.error('获取用户地址失败:', error)
 
     const fallbackAddress = buildDefaultAddress(storage.get<DeliveryAddress>(H5_STORAGE_KEYS.DEFAULT_ADDRESS, 'session'))

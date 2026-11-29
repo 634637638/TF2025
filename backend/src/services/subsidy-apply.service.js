@@ -4,6 +4,7 @@ const { resolveStoreScope, assertStoreInScope } = require('../utils/store-scope'
 
 const log = require('../utils/log')
 const { validateSubsidyInput } = require('../utils/subsidy-input')
+const { normalizeDateTime, isBeijingDateTime, getBeijingTimeString } = require('../utils/time')
 const { clearCache } = require('../middleware/cache')
 const SubsidyApplyRepository = require('../repositories/subsidy-apply.repository')
 const {
@@ -16,7 +17,7 @@ class SubsidyApplyService {
     repository = new SubsidyApplyRepository(),
     invalidateCache = clearCache,
     logger = log,
-    now = () => new Date()
+    now = getBeijingTimeString
   } = {}) {
     this.repository = repository
     this.invalidateCache = invalidateCache
@@ -48,6 +49,10 @@ class SubsidyApplyService {
         if (Number(input.sale_id) !== Number(sale.id) || Number(input.customer_id) !== Number(sale.customer_id)) {
           throw Object.assign(new Error('销售单或客户关联不一致'), { statusCode: 400 })
         }
+        const saleTime = normalizeDateTime(sale.sale_time, false)
+        if (!isBeijingDateTime(saleTime)) {
+          throw Object.assign(new Error('原销售记录缺少有效销售时间'), { statusCode: 400 })
+        }
         const existing = await this.repository.findByPhoneForUpdate(connection, input.phone_id)
         if (existing) {
           await connection.rollback()
@@ -78,7 +83,8 @@ class SubsidyApplyService {
           subsidy_photos: storedPhotos,
           subsidy_amount: input.subsidy_amount || 0,
           subsidy_rate: input.subsidy_rate || 15,
-          sale_time: this.normalizeSaleTime(input.sale_time),
+          sale_time: saleTime,
+          created_at: this.now(),
           handler_name: input.has_different_handler && input.handler_info ? input.handler_info.handler_name : null,
           handler_phone: input.has_different_handler && input.handler_info ? input.handler_info.handler_phone : null,
           handler_idcard: input.has_different_handler && input.handler_info ? input.handler_info.handler_idcard : null
@@ -91,7 +97,7 @@ class SubsidyApplyService {
           body: {
             success: true,
             message: '国补记录创建成功',
-            data: { id, apply_time: this.now(), apply_status: 'completed' }
+            data: { id, created_at: data.created_at, apply_time: null, apply_status: 'pending' }
           }
         }
       } catch (error) {
@@ -106,14 +112,6 @@ class SubsidyApplyService {
 
     if (result.status === 200) this.invalidateCache('/subsidy')
     return result
-  }
-
-  normalizeSaleTime(saleTime) {
-    if (!saleTime) return null
-    const dateMatch = String(saleTime).match(/(\d{4})-(\d{2})-(\d{2})/)
-    if (dateMatch) return `${dateMatch[1]}-${dateMatch[2]}-${dateMatch[3]} 00:00:00`
-    this.logger.warn('⚠️ 无法直接提取日期，保留原值:', saleTime)
-    return saleTime
   }
 }
 

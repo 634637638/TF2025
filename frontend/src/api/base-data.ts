@@ -63,12 +63,13 @@ export async function getPublicBrands(includeEmpty = false) {
 /**
  * 获取型号列表（公开）
  */
-export async function getPublicModels(brandId?: number, includeEmpty?: boolean) {
+export async function getPublicModels(brandId?: number, includeEmpty?: boolean, options?: { signal?: AbortSignal }) {
   const params: Record<string, unknown> = {}
   if (brandId) params.brand_id = brandId
   if (includeEmpty) params.include_empty = 'true'
   const response = await unifiedApi.get('/public/models', {
-    params: Object.keys(params).length > 0 ? params : undefined
+    params: Object.keys(params).length > 0 ? params : undefined,
+    ...options
   })
   return pickArray<Model>(response, ['models'])
 }

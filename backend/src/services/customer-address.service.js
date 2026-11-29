@@ -20,11 +20,12 @@ class CustomerAddressService extends BaseService {
     }
   }
 
-  async prepare(body, previous = {}) {
+  async prepare(body, previous = {}, { structured = false, ready } = {}) {
     const hasNewFields = NEW_LEVELS.some(field => Object.hasOwn(body, field))
     const changedParent = Boolean(previous.region_version) && LEVELS.slice(0, 2)
       .some(field => Object.hasOwn(body, field) && body[field] !== previous[field])
-    if (!hasNewFields && !changedParent) return {}
+    const changedRegion = structured && LEVELS.some(field => Object.hasOwn(body, field) && body[field] !== (previous[field] ?? ''))
+    if (!hasNewFields && !changedParent && !changedRegion) return {}
     for (const field of LEVELS) {
       if (body[field] !== undefined && (typeof body[field] !== 'string' || body[field].length > 100 || /[\u0000-\u001f]/.test(body[field]))) {
         throw this.createError('地区必须是100字以内的单行文本', 400)
@@ -37,10 +38,11 @@ class CustomerAddressService extends BaseService {
         for (const child of LEVELS.slice(index + 1)) if (!Object.hasOwn(body, child)) selection[child] = ''
       }
     }
-    if (NEW_LEVELS.every(field => selection[field] === (previous[field] ?? '')) && !changedParent) return {}
-    if (!(await this.capabilities()).ready) throw this.createError('五级地址字段尚未迁移，请联系管理员；原地址未改动', 409, 'ADDRESS_SCHEMA_REQUIRED')
+    if (NEW_LEVELS.every(field => selection[field] === (previous[field] ?? '')) && !changedParent && !changedRegion) return {}
+    if (!(ready ?? (await this.capabilities()).ready)) throw this.createError('五级地址字段尚未迁移，请联系管理员；原地址未改动', 409, 'ADDRESS_SCHEMA_REQUIRED')
     const resolved = await this.catalog.resolve(selection)
     return {
+      ...(structured ? { province: resolved.province || null, city: resolved.city || null } : {}),
       ...Object.fromEntries(NEW_LEVELS.map(field => [field, resolved[field] || null])),
       region_version: resolved.region_version,
       ...(!previous.region_version && previous.address && !previous.legacy_address ? { legacy_address: previous.address } : {})

@@ -14,7 +14,6 @@
               v-if="canView"
               class="tf-button--refresh"
               type="info"
-              :loading="isRefreshing"
               :disabled="isRefreshing"
               @click="refreshData"
             >
@@ -476,7 +475,10 @@
                 </div>
                 <div class="activity-content">
                   <p>{{ activity.description }}<span v-if="activity.detail"> · {{ activity.detail }}</span></p>
-                  <time class="activity-time">{{ TimeUtil.getFriendlyTime(activity.occurred_at, true) }}</time>
+                  <time
+                    class="activity-time"
+                    :title="TimeUtil.format(activity.occurred_at, TIME_FORMATS.DATETIME)"
+                  >{{ TimeUtil.getFriendlyTime(activity.occurred_at, true) }}</time>
                 </div>
               </li>
             </ul>
@@ -552,13 +554,13 @@ const siteSettingsStore = useSiteSettingsStore()
 // 响应式数据
 const pendingRepairs = ref('0')
 const urgentRepairs = ref(0)
-const { loading: isLoading } = useLoadingState()
+const { loading: isLoading } = useLoadingState(true)
 const { loading: isRefreshing } = useLoadingState()
 const inventoryAlert = ref(false)
 
 interface DashboardActivity {
   id: string
-  type: 'sales' | 'inventory' | 'repair' | 'subsidy' | 'preorder'
+  type: 'sales' | 'inventory' | 'repair' | 'subsidy' | 'preorder' | 'attendance'
   icon: string
   description: string
   detail: string
@@ -832,6 +834,7 @@ const formatNumber = (num: number): string => {
 onMounted(() => {
   void fieldPermissions.init()
   if (!canView.value) {
+    isLoading.value = false
     return
   }
 

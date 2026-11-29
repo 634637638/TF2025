@@ -92,9 +92,10 @@
   bottom: 0;
   left: 0;
   right: 0;
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) max-content;
   align-items: center;
-  justify-content: space-between;
+  gap: var(--tf-space-3);
   padding: 12px 16px;
   padding-bottom: calc(12px + env(safe-area-inset-bottom));
   background: var(--color-bg-white);
@@ -102,6 +103,8 @@
   z-index: 100;
 
   .price-info {
+    overflow-wrap: anywhere;
+
     .label {
       font-size: var(--tf-type-scale-14);
       color: var(--text-secondary);

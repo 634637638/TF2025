@@ -334,6 +334,10 @@
   --el-tag-text-color: var(--tf-status-primary-color);
 }
 
+.el-tag.tf-tag--compact {
+  padding-inline: calc(var(--tf-space-1) / 2);
+}
+
 /* Neutral association labels carry no success, warning or action meaning. */
 .el-tag.tf-tag--neutral {
   --el-tag-bg-color: var(--tf-status-neutral-bg);

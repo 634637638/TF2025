@@ -31,9 +31,9 @@
 
 | 场景 | 反馈与状态 |
 | --- | --- |
-| 首次进入或 F5 页面请求 | 默认由统一 API/路由负责全局 Loading；若表格需要业务化首载文案且当前无旧数据，可在空状态槽使用 `TableLoadingRow`，它会登记局部状态并抑制全局层，不能两者叠加 |
+| 首次进入或 F5 自动读取页面数据 | 主结果区从首次渲染进入等待。表格和手机卡片列表用 `TableLoadingRow`，其他区块用 `SectionLoading`。局部提示登记后抑制统一 API 的全局层 |
 | 搜索、筛选、分页、切换 Tab、再次加载 | `v-tf-loading` 锁定表格或列表区域，已有数据保留，全屏层被公共仲裁抑制 |
-| 顶部手动刷新 | 独立 `refreshing` 配合 `useRefreshData`；按钮使用 `tf-button--refresh` 和内置 Loading，原刷新图标原位旋转，表格在边界内反馈 |
+| 顶部手动刷新 | 独立 `refreshing` 配合 `useRefreshData`；结果区显示等待时按钮保留原图标和禁用状态；由按钮承载等待时使用 `tf-button--refresh` 和内置 Loading |
 | 弹窗详情或独立区块 | `SectionLoading`，请求显式关闭全局层，避免同时出现两套提示 |
 | 整页局部异步路由占位 | `SectionLoading size="page"`，统一整页高度与表面，不另写私有 spinner 或占位动画 |
 | 提交、删除、导入、导出、备份 | 按钮防重复状态，按实际操作范围选择局部反馈；全局长操作只允许已登记入口 |
@@ -41,7 +41,9 @@
 
 统一 Axios 默认纳入全局 Loading。关闭全局反馈时必须有合理的静默用途或局部承载，不得让用户主动操作无反馈。
 
-`v-tf-loading` 首次绑定为 true 只登记首屏状态；首次完成后再次从 false 进入 true 才显示刷新遮罩。首次绑定为 false 表示当前列表已就绪（包括缓存命中和条件挂载），下一次变为 true 立即显示区域反馈。不得为了立刻展示局部 Loading 伪造一次已完成状态。表格首载需要专属文案时，在空状态槽用 `TableLoadingRow` 承载；该组件显示期间会登记局部 Loading，避免全局层和表格提示同时出现。
+自动读取的结果区在 setup 中以等待状态初始化，例如 `useLoadingState(true)`。等待覆盖列表所依赖的权限和筛选初始化，直到当前列表请求结束。缓存命中直接显示结果。权限拒绝、失败和取消均需收束等待。辅助选项和统计可以独立更新。必须先输入条件的页面沿用 `initial` 空状态，用户执行查询后才进入等待。路由守卫的全局反馈仍遵循统一延迟。
+
+`v-tf-loading` 首次绑定为 true 只登记首屏状态；首次完成后再次从 false 进入 true 才显示刷新遮罩。首次绑定为 false 表示当前列表已就绪（包括缓存命中和条件挂载），下一次变为 true 立即显示区域反馈。表格和手机卡片首载由 `TableLoadingRow` 承载，显示期间登记局部 Loading。
 
 遮罩仅覆盖表头、数据和列表范围，不挂在整个页面、搜索区或统计区。禁止通过 `loading ? [] : rows` 清空旧数据制造闪烁。已有数据刷新时，不能再叠加 `TableLoadingRow` 或其他 spinner。
 
@@ -49,7 +51,7 @@
 
 当空表刷新同时挂载 `TableLoadingRow` 和区域遮罩时，由 `styles.scss` 的公共规则隐藏占位内容并保留高度，只显示区域反馈。该规则使用 `visibility`，避免路由懒加载后组件的 `display: flex` 覆盖隐藏状态；不得在页面逐个补私有样式或新增 `!important`。
 
-局部 Loading 激活时立即取消全局层的等待和离场过渡；局部结束不自动恢复已被抑制的全局层。一个操作的区域反馈不能叠加另一套全屏遮罩；按钮内置动画可以同时承担防重复反馈。
+局部 Loading 激活时立即取消全局层的等待和离场过渡，局部结束后已被抑制的全局层保持隐藏。同一操作只显示一处等待。空列表用区块占位，保留旧数据时用区域遮罩，输入框和按钮同步保留操作状态。独立请求仍可在各自区域反馈。
 
 ## 顶部刷新
 
@@ -71,7 +73,7 @@
 
 ## 按钮和空容器
 
-Element Plus 按钮只使用自身 `:loading`，按业务叠加禁用条件；按钮内部可切换纯文本，不得再嵌套 `InlineLoading` 或 `fa-spinner`。所有刷新按钮必须使用 `tf-button--refresh`，保留稳定的刷新图标并绑定真实加载状态；公共样式隐藏 Element Plus 前置 spinner、让原图标原位旋转。刷新状态结束后原图标保持显示且停止旋转。页面不得自行实现刷新动画、替换图标或隐藏规则。保存、提交、上传等非刷新操作仍使用 Element Plus 内置 Loading。
+由 Element Plus 按钮承载等待时使用自身 `:loading`。刷新按钮使用 `tf-button--refresh`，通过公共样式让原图标原位旋转。由结果区或弹窗正文承载等待时，按钮保留禁用条件及原图标。保存、提交、上传也按同一操作一处等待的规则接入。
 
 ```vue
 <el-button :loading="saving" :disabled="saving" @click="handleSave">
@@ -90,7 +92,8 @@ Element Plus 按钮只使用自身 `:loading`，按业务叠加禁用条件；�
 ```vue
 <el-table v-tf-loading="{ active: loading, text: '正在刷新员工列表...' }" :data="rows">
   <template #empty>
-    <DataEmptyState v-if="!loading" description="暂无数据" />
+    <TableLoadingRow v-if="loading" mode="block" text="正在读取员工列表..." />
+    <DataEmptyState v-else description="暂无数据" />
   </template>
 </el-table>
 ```
@@ -115,8 +118,12 @@ Element Plus 按钮只使用自身 `:loading`，按业务叠加禁用条件；�
 
 同一浏览器入口还验证公共弹窗内长列表滚动时，反馈水平居中并留在正文的可见范围。
 
+商品收银用 `node frontend/scripts/test-checkout-order.mjs --cashier-loading-only --viewports=375,768,1440` 验证空列表再次检索时只显示一条等待提示，检索按钮在请求期间禁用，响应后恢复检索。图标选择器以延迟请求验证防抖和请求阶段的提示互斥，见 `frontend/tests/icon-picker.spec.ts`。
+
 权限管理的角色列表和角色分配列表统一维护请求状态，不以“静默加载”参数关闭首载、检索、重置或分页反馈。角色首载从字段配置等待阶段使用原表格的 `TableLoadingRow`，角色查询与统计并行；已有数据刷新使用原 `v-tf-loading`。列表请求显式关闭全局层，并各自复用 `useLatestRequest`，旧请求结束不能释放新请求的加载状态。字段初始化或当前请求失败结束等待，卸载取消请求；行为回归见 `frontend/tests/permission-lists-loading.spec.ts`。
 
 型号管理首屏通过公共 `Pagination` 请求 20 条记录，仍可切换每页条数。列表与统计并行，表格等待由最新列表请求管理。首载复用 `TableLoadingRow`，已有数据刷新复用 `v-tf-loading`，顶部按钮使用 `useRefreshData` 报告列表刷新结果。
 
 静态检查不能证明每个页面的加载粒度或视觉正确。浏览器分别验证首屏短/长请求、保留数据刷新、失败、取消、连续点击、卸载清理及全局/局部互斥，不以历史使用数量或审计通过代替实际验收。
+
+`mobile-card-workflows.spec.ts` 暂缓字段权限和推荐列表响应，验证首次等待贯穿两个阶段，失败显示错误，重试成功且为空时才显示空状态。公共浏览器回归同时检查 `MobileTable` 在手机卡片和桌面表格中的首载、空结果和刷新互斥。

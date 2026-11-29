@@ -54,7 +54,7 @@ describe('公共五级地址选择器', () => {
     const wrapper = mount(CitySelector, { props: { modelValue: { ...selection, city: '北京市' }, showDistrict: true, showTown: true, showVillage: true }, global })
     try {
       await flushPromises()
-      expect(loadRegionChildren).toHaveBeenCalledWith('110101001', expect.any(AbortSignal))
+      expect(loadRegionChildren).toHaveBeenCalledWith('110101001', expect.any(AbortSignal), 'admin')
       expect(wrapper.findAllComponents(ElSelect)[1].props('modelValue')).toBe('北京市')
       expect(wrapper.emitted('change')).toBeUndefined()
     } finally { wrapper.unmount() }

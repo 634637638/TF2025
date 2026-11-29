@@ -168,115 +168,6 @@
       </el-button>
     </div>
 
-    <!-- 悬浮客服按钮 -->
-    <div
-      class="floating-service"
-      @click="showServiceDialog"
-    >
-      <div class="service-icon">
-        <i class="fas fa-headset" />
-      </div>
-      <span class="service-text">客服</span>
-    </div>
-
-    <!-- 客服信息弹窗 -->
-    <MobileDialog
-      v-model="serviceVisible"
-      title="联系客服"
-      width="320px"
-      :show-close="true"
-      dialog-class="service-dialog-custom"
-      :show-default-footer="false"
-    >
-      <div class="service-info">
-        <!-- 一行显示两个选项 -->
-        <div class="service-row">
-          <div
-            v-if="shopConfig.shop_phone"
-            class="service-item phone-item"
-            @click="callPhone"
-          >
-            <div class="service-icon phone-icon">
-              <i class="fas fa-phone" />
-            </div>
-            <div class="service-content">
-              <div class="service-label">
-                拨打
-              </div>
-              <div class="service-value">
-                {{ shopConfig.shop_phone }}
-              </div>
-            </div>
-          </div>
-
-          <div
-            v-if="shopConfig.wechat_id"
-            class="service-item wechat-item"
-            @click="copyWechat"
-          >
-            <div class="service-icon wechat-icon">
-              <i class="fab fa-weixin" />
-            </div>
-            <div class="service-content">
-              <div class="service-label">
-                加微信
-              </div>
-              <div class="service-value">
-                {{ shopConfig.wechat_id }}
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <!-- 只有一个选项时居中显示 -->
-        <div
-          v-if="shopConfig.shop_phone && !shopConfig.wechat_id"
-          class="service-single"
-          @click="callPhone"
-        >
-          <div class="info-icon phone-icon">
-            <i class="fas fa-phone" />
-          </div>
-          <div class="info-content">
-            <div class="info-label">
-              客服电话
-            </div>
-            <div class="info-value">
-              {{ shopConfig.shop_phone }}
-            </div>
-          </div>
-          <i class="fas fa-chevron-right info-arrow" />
-        </div>
-
-        <div
-          v-if="!shopConfig.shop_phone && shopConfig.wechat_id"
-          class="service-single"
-          @click="copyWechat"
-        >
-          <div class="info-icon wechat-icon">
-            <i class="fab fa-weixin" />
-          </div>
-          <div class="info-content">
-            <div class="info-label">
-              微信号
-            </div>
-            <div class="info-value">
-              {{ shopConfig.wechat_id }}
-            </div>
-          </div>
-          <i class="fas fa-chevron-right info-arrow" />
-        </div>
-
-        <div
-          v-if="!shopConfig.shop_phone && !shopConfig.wechat_id"
-          class="no-service"
-        >
-          <i class="fas fa-info-circle" />
-          <p>暂无客服联系方式</p>
-        </div>
-      </div>
-    </MobileDialog>
-
     <!-- 店铺信息弹窗 -->
     <MobileDialog
       v-model="shopVisible"
@@ -328,10 +219,11 @@
       title="购买记录"
       dialog-class="my-center-purchase-dialog"
       :show-default-footer="false"
+      @close="purchaseRequests.cancelLatest"
     >
       <div class="purchase-records">
         <SectionLoading
-          v-if="loadingPurchase"
+          v-if="loadingPurchase && !purchaseRecords.length"
           text="正在读取购买记录..."
         />
 
@@ -339,47 +231,69 @@
           v-else-if="purchaseRecords.length > 0"
           class="records-list"
         >
-          <div
+          <article
             v-for="record in purchaseRecords"
             :key="record.id"
             class="record-item"
           >
             <div class="record-header">
               <span class="invoice-number">{{ record.invoice_number || '-' }}</span>
-              <span class="sale-date">{{ formatDate(record.sale_time) }}</span>
+              <span
+                v-if="record.sale_time"
+                class="sale-date"
+              >{{ formatDate(record.sale_time) }}</span>
             </div>
             <div class="record-content">
-              <div class="product-name">
+              <h3 class="product-name">
                 {{ record.product_name || '-' }}
-              </div>
+              </h3>
+              <span class="price">{{ formatSalePrice(record.sale_price) }}</span>
+            </div>
+            <div
+              v-if="record.imei || record.store_name || record.payment_method"
+              class="record-purchase-info"
+            >
               <div class="record-details">
                 <span
-                  v-if="record.imei"
-                  class="imei"
-                >IMEI: {{ record.imei }}</span>
-                <span class="store">{{ record.store_name || '-' }}</span>
+                  v-if="record.store_name"
+                  class="store"
+                >{{ record.store_name }}</span>
+                <span v-if="record.imei">IMEI {{ record.imei }}</span>
               </div>
+              <el-tag
+                v-if="record.payment_method"
+                type="primary"
+                class="tf-tag--compact"
+              >
+                <PaymentMethodText :value="record.payment_method" />
+              </el-tag>
             </div>
-            <div class="record-footer">
-              <span class="price">{{ formatSalePrice(record.sale_price) }}</span>
-              <span class="payment-method">{{ getPaymentText(record.payment_method) }}</span>
-            </div>
-          </div>
-          <div
-            v-if="hasMorePurchaseRecords"
-            class="flex justify-center pt-2"
-          >
-            <el-button
-              :loading="loadingPurchaseMore"
-              @click="loadMorePurchaseRecords"
-            >
-              加载更多
-            </el-button>
-          </div>
+          </article>
         </div>
         <DataEmptyState
-          v-else
+          v-else-if="!purchaseError"
           description="暂无购买记录"
+        />
+        <DataEmptyState
+          v-if="purchaseError"
+          state="error"
+          size="compact"
+          :description="purchaseError"
+          action-text="重试"
+          @action="loadMorePurchaseRecords"
+        />
+        <div
+          v-else-if="loadingPurchase && purchaseRecords.length"
+          class="flex justify-center pt-2"
+          role="status"
+        >
+          <InlineLoading text="正在读取更多购买记录..." />
+        </div>
+        <div
+          v-else-if="purchaseVisible && hasMorePurchaseRecords && !loadingPurchase"
+          ref="purchaseScrollEnd"
+          class="purchase-scroll-end"
+          aria-hidden="true"
         />
       </div>
     </MobileDialog>
@@ -401,12 +315,12 @@
         size="default"
       >
         <el-form-item
-          label="姓名"
+          label="用户姓名"
           prop="name"
         >
           <el-input
             v-model="profileForm.name"
-            placeholder="请输入您的姓名"
+            placeholder="请输入用户姓名"
             @input="handleProfileNameInput"
           />
         </el-form-item>
@@ -415,14 +329,48 @@
           prop="phone"
         >
           <el-input
-            v-model="profileForm.phone"
-            placeholder="请输入手机号码"
-            maxlength="11"
+            :model-value="profileForm.phone"
             disabled
           />
-          <div class="form-tip">
-            手机号不可修改，如需更换请联系客服
-          </div>
+        </el-form-item>
+        <el-form-item
+          class="tf-form-field--wide"
+          label="性别"
+          prop="gender"
+        >
+          <el-radio-group
+            v-model="profileForm.gender"
+            class="tf-state-selector"
+          >
+            <el-radio value="male">
+              男
+            </el-radio>
+            <el-radio value="female">
+              女
+            </el-radio>
+          </el-radio-group>
+        </el-form-item>
+        <el-form-item
+          label="微信号"
+          prop="wechat"
+        >
+          <el-input
+            v-model="profileForm.wechat"
+            maxlength="50"
+            clearable
+            placeholder="请输入微信号"
+          />
+        </el-form-item>
+        <el-form-item
+          label="QQ号"
+          prop="qq"
+        >
+          <el-input
+            v-model="profileForm.qq"
+            maxlength="15"
+            clearable
+            placeholder="请输入QQ号"
+          />
         </el-form-item>
         <el-form-item
           class="tf-form-field--wide"
@@ -454,15 +402,30 @@
           </div>
         </el-form-item>
         <el-form-item
+          v-if="profileAddressReady"
           class="tf-form-field--wide"
-          label="收货地址"
+          label="所在地区"
+        >
+          <CitySelector
+            v-model="profileRegion"
+            region-scope="shop"
+            show-district
+            show-town
+            show-village
+            @change="profileRegionChanged = true"
+          />
+        </el-form-item>
+        <el-form-item
+          class="tf-form-field--wide"
+          label="详细地址"
           prop="address"
         >
           <el-input
             v-model="profileForm.address"
             class="tf-textarea"
             type="textarea"
-            placeholder="请输入详细收货地址"
+            placeholder="请输入门牌号等详细地址"
+            :maxlength="profileAddressLimit"
             :rows="2"
           />
         </el-form-item>
@@ -492,58 +455,71 @@
 
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue'
+import { useIntersectionObserver } from '@vueuse/core'
 import { useRouter } from 'vue-router'
 import { FormInstance } from 'element-plus'
-import { ValidationRules } from '@/composables'
+import { useLatestRequest, ValidationRules } from '@/composables'
 import { getPublicConfig, type ShopConfig } from '@/api/shop-public'
-import { getRequestErrorMessage } from '@/utils/api-response'
-import { userManager, getUserSales, logout as authLogout, updateProfile, getUserProfile, type AuthUser, type H5CustomerSale } from '@/api/auth'
+import { getRequestErrorMessage, getRequestErrorStatus } from '@/utils/api-response'
+import { userManager, getUserSales, logout as authLogout, updateProfile, getUserProfile, type AuthUser, type H5CustomerProfile, type H5CustomerSale } from '@/api/auth'
+import CitySelector from '@/components/CitySelector.vue'
+import PaymentMethodText from '@/components/payment/PaymentMethodText.vue'
+import { joinCustomerAddress, normalizeRegion, splitCustomerAddress, type RegionSelection } from '@/services/region-options'
 import { storage } from '@/services/storage'
 import { H5_STORAGE_KEYS } from '@/constants/storage'
 import { normalizeAppleId, normalizeIdCard, normalizePersonName } from '@/utils/security'
 import { formatAmount, formatDate as formatGlobalDate, formatImageUrl } from '@/utils/format'
 import { logger } from '@/utils/logger'
 import SectionLoading from '@/components/SectionLoading.vue'
+import InlineLoading from '@/components/InlineLoading.vue'
 import { useNotification } from '@/composables/useNotification'
 const globalNotifications = useNotification()
 
 const router = useRouter()
 const { confirm } = useNotification()
 const shopConfig = ref<Partial<ShopConfig>>({})
-const serviceVisible = ref(false)
 const shopVisible = ref(false)
 const purchaseVisible = ref(false)
 const profileVisible = ref(false)
 const loadingPurchase = ref(false)
-const loadingPurchaseMore = ref(false)
+const purchaseError = ref('')
+const purchaseScrollEnd = ref<HTMLElement | null>(null)
+const purchaseRequests = useLatestRequest()
 const savingProfile = ref(false)
 const purchaseRecords = ref<H5CustomerSale[]>([])
 const purchasePage = ref(1)
 const purchasePageSize = 20
-const purchaseTotal = ref(0)
-const hasMorePurchaseRecords = computed(() => purchaseRecords.value.length < purchaseTotal.value)
+const hasMorePurchaseRecords = ref(false)
 const currentUser = ref<AuthUser | null>(userManager.getUser())
 
 // 个人资料表单
 const profileFormRef = ref<FormInstance>()
+const loadingProfile = ref(false)
+const profileRegion = ref<RegionSelection>({ province: '', city: '', district: '' })
+const profileRegionChanged = ref(false)
+const loadedProfile = ref<H5CustomerProfile>()
 const profileForm = ref({
   name: '',
   phone: '',
+  gender: '' as '' | 'male' | 'female',
+  wechat: '',
+  qq: '',
   idCard: '',
   appleId: '',
   address: ''
 })
+const profileAddressReady = computed(() => loadedProfile.value?.address_levels_ready === true)
+const legacyAddressDistrict = computed(() => {
+  if (!profileAddressReady.value || loadedProfile.value?.region_version || profileRegionChanged.value) return ''
+  return splitCustomerAddress(profileRegion.value, loadedProfile.value?.address || '').district
+})
+const profileAddressLimit = computed(() => 200 - (legacyAddressDistrict.value ? legacyAddressDistrict.value.length + 1 : 0))
 
 // 个人资料表单验证规则
 const profileFormRules = {
-  name: [ValidationRules.required('请输入姓名'), ValidationRules.personName(50)],
-  phone: [
-    ValidationRules.required('请输入联系电话'),
-    ValidationRules.phone()
-  ],
+  name: [ValidationRules.required('请输入用户姓名'), ValidationRules.personName(50), ValidationRules.minLength(2, '用户姓名至少2个字符')],
   idCard: [ValidationRules.idCard()],
-  appleId: [ValidationRules.appleAccount()],
-  address: [ValidationRules.required('请输入收货地址')]
+  appleId: [ValidationRules.appleAccount()]
 }
 
 // 当前用户
@@ -631,56 +607,6 @@ const formatSalePrice = (price: number | null) => (
   price === null || price === undefined || !Number.isFinite(price) ? '-' : `¥${formatAmount(price)}`
 )
 
-// 获取支付方式文本
-const getPaymentText = (method: string | null) => {
-  if (!method) return '-'
-  const texts: Record<string, string> = {
-    cash: '现金',
-    wechat: '微信',
-    alipay: '支付宝',
-    pos: 'POS机',
-    pickup: '到店自提'
-  }
-  return texts[method] || method
-}
-
-// 显示客服弹窗
-const showServiceDialog = () => {
-  serviceVisible.value = true
-}
-
-// 拨打电话
-const callPhone = () => {
-  if (shopConfig.value.shop_phone) {
-    window.location.href = `tel:${shopConfig.value.shop_phone}`
-  }
-}
-
-// 复制微信号
-const copyWechat = () => {
-  if (shopConfig.value.wechat_id) {
-    // 复制微信号到剪贴板
-    if (navigator.clipboard) {
-      navigator.clipboard.writeText(shopConfig.value.wechat_id).then(() => {
-        globalNotifications.success('微信号已复制，正在打开微信...')
-        // 延迟跳转，让用户看到提示
-        setTimeout(() => {
-          window.location.href = `weixin://dl/chat?${shopConfig.value.wechat_id}`
-        }, 1000)
-      }).catch(() => {
-        globalNotifications.info(`请添加微信号: ${shopConfig.value.wechat_id}`)
-      })
-    } else {
-      globalNotifications.info(`请添加微信号: ${shopConfig.value.wechat_id}`)
-    }
-  }
-}
-
-// 联系客服（旧方法，保留用于兼容）
-const _contactService = () => {
-  showServiceDialog()
-}
-
 // 显示店铺信息
 const showShopInfo = () => {
   shopVisible.value = true
@@ -691,114 +617,120 @@ const goHome = () => {
   router.push('/m')
 }
 
-// 显示购买记录
-const showPurchaseRecords = async () => {
-  purchaseVisible.value = true
-  loadingPurchase.value = true
+const showPurchaseRecords = () => {
+  purchaseRecords.value = []
   purchasePage.value = 1
-
-  try {
-    const result = await getUserSales({ page: purchasePage.value, page_size: purchasePageSize })
-    purchaseRecords.value = result.data
-    purchaseTotal.value = result.total
-  } catch (error: unknown) {
-    logger.error('获取购买记录失败:', error)
-    globalNotifications.error(getRequestErrorMessage(error, '获取购买记录失败'))
-  } finally {
-    loadingPurchase.value = false
-  }
+  hasMorePurchaseRecords.value = false
+  loadingPurchase.value = false
+  purchaseVisible.value = true
+  void loadMorePurchaseRecords()
 }
 
 const loadMorePurchaseRecords = async () => {
-  if (loadingPurchaseMore.value || !hasMorePurchaseRecords.value) return
+  if (!purchaseVisible.value || loadingPurchase.value || (purchasePage.value > 1 && !hasMorePurchaseRecords.value)) return
 
-  loadingPurchaseMore.value = true
-  purchasePage.value += 1
+  const request = purchaseRequests.nextRequest()
+  loadingPurchase.value = true
+  purchaseError.value = ''
   try {
-    const result = await getUserSales({ page: purchasePage.value, page_size: purchasePageSize })
+    const result = await getUserSales({ page: purchasePage.value, page_size: purchasePageSize }, request.signal)
+    if (!request.isLatest()) return
     purchaseRecords.value.push(...result.data)
-    purchaseTotal.value = result.total
+    purchasePage.value += 1
+    hasMorePurchaseRecords.value = result.has_next && result.data.length > 0
   } catch (error: unknown) {
-    purchasePage.value -= 1
-    logger.error('加载更多购买记录失败:', error)
-    globalNotifications.error(getRequestErrorMessage(error, '加载失败'))
+    if (!request.isLatest() || purchaseRequests.isCanceledError(error) || getRequestErrorStatus(error) === 401) return
+    logger.error('获取购买记录失败:', error)
+    purchaseError.value = getRequestErrorMessage(error, '获取购买记录失败')
   } finally {
-    loadingPurchaseMore.value = false
+    if (request.isLatest()) loadingPurchase.value = false
   }
 }
+
+useIntersectionObserver(purchaseScrollEnd, entries => {
+  if (entries.some(entry => entry.isIntersecting && entry.target === purchaseScrollEnd.value)) {
+    void loadMorePurchaseRecords()
+  }
+})
 
 // 显示个人资料编辑
 const showProfileEdit = async () => {
-  if (user.value) {
-    try {
-      // 从后端API获取完整用户资料
-      const profileData = await getUserProfile()
-      const profile = profileData && typeof profileData === 'object' ? profileData as Record<string, unknown> : {}
-      const stringValue = (value: unknown, fallback = '') => typeof value === 'string' ? value : fallback
-
-      profileForm.value = {
-        name: normalizePersonName(stringValue(profile.name, user.value.name || ''), 50),
-        phone: stringValue(profile.phone, user.value.phone || ''),
-        idCard: normalizeIdCard(stringValue(profile.id_card)),
-        appleId: normalizeAppleId(stringValue(profile.apple_id)),
-        address: stringValue(profile.address)
-      }
-    } catch (error: unknown) {
-      logger.error('获取用户资料失败:', error)
-      // 如果API调用失败，尝试从本地存储读取
-      const savedAddress = storage.get<Record<string, unknown>>(H5_STORAGE_KEYS.DEFAULT_ADDRESS, 'session')
-      const addressData = savedAddress || {}
-      const stringValue = (value: unknown) => typeof value === 'string' ? value : ''
-
-      profileForm.value = {
-        name: normalizePersonName(user.value.name || '', 50),
-        phone: user.value.phone || '',
-        idCard: normalizeIdCard(stringValue(addressData.idCard)),
-        appleId: normalizeAppleId(stringValue(addressData.appleId)),
-        address: stringValue(addressData.address)
-      }
-    }
-  }
-  profileVisible.value = true
-}
-
-// 保存个人资料
-const saveProfile = async () => {
-  if (savingProfile.value) return
-
-  if (!profileFormRef.value) return
+  if (!user.value || loadingProfile.value) return
+  loadingProfile.value = true
 
   try {
-    normalizeProfileForm()
-    await profileFormRef.value.validate()
-    savingProfile.value = true
+    const profile = await getUserProfile()
+    loadedProfile.value = profile
+    profileRegionChanged.value = false
+    const region = normalizeRegion({
+      province: profile.province || '',
+      city: profile.city || '',
+      district: profile.district || '',
+      town: profile.town || '',
+      village: profile.village || ''
+    })
+    const address = profile.address || ''
+    const legacy = profile.address_levels_ready && !profile.region_version
+      ? splitCustomerAddress(region, address)
+      : null
+    profileRegion.value = { ...region, district: region.district || legacy?.district || '' }
+    profileForm.value = {
+      name: normalizePersonName(profile.name, 50),
+      phone: profile.phone,
+      gender: profile.gender === 'male' || profile.gender === 'female' ? profile.gender : '',
+      wechat: profile.wechat || '',
+      qq: profile.qq || '',
+      idCard: normalizeIdCard(profile.id_card || ''),
+      appleId: normalizeAppleId(profile.apple_id || ''),
+      address: legacy?.detail ?? address
+    }
+    profileVisible.value = true
+  } catch (error: unknown) {
+    if (getRequestErrorStatus(error) === 401) return
+    logger.error('获取用户资料失败:', error)
+    globalNotifications.error(getRequestErrorMessage(error, '获取用户资料失败'))
+  } finally {
+    loadingProfile.value = false
+  }
+}
 
-    // 调用后端 API 更新用户资料
+const saveProfile = async () => {
+  if (savingProfile.value || !profileFormRef.value || !loadedProfile.value) return
+
+  savingProfile.value = true
+  try {
+    normalizeProfileForm()
+    const valid = await profileFormRef.value.validate().catch(() => false)
+    if (!valid) return
+
+    const { name, gender, wechat, qq, idCard, appleId, address } = profileForm.value
+    const previous = loadedProfile.value
+    const detail = joinCustomerAddress(legacyAddressDistrict.value, address)
     const response = await updateProfile({
-      name: profileForm.value.name,
-      idCard: profileForm.value.idCard,
-      appleId: profileForm.value.appleId,
-      address: profileForm.value.address
+      name,
+      ...((gender || null) !== (previous.gender === 'other' ? null : previous.gender) ? { gender: gender || null } : {}),
+      ...(wechat !== (previous.wechat || '') ? { wechat } : {}),
+      ...(qq !== (previous.qq || '') ? { qq } : {}),
+      ...(idCard !== normalizeIdCard(previous.id_card || '') ? { id_card: idCard } : {}),
+      ...(appleId !== normalizeAppleId(previous.apple_id || '') ? { apple_id: appleId } : {}),
+      ...(profileRegionChanged.value || detail !== (previous.address || '') ? { address: detail } : {}),
+      ...(profileRegionChanged.value ? profileRegion.value : {})
     })
 
-    // 更新本地用户信息
-    if (response) {
-      userManager.setUser(response)
-      currentUser.value = response
+    const account = {
+      id: response.id,
+      name: response.name,
+      phone: response.phone,
+      avatar: response.avatar ?? user.value?.avatar,
+      member_number: response.member_number ?? user.value?.member_number
     }
-
-    // 同时保存到本地存储作为备份
-    storage.set(H5_STORAGE_KEYS.DEFAULT_ADDRESS, {
-      name: profileForm.value.name,
-      phone: profileForm.value.phone,
-      idCard: profileForm.value.idCard,
-      appleId: profileForm.value.appleId,
-      address: profileForm.value.address
-    }, 'session')
-
+    userManager.setUser(account)
+    currentUser.value = account
+    storage.remove(H5_STORAGE_KEYS.DEFAULT_ADDRESS, 'session')
     globalNotifications.success('个人资料保存成功')
     profileVisible.value = false
   } catch (error: unknown) {
+    if (getRequestErrorStatus(error) === 401) return
     logger.error('保存个人资料失败:', error)
     globalNotifications.error(getRequestErrorMessage(error, '保存个人资料失败'))
   } finally {
@@ -813,5 +745,4 @@ onMounted(() => {
 
 <style scoped lang="scss" src="./styles/my-center/account.scss"></style>
 <style scoped lang="scss" src="./styles/my-center/functions.scss"></style>
-<style scoped lang="scss" src="./styles/my-center/service.scss"></style>
 <style scoped lang="scss" src="./styles/my-center/records.scss"></style>

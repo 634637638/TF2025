@@ -52,7 +52,7 @@
               v-model="selectedPurchaseId"
               aria-label="选择历史入库批次"
               placeholder="选择需要更正的入库批次"
-              :loading="correctionOptionsLoading"
+              :disabled="correctionOptionsLoading"
               @change="loadCorrectionContext"
             >
               <el-option
@@ -972,7 +972,7 @@
           v-permission="isEditMode || isCorrectionMode ? 'accessories:edit' : isStockInMode ? 'accessories:stock-in' : 'accessories:create'"
           type="primary"
           :class="{ 'tf-button--transfer': isEntryMode }"
-          :loading="submitting"
+          :loading="submitting && !(isStockInMode && pendingStockIn)"
           :disabled="submitting || (isStockInMode && purchaseStore.submitting) || (pendingCorrection ? !canRetryCorrection : pendingStockIn ? !canRetryStockIn : !canSubmit)"
           @click="handleSubmit"
         >

@@ -125,6 +125,7 @@ try {
             bodyWidth: body.clientWidth, bodyScroll: body.scrollWidth, tableWidth: table.getBoundingClientRect().width,
             width: descriptions.getBoundingClientRect().width, border: parseFloat(getComputedStyle(cell).borderTopWidth), padding: parseFloat(getComputedStyle(cell).paddingLeft),
             labels: [...table.querySelectorAll('.el-descriptions__label')].map(node => node.textContent.trim()),
+            text: table.textContent,
             tags: [...table.querySelectorAll('.el-tag')].map(node => ({ text: node.textContent.trim(), height: node.getBoundingClientRect().height, color: getComputedStyle(node).color, html: node.outerHTML })),
             columns: firstLabels.length, widths: firstLabels.map(node => node.getBoundingClientRect().width),
             footer: Boolean(panel.querySelector('.el-dialog__footer')) }
@@ -133,6 +134,7 @@ try {
         assert.ok(metrics.panel.left >= -1 && metrics.panel.right <= width + 1 && metrics.bodyScroll <= metrics.bodyWidth + 1, `${label} 不得横向溢出`)
         assert.ok(Math.abs(metrics.tableWidth - metrics.width) <= 1 && metrics.border > 0 && metrics.padding > 0, `${label} 描述表须自带全宽、边框和单元格间距，不能依赖其他页面加载 CSS`)
         assert.equal(metrics.columns, 2, `${label} 短字段须两列`)
+        assert.ok(metrics.labels.includes('提交时间') && metrics.text.includes('2026-10-16 15:35:45'), `${label} 查看独立的秒级提交时间`)
         assert.ok(metrics.tags.every(tag => tag.text && tag.height > 0 && tag.height <= 40), `${label} 类型与状态标签应完整紧凑显示 ${JSON.stringify(metrics.tags)}`)
         assert.ok(metrics.widths.every(value => value >= metrics.width * 0.3), `${label} 字段不可挤在左侧`)
         for (const [field, expected] of [['请假天数', 'leave'], ['休假天数', 'monthly_leave'], ['加班时长', 'overtime']]) {
@@ -141,12 +143,13 @@ try {
         assert.equal(metrics.footer, false, `${label} 已通过的只读记录不留空 footer`)
         results.push(label)
       }
-      await page.evaluate(() => window.renderAttendanceDetail({ tab: 'my', hidden: ['attendance_myattendanceview:leave_type', 'attendance_myattendanceview:reason'], record: { employee_name: '员工长姓名'.repeat(8), approval_note: '长审批备注'.repeat(40) } }))
+      await page.evaluate(() => window.renderAttendanceDetail({ tab: 'my', hidden: ['attendance_myattendanceview:leave_type', 'attendance_myattendanceview:reason', 'attendance_myattendanceview:created_at'], record: { employee_name: '员工长姓名'.repeat(8), approval_note: '长审批备注'.repeat(40) } }))
       const hidden = await page.evaluate(() => {
         const body = document.querySelector('.attendance-detail-dialog .el-dialog__body')
         return { text: body.textContent, labels: [...body.querySelectorAll('.el-descriptions__label')].map(node => node.textContent.trim()), width: body.clientWidth, scroll: body.scrollWidth }
       })
       assert.ok(!hidden.labels.includes('请假类型') && !hidden.labels.includes('原因') && !hidden.text.includes('有事'), '本人字段权限应使用本人模块，不泄漏隐藏内容')
+      assert.ok(!hidden.labels.includes('提交时间') && !hidden.text.includes('2026-10-16 15:35:45'), '隐藏考勤提交时间时不渲染值')
       assert.ok(hidden.scroll <= hidden.width + 1, '长姓名和审批备注不得撑破弹窗')
       if (screenshotDirectory && [390, 1440].includes(width) && theme === 'light') {
         await page.evaluate(() => window.renderAttendanceDetail())

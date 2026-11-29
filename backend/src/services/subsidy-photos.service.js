@@ -1,6 +1,7 @@
 'use strict'
 
 const { resolveStoreScope, assertStoreInScope } = require('../utils/store-scope')
+const { hasUnifiedPermission } = require('../middleware/unified-auth')
 
 const log = require('../utils/log')
 const fs = require('node:fs')
@@ -25,7 +26,8 @@ class SubsidyPhotosService {
     relativePathFromUrl = getRelativeUploadPathFromUrl,
     verifyAccess = verifyPrivateFileAccess,
     now = Date.now,
-    invalidateCache = clearCache
+    invalidateCache = clearCache,
+    permissionCheck = hasUnifiedPermission
   } = {}) {
     this.repository = repository
     this.logger = logger
@@ -36,6 +38,7 @@ class SubsidyPhotosService {
     this.verifyAccess = verifyAccess
     this.now = now
     this.invalidateCache = invalidateCache
+    this.permissionCheck = permissionCheck
   }
 
   async getPhotos(recordId, userId, actor) {
@@ -84,9 +87,22 @@ class SubsidyPhotosService {
           return safePath ? [safePath.relativePath, safePath] : null
         }).filter(Boolean))
         const nextPaths = new Set(storedPhotos.map(photo => normalizeSubsidyPhotoPath(photo)).filter(Boolean))
+        const addedPaths = [...nextPaths].filter(relativePath => !previousPaths.has(relativePath))
         removedPaths = [...previousPaths.entries()]
           .filter(([relativePath]) => !nextPaths.has(relativePath))
           .map(([, safePath]) => safePath)
+
+        if (addedPaths.length > 0 && !(await this.permissionCheck(actor, 'subsidy:photo-upload'))) {
+          await connection.rollback()
+          transactionStarted = false
+          return { status: 403, message: '您没有上传图权限' }
+        }
+
+        if (removedPaths.length > 0 && !(await this.permissionCheck(actor, 'subsidy:photo-delete'))) {
+          await connection.rollback()
+          transactionStarted = false
+          return { status: 403, message: '您没有删除图权限' }
+        }
 
         await validateSubmittedSubsidyPhotos({
           submittedPhotos,

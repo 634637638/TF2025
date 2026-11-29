@@ -42,7 +42,7 @@ describe.each([false, true])('国补操作权限，移动端=%s', isMobile => {
         tableColumns: [{ key: 'subsidy_photos', label: '国补照片' }],
         fieldVisibility: { subsidy_photos: true }, isMobile, isTablet: false, selectedItems: [], pinnedItems: [],
         subsidyPagination: { page: 1, page_size: 20, total: 1 },
-        canApprove: false, canArrival: false, canUpload, canEdit: false, canDelete: false,
+        canApprove: false, canArrival: false, canPhotoUpload: canUpload, canPhotoDelete: false, canEdit: false, canDelete: false,
         canShowActions: false, canViewCustomerIdcard: false, selectAll: false, isIndeterminate: false
       },
       global: {
@@ -77,7 +77,7 @@ describe.each([false, true])('国补操作权限，移动端=%s', isMobile => {
         loading: false, subsidyList: [row], displayList: [row], tableColumns,
         fieldVisibility: {}, isMobile, isTablet: false, selectedItems: [], pinnedItems: [],
         subsidyPagination: { page: 1, page_size: 20, total: 1 },
-        canApprove, canArrival, canUpload: false, canEdit: false, canDelete: false,
+        canApprove, canArrival, canPhotoUpload: false, canPhotoDelete: false, canEdit: false, canDelete: false,
         canShowActions: false, canViewCustomerIdcard: false, selectAll: false, isIndeterminate: false
       },
       global: {
@@ -122,7 +122,7 @@ describe('国补列表按设备断点收敛展示列', () => {
       loading: false, subsidyList: [], displayList: [], tableColumns: columns,
       fieldVisibility: Object.fromEntries(columns.map(column => [column.key, true])), isMobile, isTablet, selectedItems: [], pinnedItems: [],
       subsidyPagination: { page: 1, page_size: 20, total: 0 },
-      canApprove: false, canArrival: false, canUpload: false, canEdit: false, canDelete: false,
+      canApprove: false, canArrival: false, canPhotoUpload: false, canPhotoDelete: false, canEdit: false, canDelete: false,
       canShowActions: false, canViewCustomerIdcard: false, selectAll: false, isIndeterminate: false
     },
     global: {
@@ -177,7 +177,7 @@ describe('国补型号列内容宽度', () => {
         tableColumns: [{ key: 'model', label: '型号' }],
         fieldVisibility: {}, isMobile: true, isTablet: false, selectedItems: [], pinnedItems: [],
         subsidyPagination: { page: 1, page_size: 20, total: 1 },
-        canApprove: false, canArrival: false, canUpload: false, canEdit: false, canDelete: false,
+        canApprove: false, canArrival: false, canPhotoUpload: false, canPhotoDelete: false, canEdit: false, canDelete: false,
         canShowActions: false, canViewCustomerIdcard: false, selectAll: false, isIndeterminate: false
       },
       global: {
@@ -202,7 +202,7 @@ describe('国补型号列内容宽度', () => {
         tableColumns: [{ key: 'model', label: '型号' }],
         fieldVisibility: {}, isMobile: true, isTablet: false, selectedItems: [], pinnedItems: [],
         subsidyPagination: { page: 1, page_size: 20, total: 1 },
-        canApprove: false, canArrival: false, canUpload: false, canEdit: false, canDelete: false,
+        canApprove: false, canArrival: false, canPhotoUpload: false, canPhotoDelete: false, canEdit: false, canDelete: false,
         canShowActions: false, canViewCustomerIdcard: false, selectAll: false, isIndeterminate: false
       },
       global: {

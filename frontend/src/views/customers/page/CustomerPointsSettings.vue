@@ -278,7 +278,7 @@
         </el-button>
         <el-button
           v-if="failed"
-          :loading="loading"
+          :disabled="loading"
           @click="load"
         >
           重新读取

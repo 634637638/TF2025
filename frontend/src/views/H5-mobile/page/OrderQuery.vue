@@ -212,7 +212,7 @@ import { formatAmount, formatDateTime as formatGlobalDateTime, formatImageUrl } 
 import { TIME_FORMATS } from '@/utils/time'
 import { normalizePhoneDigits } from '@/utils/security'
 import { logger } from '@/utils/logger'
-import { getRequestErrorMessage } from '@/utils/api-response'
+import { getRequestErrorMessage, getRequestErrorStatus } from '@/utils/api-response'
 import type { PublicOrder } from '@/api/shop-public'
 import { getPaymentMethodLabel } from '@/utils/shop-payment'
 import { storage } from '@/services/storage'
@@ -331,6 +331,7 @@ const loadUserOrders = async () => {
     orders.value = result.data
     total.value = result.total
   } catch (error: unknown) {
+    if (getRequestErrorStatus(error) === 401) return
     logger.error('加载用户订单失败:', error)
     globalNotifications.error(getRequestErrorMessage(error, '加载订单失败'))
   } finally {
@@ -435,9 +436,10 @@ const loadMore = async () => {
       total.value = result.total || 0
     }
   } catch (error: unknown) {
+    current_page.value--
+    if (isAuthenticated.value && getRequestErrorStatus(error) === 401) return
     logger.error('加载更多失败:', error)
     globalNotifications.error('加载失败')
-    current_page.value--
   } finally {
     loadingMore.value = false
   }

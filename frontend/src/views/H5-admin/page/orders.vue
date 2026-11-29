@@ -126,6 +126,7 @@
       <UnifiedSearchPanel
         v-model:expanded="searchExpanded"
         :loading="loading"
+        :show-loading="false"
         @search="handleFilterChange"
         @reset="resetFilters"
       >

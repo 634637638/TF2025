@@ -44,7 +44,7 @@
             class="tf-button--refresh"
             type="info"
             plain
-            :loading="isLoading"
+            :disabled="isLoading"
             @click="loadBackupList"
           >
             <i class="fas fa-sync-alt" />
@@ -457,7 +457,7 @@ const showActionColumn = computed(() => shouldShowActionColumn(
 ))
 
 // 状态
-const isLoading = ref(false)
+const isLoading = ref(true)
 const isCreating = ref(false)
 const isCleaningUp = ref(false)
 const downloadingFilename = ref<string | null>(null)
@@ -580,7 +580,11 @@ const loadBackupList = async () => {
 }
 
 const initializePageData = async () => {
-  if (!canView.value || hasInitializedPageData.value) {
+  if (!canView.value) {
+    isLoading.value = false
+    return
+  }
+  if (hasInitializedPageData.value) {
     return
   }
 

@@ -9,6 +9,13 @@
       text="正在读取可售设备..."
     />
     <DataEmptyState
+      v-else-if="phones.length === 0 && loadFailed"
+      state="error"
+      description="可售设备加载失败"
+      action-text="重试"
+      @action="emit('retry')"
+    />
+    <DataEmptyState
       v-else-if="phones.length === 0"
       :state="hasActiveFilters ? 'filtered' : 'empty'"
       :title="hasActiveFilters ? '未找到匹配的设备' : '暂无设备数据'"
@@ -241,6 +248,7 @@ import { getSalesPhoneDetailFields, isPhoneSaleActionAvailable } from '../sales-
 const props = defineProps<{
   phones: Phone[]
   loading: boolean
+  loadFailed?: boolean
   hasActiveFilters: boolean
   canViewField: (_fieldName: string) => boolean
   canViewPrice: boolean
@@ -312,6 +320,7 @@ const emit = defineEmits<{
   edit: [phone: Phone]
   delete: [phone: Phone]
   'reset-filters': []
+  retry: []
 }>()
 const { isMobile } = useMobile()
 const { detailRow, detailVisible, doubleTapOptions: detailTapOptions, handleRowDoubleClick: detailDoubleClick, runDetailAction } = useMobileTableDetail({

@@ -357,7 +357,7 @@
                 </div>
               </div>
               <div
-                v-if="canViewField('subsidy_calc_price') || canViewField('subsidy_photos') || canUpload"
+                v-if="canViewField('subsidy_calc_price') || canViewField('subsidy_photos') || canPhotoUpload || canPhotoDelete"
                 class="info-row subsidy-photo-row"
               >
                 <span class="info-label">
@@ -379,7 +379,7 @@
                       />
                     </div>
                     <el-upload
-                      v-if="canUpload"
+                      v-if="canPhotoUpload"
                       class="subsidy-photo-upload"
                       :show-file-list="false"
                       :http-request="customUploadRequest"
@@ -402,7 +402,7 @@
                     (差价: ¥{{ formatAmount(phoneDetail.sale_price - applyForm.subsidy_calc_price) }})
                   </div>
                   <div
-                    v-if="(canViewField('subsidy_photos') || canUpload) && applyForm.subsidy_photos.length > 0"
+                    v-if="(canViewField('subsidy_photos') || canPhotoUpload || canPhotoDelete) && applyForm.subsidy_photos.length > 0"
                     class="uploaded-photos-preview"
                   >
                     <div
@@ -424,7 +424,7 @@
                         />
                       </el-button>
                       <MediaThumbnailActions
-                        :removable="canUpload"
+                        :removable="canPhotoDelete"
                         @remove="removePhoto(index)"
                       />
                     </div>
@@ -531,7 +531,7 @@
     v-model="showPhotoViewer"
     :items="previewMediaItems"
     :initial-index="currentPhotoIndex"
-    :deletable="canUpload"
+    :deletable="canPhotoDelete"
     @delete="removeCurrentPreviewPhoto"
   />
 </template>
@@ -568,7 +568,8 @@ const AsyncImage = defineAsyncComponent(() => import('@/components/Image.vue'))
 const props = defineProps<{
   modelValue: boolean
   isMobile: boolean
-  canUpload: boolean
+  canPhotoUpload: boolean
+  canPhotoDelete: boolean
   canViewField: (_field: string) => boolean
 }>()
 
@@ -589,7 +590,8 @@ const submitting = ref(false)
 const applyFormTempPhotos = ref<string[]>([])
 const showPhotoViewer = ref(false)
 const currentPhotoIndex = ref(0)
-const canUpload = computed(() => props.canUpload)
+const canPhotoUpload = computed(() => props.canPhotoUpload)
+const canPhotoDelete = computed(() => props.canPhotoDelete)
 const canViewField = (field: string) => props.canViewField(field)
 const showDeviceInfo = computed(() => [
   'brand', 'model', 'color', 'memory', 'imei1', 'imei2', 'serial_number'
@@ -828,7 +830,7 @@ const loadPhoneDetail = async () => {
 }
 
 const customUploadRequest = async (options: UploadRequestOptions) => {
-  if (!canUpload.value) {
+  if (!canPhotoUpload.value) {
     globalNotifications.warning('您没有图片上传权限')
     options.onError?.(toUploadError(new Error('没有图片上传权限'), '没有图片上传权限'))
     return
@@ -920,7 +922,7 @@ const removeCurrentPreviewPhoto = async (_item: MediaPreviewItem, index: number)
     return
   }
 
-  if (!canUpload.value) return
+  if (!canPhotoDelete.value) return
   await removePhoto(index)
 
   if (applyForm.subsidy_photos.length === 0) {

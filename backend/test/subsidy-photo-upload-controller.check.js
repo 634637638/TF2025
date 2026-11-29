@@ -14,7 +14,7 @@ const response = () => ({
 })
 
 test('subsidy photo upload route retains auth, upload permission, multer and controller delegation', () => {
-  assert.match(routeSource, /router\.post\('\/upload\/photo', unifiedAuth, requireSubsidyUpload, handleSubsidyPhotoUpload, subsidyPhotosController\.uploadPhoto\.bind\(subsidyPhotosController\)\)/)
+  assert.match(routeSource, /router\.post\('\/upload\/photo', unifiedAuth, requireSubsidyPhotoUpload, handleSubsidyPhotoUpload, subsidyPhotosController\.uploadPhoto\.bind\(subsidyPhotosController\)\)/)
   assert.match(routeSource, /upload\.single\('file'\)/)
 })
 

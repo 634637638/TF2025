@@ -8,6 +8,7 @@ import { storage } from '@/services/storage'
 import { H5_STORAGE_KEYS } from '@/constants/storage'
 import { extractPaginatedData } from '@/utils/api-response'
 import type { PaginatedData } from '@/types'
+import type { RegionSelection } from '@/services/region-options'
 
 const unwrapData = <T>(response: unknown): T => {
   if (response && typeof response === 'object' && 'data' in response) {
@@ -88,7 +89,7 @@ export function getCurrentUser() {
  * GET /api/public/auth/orders
  */
 export function getUserOrders(params?: { page?: number; page_size?: number }): Promise<PaginatedData<import('@/api/shop-public').PublicOrder>> {
-  return publicApi.get<import('@/api/shop-public').PublicOrder[]>('/public/auth/orders', { params })
+  return publicApi.get<import('@/api/shop-public').PublicOrder[]>('/public/auth/orders', { params, showError: false })
     .then((response) => extractPaginatedData<import('@/api/shop-public').PublicOrder>(response))
 }
 
@@ -96,8 +97,8 @@ export function getUserOrders(params?: { page?: number; page_size?: number }): P
  * 获取用户销售记录
  * GET /api/public/auth/sales
  */
-export function getUserSales(params?: { page?: number; page_size?: number }): Promise<PaginatedData<H5CustomerSale>> {
-  return publicApi.get<H5CustomerSale[]>('/public/auth/sales', { params })
+export function getUserSales(params?: { page?: number; page_size?: number }, signal?: AbortSignal): Promise<PaginatedData<H5CustomerSale>> {
+  return publicApi.get<H5CustomerSale[]>('/public/auth/sales', { params, signal, showLoading: false, showError: false })
     .then((response) => extractPaginatedData<H5CustomerSale>(response))
 }
 
@@ -108,7 +109,7 @@ export function getUserSales(params?: { page?: number; page_size?: number }): Pr
  * 与 user.ts 中的 getUserProfile(username) 区分（后台管理，按用户名查询）
  */
 export function getUserProfile() {
-  return publicApi.get<unknown>('/public/auth/profile').then((response) => unwrapData<unknown>(response))
+  return publicApi.get<H5CustomerProfile>('/public/auth/profile', { useCache: false, showError: false }).then((response) => unwrapData<H5CustomerProfile>(response))
 }
 
 /**
@@ -123,16 +124,22 @@ export function logout() {
  * 更新用户资料
  * PUT /api/public/auth/profile
  */
-export interface UpdateProfileParams {
-  name?: string
-  gender?: string
-  idCard?: string
-  appleId?: string
-  address?: string
+type H5ProfileFields = {
+  gender: 'male' | 'female' | 'other' | null
+  id_card: string | null
+  apple_id: string | null
+  wechat: string | null
+  qq: string | null
+  address: string | null
 }
 
-export function updateProfile(data: UpdateProfileParams) {
-  return publicApi.put<AuthUser>('/public/auth/profile', data).then((response) => unwrapData<AuthUser>(response))
+export type H5CustomerProfile = AuthUser & H5ProfileFields & Partial<{ [K in keyof RegionSelection]: RegionSelection[K] | null }> & {
+  address_levels_ready: boolean
+  region_version?: string | null
+}
+
+export function updateProfile(data: Partial<H5ProfileFields & RegionSelection & Pick<AuthUser, 'name'>>) {
+  return publicApi.put<H5CustomerProfile>('/public/auth/profile', data, { showError: false }).then((response) => unwrapData<H5CustomerProfile>(response))
 }
 
 /**
@@ -172,6 +179,7 @@ export const userManager = {
 
   // 获取用户信息
   getUser(): AuthUser | null {
+    if (!tokenManager.isAuthenticated()) return null
     const sessionUser = storage.get<AuthUser>(H5_STORAGE_KEYS.AUTH_USER, 'session')
     storage.remove(H5_STORAGE_KEYS.AUTH_USER, 'local')
     return sessionUser

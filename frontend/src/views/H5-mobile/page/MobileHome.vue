@@ -121,218 +121,6 @@
       </div>
     </div>
 
-    <!-- 品牌分类 -->
-    <div
-      v-if="brands.length > 0"
-      class="brands-section"
-    >
-      <div class="section-title">
-        <h3>热门品牌</h3>
-        <span @click="goProducts({})">更多 <i class="fas fa-chevron-right" /></span>
-      </div>
-      <div class="brands-scroll">
-        <div class="brands-list">
-          <el-button
-            v-for="brand in brands"
-            :key="brand.id"
-            native-type="button"
-            class="brand-item tf-button--pill-filter"
-            :class="{ 'is-active': selectedBrandId === brand.id }"
-            @click="openBrandSearch(brand.id)"
-          >
-            <span>{{ brand.name }}</span>
-          </el-button>
-        </div>
-      </div>
-      <div
-        v-if="selectedBrandId"
-        class="brand-search-panel"
-      >
-        <div class="brand-search-header">
-          <div class="brand-search-title">
-            <strong>{{ selectedBrandName }}</strong>
-            <span>精准筛选</span>
-          </div>
-          <el-button
-            native-type="button"
-            class="brand-reset-btn tf-button--neutral"
-            @click="resetBrandSearch"
-          >
-            重置
-          </el-button>
-        </div>
-        <div class="brand-search-grid">
-          <label class="brand-field">
-            <span>型号</span>
-            <div class="brand-field-control">
-              <el-input
-                v-model.trim="modelKeyword"
-                type="text"
-                class="brand-field-input"
-                placeholder="点击或输入筛选型号"
-                @focus="openSearchField('model')"
-                @click.stop="openSearchField('model')"
-                @input="openSearchField('model')"
-              />
-              <el-button
-                native-type="button"
-                class="brand-field-toggle tf-button--dismiss"
-                @click.stop="toggleSearchField('model')"
-              >
-                <i
-                  class="fas"
-                  :class="activeSearchField === 'model' ? 'fa-chevron-up' : 'fa-chevron-down'"
-                />
-              </el-button>
-            </div>
-            <div
-              v-if="activeSearchField === 'model'"
-              class="brand-option-dropdown"
-            >
-              <div class="brand-option-list tf-dropdown-scroll">
-                <el-button
-                  native-type="button"
-                  class="brand-option tf-button--pill-filter"
-                  :class="{ 'is-active': selectedModelId === '' }"
-                  @click="selectModelOption(null)"
-                >
-                  全部型号
-                </el-button>
-                <el-button
-                  v-for="model in filteredBrandModels"
-                  :key="model.id"
-                  native-type="button"
-                  class="brand-option tf-button--pill-filter"
-                  :class="{ 'is-active': selectedModelId === String(model.id) }"
-                  @click="selectModelOption(model)"
-                >
-                  {{ model.name }}
-                </el-button>
-              </div>
-            </div>
-          </label>
-          <label class="brand-field">
-            <span>颜色</span>
-            <div class="brand-field-control">
-              <el-input
-                v-model.trim="colorKeyword"
-                type="text"
-                class="brand-field-input"
-                placeholder="点击或输入筛选颜色"
-                @focus="openSearchField('color')"
-                @click.stop="openSearchField('color')"
-                @input="openSearchField('color')"
-              />
-              <el-button
-                native-type="button"
-                class="brand-field-toggle tf-button--dismiss"
-                @click.stop="toggleSearchField('color')"
-              >
-                <i
-                  class="fas"
-                  :class="activeSearchField === 'color' ? 'fa-chevron-up' : 'fa-chevron-down'"
-                />
-              </el-button>
-            </div>
-            <div
-              v-if="activeSearchField === 'color'"
-              class="brand-option-dropdown"
-            >
-              <div class="brand-option-list tf-dropdown-scroll">
-                <el-button
-                  native-type="button"
-                  class="brand-option tf-button--pill-filter"
-                  :class="{ 'is-active': selectedColorId === '' }"
-                  @click="selectColorOption(null)"
-                >
-                  全部颜色
-                </el-button>
-                <el-button
-                  v-for="color in filteredColors"
-                  :key="color.id"
-                  native-type="button"
-                  class="brand-option tf-button--pill-filter"
-                  :class="{ 'is-active': selectedColorId === String(color.id) }"
-                  @click="selectColorOption(color)"
-                >
-                  {{ color.name }}
-                </el-button>
-              </div>
-            </div>
-          </label>
-          <label class="brand-field">
-            <span>内存</span>
-            <div class="brand-field-control">
-              <el-input
-                v-model.trim="memoryKeyword"
-                type="text"
-                class="brand-field-input"
-                placeholder="点击或输入筛选内存"
-                @focus="openSearchField('memory')"
-                @click.stop="openSearchField('memory')"
-                @input="openSearchField('memory')"
-              />
-              <el-button
-                native-type="button"
-                class="brand-field-toggle tf-button--dismiss"
-                @click.stop="toggleSearchField('memory')"
-              >
-                <i
-                  class="fas"
-                  :class="activeSearchField === 'memory' ? 'fa-chevron-up' : 'fa-chevron-down'"
-                />
-              </el-button>
-            </div>
-            <div
-              v-if="activeSearchField === 'memory'"
-              class="brand-option-dropdown"
-            >
-              <div class="brand-option-list tf-dropdown-scroll">
-                <el-button
-                  native-type="button"
-                  class="brand-option tf-button--pill-filter"
-                  :class="{ 'is-active': selectedMemoryId === '' }"
-                  @click="selectMemoryOption(null)"
-                >
-                  全部内存
-                </el-button>
-                <el-button
-                  v-for="memory in filteredMemories"
-                  :key="memory.id"
-                  native-type="button"
-                  class="brand-option tf-button--pill-filter"
-                  :class="{ 'is-active': selectedMemoryId === String(memory.id) }"
-                  @click="selectMemoryOption(memory)"
-                >
-                  {{ memory.size || memory.name }}
-                </el-button>
-              </div>
-            </div>
-          </label>
-        </div>
-        <p class="brand-search-hint">
-          选择内存时将自动按二手机检索
-        </p>
-        <div class="brand-search-actions">
-          <el-button
-            native-type="button"
-            class="ghost-btn tf-button--neutral"
-            @click="collapseBrandSearch"
-          >
-            收起
-          </el-button>
-          <el-button
-            native-type="button"
-            class="search-btn"
-            type="primary"
-            @click="searchBrandProducts"
-          >
-            检索商品
-          </el-button>
-        </div>
-      </div>
-    </div>
-
     <!-- 动态推荐区域 -->
     <div
       v-for="section in homeSections"
@@ -415,11 +203,18 @@
       />
     </div>
 
-    <!-- 空状态 -->
+    <SectionLoading
+      v-if="loading && homeSections.length === 0"
+      size="large"
+      text="正在读取推荐商品..."
+    />
     <DataEmptyState
-      v-if="!loading && homeSections.length === 0"
+      v-else-if="homeSections.length === 0"
+      :state="homeSectionsFailed ? 'error' : 'empty'"
       size="page"
-      description="暂无推荐商品"
+      :description="homeSectionsFailed ? '推荐商品加载失败' : '暂无推荐商品'"
+      :action-text="homeSectionsFailed ? '重试' : undefined"
+      @action="loadHomeSections"
     >
       <template #image>
         <div class="empty-icon">
@@ -492,18 +287,15 @@ import { Autoplay, Pagination } from 'swiper/modules'
 import 'swiper/css'
 import 'swiper/css/pagination'
 import { getPublicConfig, getActiveBanners } from '@/api/shop-public'
-import { baseDataApi } from '@/api/base-data'
 import { getActiveHomeSections } from '@/api/home-sections'
 import { useCart, useLoadingState } from '@/composables'
+import SectionLoading from '@/components/SectionLoading.vue'
 import Image from '@/components/Image.vue'
 import type { PublicShopBanner as Banner, PublicTemplatePhone, ShopConfig } from '@/api/shop-public'
-import type { HomeSection } from '@/api/home-sections'
-import type { HomeSectionProduct } from '@/api/home-sections'
-import type { Brand, Color, MemoryOption, Model } from '@/types'
+import type { HomeSection, HomeSectionProduct } from '@/api/home-sections'
 import { formatSafeImageUrl, generateProductPlaceholder, formatAmount } from '@/utils/format'
 import { storage } from '@/services/storage'
 import { logger } from '@/utils/logger'
-import { sortOptionsByOrder } from '@/utils/option-sort'
 import { ensureTencentMapKey, loadTencentMapScript } from '@/utils/tencent-map'
 import { useNotification } from '@/composables/useNotification'
 const globalNotifications = useNotification()
@@ -551,12 +343,13 @@ const getProductTitle = (product: HomeSectionProduct, sectionName = ''): string 
   if (!product) return ''
 
   const hideBrand = typeof sectionName === 'string' && sectionName.includes('靓机')
+  const isUsed = product.product_type === 'used'
   const parts = [
     !hideBrand ? product.brand_name : '',
     product.model_name,
     product.color_name,
-    product.memory_name,
-    product.product_type === 'used' ? getConditionText(product) : ''
+    isUsed ? product.memory_name?.trim() || '内存待确认' : '',
+    isUsed ? getConditionText(product) : ''
   ]
 
   return parts
@@ -576,7 +369,7 @@ const generatePlaceholderImage = (product: HomeSectionProduct): string => {
     brand: product.brand_name || '',
     model: product.model_name || '',
     color: product.color_name || '',
-    memory: product.memory_name || '',
+    memory: product.product_type === 'used' ? product.memory_name || '' : '',
     size: 200,
     layout: 'horizontal'
   })
@@ -585,50 +378,11 @@ const generatePlaceholderImage = (product: HomeSectionProduct): string => {
 // 数据
 const config = ref<Partial<ShopConfig>>({})
 const banners = ref<Banner[]>([])
-const brands = ref<Brand[]>([])
-const colors = ref<Color[]>([])
-const memories = ref<MemoryOption[]>([])
-const brandModels = ref<Model[]>([])
 const homeSections = ref<HomeSection[]>([])
-const { loading } = useLoadingState()
+const { loading } = useLoadingState(true)
+const homeSectionsFailed = ref(false)
 const currentSlideIndex = ref(0)
 const showMapDialog = ref(false)
-const selectedBrandId = ref<number | null>(null)
-const selectedModelId = ref('')
-const selectedColorId = ref('')
-const selectedMemoryId = ref('')
-const modelKeyword = ref('')
-const colorKeyword = ref('')
-const memoryKeyword = ref('')
-const activeSearchField = ref<'model' | 'color' | 'memory' | null>(null)
-const modelCache = new Map<number, Model[]>()
-const selectedBrandName = computed(() => {
-  const currentBrand = brands.value.find((brand) => brand.id === selectedBrandId.value)
-  return currentBrand?.name || '当前品牌'
-})
-const normalizeKeyword = (value: string) => value.trim().toLowerCase()
-const getMemoryLabel = (memory: MemoryOption) => memory.size || memory.name || ''
-const filteredBrandModels = computed(() => {
-  const keyword = normalizeKeyword(modelKeyword.value)
-  if (!keyword) {
-    return brandModels.value
-  }
-  return brandModels.value.filter((model) => String(model?.name || '').toLowerCase().includes(keyword))
-})
-const filteredColors = computed(() => {
-  const keyword = normalizeKeyword(colorKeyword.value)
-  if (!keyword) {
-    return colors.value
-  }
-  return colors.value.filter((color) => String(color?.name || '').toLowerCase().includes(keyword))
-})
-const filteredMemories = computed(() => {
-  const keyword = normalizeKeyword(memoryKeyword.value)
-  if (!keyword) {
-    return memories.value
-  }
-  return memories.value.filter((memory) => getMemoryLabel(memory).toLowerCase().includes(keyword))
-})
 
 // 当前轮播间隔（根据当前显示的 banner 动态调整）
 const currentBannerInterval = computed(() => {
@@ -696,170 +450,17 @@ const loadBanners = async () => {
   }
 }
 
-// 获取品牌列表
-const loadBrands = async () => {
-  try {
-    const publicBrands = await baseDataApi.getPublicBrands()
-    brands.value = sortOptionsByOrder(publicBrands)
-  } catch (error) {
-    logger.error('获取品牌列表失败:', error)
-  }
-}
-
-const loadColors = async () => {
-  if (colors.value.length > 0) {
-    return
-  }
-
-  try {
-    const publicColors = await baseDataApi.getPublicColors()
-    colors.value = sortOptionsByOrder(publicColors)
-  } catch (error) {
-    logger.error('获取颜色列表失败:', error)
-  }
-}
-
-const loadMemories = async () => {
-  if (memories.value.length > 0) {
-    return
-  }
-
-  try {
-    const publicMemories = await baseDataApi.getPublicMemories()
-    memories.value = sortOptionsByOrder(publicMemories, { labelKeys: ['size', 'capacity', 'name'] })
-  } catch (error) {
-    logger.error('获取内存列表失败:', error)
-  }
-}
-
-const loadBrandModels = async (brandId: number) => {
-  if (modelCache.has(brandId)) {
-    brandModels.value = modelCache.get(brandId) || []
-    return
-  }
-
-  try {
-    const publicModels = await baseDataApi.getPublicModels(brandId)
-    const sortedModels = sortOptionsByOrder(publicModels)
-    modelCache.set(brandId, sortedModels)
-    brandModels.value = sortedModels
-  } catch (error) {
-    logger.error('获取型号列表失败:', error)
-    brandModels.value = []
-  }
-}
-
-const resetBrandSearchSelections = () => {
-  selectedModelId.value = ''
-  selectedColorId.value = ''
-  selectedMemoryId.value = ''
-  modelKeyword.value = ''
-  colorKeyword.value = ''
-  memoryKeyword.value = ''
-}
-
-const openSearchField = (field: 'model' | 'color' | 'memory') => {
-  activeSearchField.value = field
-}
-
-const toggleSearchField = (field: 'model' | 'color' | 'memory') => {
-  activeSearchField.value = activeSearchField.value === field ? null : field
-}
-
-const selectModelOption = (model: Model | null) => {
-  selectedModelId.value = model ? String(model.id) : ''
-  modelKeyword.value = model?.name || ''
-  activeSearchField.value = null
-}
-
-const selectColorOption = (color: Color | null) => {
-  selectedColorId.value = color ? String(color.id) : ''
-  colorKeyword.value = color?.name || ''
-  activeSearchField.value = null
-}
-
-const selectMemoryOption = (memory: MemoryOption | null) => {
-  selectedMemoryId.value = memory ? String(memory.id) : ''
-  memoryKeyword.value = memory ? getMemoryLabel(memory) : ''
-  activeSearchField.value = null
-}
-
-const openBrandSearch = async (brandId: number) => {
-  if (selectedBrandId.value === brandId) {
-    collapseBrandSearch()
-    return
-  }
-
-  selectedBrandId.value = brandId
-  resetBrandSearchSelections()
-  await Promise.allSettled([
-    loadBrandModels(brandId),
-    loadColors(),
-    loadMemories()
-  ])
-}
-
-const collapseBrandSearch = () => {
-  selectedBrandId.value = null
-  brandModels.value = []
-  activeSearchField.value = null
-  resetBrandSearchSelections()
-}
-
-const resetBrandSearch = async () => {
-  if (!selectedBrandId.value) {
-    return
-  }
-
-  resetBrandSearchSelections()
-  await loadBrandModels(selectedBrandId.value)
-}
-
-const searchBrandProducts = () => {
-  if (!selectedBrandId.value) {
-    return
-  }
-
-  const query: Record<string, string | number> = {
-    brand_id: selectedBrandId.value
-  }
-
-  if (selectedModelId.value) {
-    query.model_id = Number(selectedModelId.value)
-  }
-
-  if (selectedColorId.value) {
-    query.color_id = Number(selectedColorId.value)
-  }
-
-  if (selectedMemoryId.value) {
-    query.memory_id = Number(selectedMemoryId.value)
-    query.is_new = 'false'
-  }
-
-  router.push({
-    path: '/m/products',
-    query
-  })
-}
-
-const handleDocumentPointerDown = (event: Event) => {
-  const target = event.target as HTMLElement | null
-  if (target?.closest('.brand-search-panel')) {
-    return
-  }
-  activeSearchField.value = null
-}
-
 // 获取首页推荐区域
 const loadHomeSections = async () => {
   loading.value = true
+  homeSectionsFailed.value = false
   try {
     const response = await getActiveHomeSections()
-    // response 格式: { success: true, data: [...] }
+    if (!response.success) throw new Error(response.message || '获取推荐区域失败')
     const data = response.data || []
     homeSections.value = Array.isArray(data) ? data : []
   } catch (error) {
+    homeSectionsFailed.value = true
     logger.error('获取推荐区域失败:', error)
   } finally {
     loading.value = false
@@ -1126,10 +727,8 @@ const getDisplayPrice = (product: HomeSectionProduct) => {
 onMounted(async () => {
   loadConfig()
   loadBanners()
-  loadBrands()
   await loadHomeSections()
   await refreshCart()
-  document.addEventListener('pointerdown', handleDocumentPointerDown)
 })
 
 onUnmounted(() => {
@@ -1138,7 +737,6 @@ onUnmounted(() => {
     window.removeEventListener('scroll', scrollHandler)
     scrollHandler = null
   }
-  document.removeEventListener('pointerdown', handleDocumentPointerDown)
 })
 
 // 当从详情页返回时恢复滚动位置
@@ -1192,5 +790,4 @@ onActivated(async () => {
 </script>
 
 <style scoped lang="scss" src="./styles/mobile-home/header-and-categories.scss"></style>
-<style scoped lang="scss" src="./styles/mobile-home/brands.scss"></style>
 <style scoped lang="scss" src="./styles/mobile-home/products-and-map.scss"></style>

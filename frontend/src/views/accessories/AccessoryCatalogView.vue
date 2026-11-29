@@ -14,7 +14,7 @@
         <template #actions>
           <el-button
             class="tf-button--refresh"
-            :loading="loading || warehouseLoading"
+            :disabled="loading || warehouseLoading"
             @click="refreshSettings"
           >
             <i class="fas fa-refresh" />刷新
@@ -47,7 +47,7 @@
             </div>
             <el-table
               v-table-double-tap="categoryDetailTapOptions"
-              v-tf-loading="loading"
+              v-tf-loading="{ active: activeTab === 'categories' && loading, text: '正在刷新商品类型...' }"
               :data="categories"
               class="data-table admin-data-table"
               border
@@ -57,7 +57,15 @@
               @row-dblclick="categoryDetailDoubleClick"
             >
               <template #empty>
-                <DataEmptyState description="暂无商品类型" />
+                <TableLoadingRow
+                  v-if="activeTab === 'categories' && loading"
+                  mode="block"
+                  text="正在读取商品类型..."
+                />
+                <DataEmptyState
+                  v-else
+                  description="暂无商品类型"
+                />
               </template>
               <el-table-column
                 prop="name"
@@ -144,7 +152,7 @@
             </div>
             <el-table
               v-table-double-tap="unitDetailTapOptions"
-              v-tf-loading="loading"
+              v-tf-loading="{ active: activeTab === 'units' && loading, text: '正在刷新商品单位...' }"
               :data="units"
               class="data-table admin-data-table"
               border
@@ -154,7 +162,15 @@
               @row-dblclick="unitDetailDoubleClick"
             >
               <template #empty>
-                <DataEmptyState description="暂无计量单位" />
+                <TableLoadingRow
+                  v-if="activeTab === 'units' && loading"
+                  mode="block"
+                  text="正在读取商品单位..."
+                />
+                <DataEmptyState
+                  v-else
+                  description="暂无计量单位"
+                />
               </template>
               <el-table-column
                 prop="name"
@@ -224,7 +240,7 @@
             class="tf-tab-panel"
           >
             <LoadingOverlay
-              :loading="warehouseLoading"
+              :loading="activeTab === 'warehouse' && warehouseLoading"
               text="正在读取仓库设置..."
             >
               <el-alert
@@ -363,6 +379,7 @@
 
 <script setup lang="ts">
 import LoadingOverlay from '@/components/LoadingOverlay.vue'
+import TableLoadingRow from '@/components/TableLoadingRow.vue'
 import { usePageShortcuts } from '@/composables/useRouteDialog'
 import { computed } from 'vue'
 import { useMobile } from '@/composables/mobile'
@@ -385,7 +402,7 @@ const { canView, canCreate, canEdit, requirePermission } = usePagePermissions('a
 const router = useRouter()
 const notifications = useNotification()
 const activeTab = ref<'categories' | 'units' | 'warehouse'>('categories')
-const loading = ref(false)
+const loading = ref(canView.value)
 const warehouseLoading = ref(false)
 const warehouseSaving = ref(false)
 const warehouseFailed = ref(false)
@@ -498,12 +515,14 @@ const saveCatalogItem = async () => {
 
 watch(canView, async allowed => {
   if (allowed) {
+    loading.value = true
     await fieldPermissions.init()
     if (canView.value) await refreshSettings()
   }
   else {
     catalogRequest.cancelLatest()
     warehouseRequest.cancelLatest()
+    loading.value = false
     warehouseReady.value = false
     warehouseStores.value = []
     categories.value = []

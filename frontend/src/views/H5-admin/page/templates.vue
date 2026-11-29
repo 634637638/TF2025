@@ -10,6 +10,7 @@
       <UnifiedSearchPanel
         :expanded="true"
         :loading="loading"
+        :show-loading="false"
         @search="handleTemplateSearch"
         @reset="resetTemplateSearch"
       >

@@ -222,6 +222,13 @@
             text="加载设备列表..."
           />
           <DataEmptyState
+            v-else-if="loadFailed"
+            state="error"
+            description="可售设备加载失败"
+            action-text="重试"
+            @action="emit('retry')"
+          />
+          <DataEmptyState
             v-else
             :state="hasActiveFilters ? 'filtered' : 'empty'"
             :description="hasActiveFilters ? '未找到匹配的设备' : '暂无设备数据'"
@@ -303,6 +310,7 @@ const props = defineProps<{
   phones: Phone[]
   selectedPhones: Phone[]
   loading: boolean
+  loadFailed?: boolean
   hasActiveFilters: boolean
   batchMode: boolean
   operationMode: OperationMode
@@ -323,6 +331,7 @@ const emit = defineEmits<{
   edit: [phone: Phone]
   delete: [phone: Phone]
   'reset-filters': []
+  retry: []
 }>()
 
 const selectedPhoneIdSet = computed(() => new Set(props.selectedPhones.map(phone => String(phone.id))))

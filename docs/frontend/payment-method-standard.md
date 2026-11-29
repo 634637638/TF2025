@@ -52,7 +52,7 @@
 
 ## 记录闭环
 
-销售、批量销售、快速销售和批发/调货分别将 `payment_method` 与 `payment_channel` 保存到对应的 `sales` 销售记录。综合查询编辑也必须提交并更新这两个字段；`mobile` 顶层方式下，微信或支付宝保存为 `wechat` 或 `alipay` 渠道。支付渠道不应替代顶层支付方式。
+销售、批量销售、快速销售和批发/调货分别将 `payment_method` 与 `payment_channel` 保存到对应的 `sales` 销售记录。综合查询编辑独立手机交易时也须提交并更新这两个字段。共同结算手机编辑只读显示原支付方式及渠道；`mobile` 顶层方式下，微信或支付宝保存为 `wechat` 或 `alipay` 渠道。支付渠道不应替代顶层支付方式。
 
 综合查询编辑须将查询响应的 `-` 展示占位符还原为空选择；现金保存 `payment_channel: null`，不能回写占位符。零售与批发/调货均在提交前按全局配置校验方式及渠道组合，缺失或错配时留在表单内提示选择，不猜测历史渠道。后端手机编辑同样读取上述 JSON 配置校验，不维护独立渠道白名单。行为回归见 `frontend/tests/query-edit-payment.spec.ts` 与 `backend/test/phone-update-payment.check.js`。
 

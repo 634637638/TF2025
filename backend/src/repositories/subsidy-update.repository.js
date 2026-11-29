@@ -25,7 +25,7 @@ class SubsidyUpdateRepository {
 
   async findExisting(id) {
     const [records] = await this.getDb().execute(
-      'SELECT ns.store_id, ns.customer_id, ns.imei2, ns.subsidy_photos FROM national_subsidies ns WHERE ns.id = ? FOR UPDATE',
+      'SELECT ns.store_id, ns.customer_id, ns.imei2, ns.sale_time, ns.subsidy_photos FROM national_subsidies ns WHERE ns.id = ? FOR UPDATE',
       [id]
     )
     return records[0] || null

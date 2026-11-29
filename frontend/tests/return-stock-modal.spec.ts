@@ -171,13 +171,13 @@ describe('手机退库原单核对', () => {
       mocks.get.mockResolvedValue({ success: true, data })
       const wrapper = render(); await flushPromises()
       const expected = types.includes('sale') && types.includes('gift') ? '存在收费-赠送商品' :
-        types.includes('sale') ? '存在收费商品' : types.includes('gift') ? '存在赠送商品' : '关联商品'
-      expect(wrapper.find('h3').text()).toBe(expected)
+        types.includes('sale') ? '存在收费商品' : types.includes('gift') ? '赠送商品' : '关联商品'
+      expect(wrapper.find('.checkout-return-checklist [role="heading"]').text()).toBe(expected)
       expect(wrapper.text()).not.toContain('SO-8')
       expect(wrapper.text()).not.toContain('数量已扣除此前')
       wrapper.unmount(); mocks.hidden.add('usage_type')
       const masked = render(); await flushPromises()
-      expect(masked.find('h3').text()).toBe('关联商品')
+      expect(masked.find('.checkout-return-checklist [role="heading"]').text()).toBe('关联商品')
       masked.unmount(); mocks.hidden.clear()
     }
   })
@@ -213,19 +213,22 @@ describe('手机退库原单核对', () => {
     const wrapper = render(); await flushPromises()
     const cards = wrapper.findAll('.return-accessory-card')
     expect(cards).toHaveLength(2)
-    expect(cards.map(card => card.text())).toEqual(expect.arrayContaining([expect.stringContaining('同名商品')]))
+    expect(cards.map(card => card.text())).toEqual(expect.arrayContaining([expect.stringContaining('商品名称 同名商品')]))
     const quantity = wrapper.findComponent(ElInputNumber)
     expect(quantity.exists(), wrapper.html()).toBe(true)
     expect(quantity.props('modelValue')).toBe(0)
-    expect(wrapper.text()).toContain('退回数量 0')
+    expect(cards[0].find('.return-accessory-card__return-label').text()).toBe('退回数量')
+    expect(cards[1].text()).toMatch(/赠送数量\s*剩余 0\s*已退 2/)
     expect(wrapper.findAll('.return-accessory-card .status-badge').map(item => [item.text(), item.classes().includes('returned')]))
-      .toEqual([['已退 1', true], ['已退 0', false]])
+      .toEqual([['已退 1', true], ['已退 2', true]])
     expect(wrapper.findAll('.return-accessory-card__return')).toHaveLength(2)
     quantity.vm.$emit('update:modelValue', 1)
     const giftSelect = wrapper.findAllComponents(ElSelect).find(item => item.props('ariaLabel') === '同名商品本次退回SN')!
     expect(giftSelect.props('modelValue')).toEqual(['G1', 'G2'])
     giftSelect.vm.$emit('update:modelValue', ['G2'])
     await flushPromises()
+    expect(cards[0].text()).toMatch(/剩余 0\s*已退 2/)
+    expect(cards[1].text()).toMatch(/赠送数量\s*剩余 1\s*已退 1/)
     const form = wrapper.findComponent(PhoneReturnForm)
     expect(form.props('accessories')).toEqual([
       { item_id: 40, quantity: 1, serial_numbers: [] },
@@ -239,17 +242,23 @@ describe('手机退库原单核对', () => {
       const data = commonSource()
       if (data.mode !== 'checkout') throw new Error('fixture')
       const gift = data.accessories[0]
-      Object.assign(gift, { returned_quantity: 0, remaining_quantity: 2, available_serial_numbers: [...gift.serial_numbers!],
-        gift_return_unit_price: price, gift_return_total: price === null ? null : price * 2,
-        remaining_gift_return_total: price === null ? null : price * 2, gift_agreement_state: price === null ? 'not_recorded' : 'recorded' })
-      data.accessories.push({ ...gift, item_id: 7, sale_type: 'sale', unit_price: 30, total_amount: 60,
+      Object.assign(gift, { quantity: 1, returned_quantity: 0, remaining_quantity: 1,
+        serial_numbers: [], available_serial_numbers: [],
+        gift_return_unit_price: price, gift_return_total: price,
+        remaining_gift_return_total: price, gift_agreement_state: price === null ? 'not_recorded' : 'recorded' })
+      data.accessories.push({ ...gift, item_id: 7, sale_type: 'sale', unit_price: 30, total_amount: 30,
         gift_return_unit_price: null, gift_return_total: null, remaining_gift_return_total: null, gift_agreement_state: null })
       mocks.get.mockResolvedValue({ success: true, data })
       const wrapper = render(); await flushPromises()
       const cards = wrapper.findAll('.return-accessory-card')
-      expect(cards[0].text()).toContain(`价格 ${price === null ? '未记录' : `0×${price}元=0元`}`)
+      expect(cards[0].text()).toContain(`价格 ${price === null ? '未记录' : `${price}元`}`)
       expect(cards[1].text()).toContain('价格 30元')
       expect(cards[0].text()).not.toContain('剩余赠品约定金额')
+      expect(cards[0].text()).toMatch(/赠送数量\s*剩余 0\s*已退 1/)
+      cards[0].findComponent(ElInputNumber).vm.$emit('update:modelValue', 0)
+      await flushPromises()
+      expect(cards[0].text()).toMatch(/赠送数量\s*剩余 1\s*已退 0/)
+      expect(cards[0].text()).toContain(price === null ? '原单未记录赠品销售价' : `扣除${price}元`)
       wrapper.unmount()
     }
   })
@@ -282,12 +291,12 @@ describe('手机退库原单核对', () => {
     const wrapper = render()
     await flushPromises()
     expect(mocks.get).toHaveBeenCalledWith('/sales/checkout/phones/12/return-checklist', expect.objectContaining({ useCache: false, showLoading: false, signal: expect.any(AbortSignal) }))
-    expect(wrapper.find('h3').text()).toBe('存在赠送商品')
+    expect(wrapper.find('.checkout-return-checklist [role="heading"]').text()).toBe('赠送商品')
     expect(wrapper.text()).not.toContain('SO-8')
     expect(wrapper.text()).toContain('原单充电头')
     expect(wrapper.text()).toContain('SN001')
     expect(wrapper.text()).toContain('SN002')
-    expect(wrapper.find('.status-badge.returned').text()).toBe('已退 1')
+    expect(wrapper.find('.status-badge.returned').text()).toBe('已退 2')
     expect(wrapper.findComponent(PhoneReturnForm).props('checklist').accessories[0].available_serial_numbers).toEqual(['SN001'])
     expect(wrapper.findComponent(ElFormItem).exists()).toBe(false)
     expect(wrapper.findComponent(PhoneReturnForm).props('checklist')).toMatchObject({ order_id: 8 })

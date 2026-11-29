@@ -76,7 +76,7 @@ afterEach(() => { wrappers.splice(0).forEach(wrapper => wrapper.unmount()); vi.r
 
 it('退货门店表单不再重复展示商品、数量或SN输入', async () => {
   const wrapper = await render()
-  expect(wrapper.text()).toContain('商品退货门店')
+  expect(wrapper.text()).toContain('退货门店')
   expect(wrapper.text()).not.toContain('收费商品')
   expect(wrapper.text()).not.toContain('原赠品')
   expect(wrapper.findComponent(ElInputNumber).exists()).toBe(false)
@@ -85,7 +85,7 @@ it('退货门店表单不再重复展示商品、数量或SN输入', async () =>
 
 it('收费商品默认保留、赠品默认退回，仅按原可退SN选择；人工核验后一次试算手机和全部关联商品', async () => {
   const wrapper = await render()
-  expect(wrapper.find('h3').text()).toBe('商品退货门店')
+  expect(wrapper.find('[role="heading"]').text()).toBe('退货门店')
   expect(wrapper.text()).not.toContain('SO-ORIGINAL')
   expect(wrapper.text()).not.toContain('收费配件可保留或退回')
   expect(wrapper.findComponent(ElInputNumber).exists()).toBe(false)

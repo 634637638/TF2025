@@ -39,6 +39,7 @@
       class="public-search-box__submit"
       :disabled="disabled"
       :loading="loading"
+      :show-loading="showLoading"
       @click="emit('search')"
     >
       搜索
@@ -55,13 +56,15 @@ interface Props {
   verified?: boolean
   disabled?: boolean
   loading?: boolean
+  showLoading?: boolean
 }
 
 withDefaults(defineProps<Props>(), {
   placeholder: '搜索品牌或型号',
   verified: false,
   disabled: false,
-  loading: false
+  loading: false,
+  showLoading: true
 })
 
 const emit = defineEmits<{

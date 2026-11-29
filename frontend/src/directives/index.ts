@@ -380,7 +380,7 @@ export const vMobileOptimize: Directive = {
 
 // 工具函数
 function showLoading(el: HTMLElement, text: string) {
-  const existingText = el.querySelector('.tf2025-loading-spinner span')
+  const existingText = el.querySelector(':scope > .tf2025-loading-spinner span')
   if (existingText) {
     existingText.textContent = text
     existingText.setAttribute('title', text)
@@ -441,18 +441,18 @@ function hideLoading(el: HTMLElement) {
   }
   loadingElement._tfLoadingPositionCleanup?.()
   loadingElement._tfLoadingPositionCleanup = undefined
-  const overlay = el.querySelector('.tf2025-loading-overlay')
+  const overlay = el.querySelector(':scope > .tf2025-loading-overlay')
   if (overlay) {
     overlay.remove()
   }
-  const spinner = el.querySelector('.tf2025-loading-spinner')
+  const spinner = el.querySelector(':scope > .tf2025-loading-spinner')
   if (spinner) {
     spinner.remove()
   }
 }
 
 function updateLoadingContentPosition(el: HTMLElement) {
-  const content = el.querySelector('.tf2025-loading-spinner__content') as HTMLElement | null
+  const content = el.querySelector<HTMLElement>(':scope > .tf2025-loading-spinner > .tf2025-loading-spinner__content')
   const layer = content?.parentElement
   if (!content || !layer) return
 

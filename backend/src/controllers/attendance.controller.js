@@ -3,6 +3,7 @@ const AttendanceService = require('../services/attendance.service')
 const ApiResponse = require('../utils/response')
 const { hasUnifiedPermission } = require('../middleware/unified-auth')
 const { parseInput } = require('../middleware/validation')
+const FieldAccessService = require('../services/field-access.service')
 const {
   getAttendanceAccessScope,
   canAccessScopedTarget
@@ -34,12 +35,20 @@ function selectAttendanceWriteFields(body = {}) {
  * 考勤控制器
  */
 class AttendanceController {
-  constructor({ permissionCheck = hasUnifiedPermission } = {}) {
+  constructor({ permissionCheck = hasUnifiedPermission,
+    getFields = (userId, moduleKey) => new FieldAccessService({ moduleKey }).getPermissions(userId) } = {}) {
     this.permissionCheck = permissionCheck
+    this.getFields = getFields
   }
 
   async getAttendanceScope(userId) {
     return getAttendanceAccessScope(userId)
+  }
+
+  async hideSubmissionTime(userId, scope) {
+    const moduleKey = scope.isAdmin ? 'attendance_attendanceview' : 'attendance_myattendanceview'
+    const { hiddenFields = [] } = await this.getFields(userId, moduleKey)
+    return hiddenFields.includes('attendance.created_at')
   }
 
   /**
@@ -83,6 +92,9 @@ class AttendanceController {
       }
 
       const result = await AttendanceService.getAttendanceRecords(filters, options)
+      if (await this.hideSubmissionTime(userId, scopeInfo)) {
+        for (const record of result.records) delete record.created_at
+      }
       ApiResponse.success(res, '获取考勤记录成功', result, 200)
     } catch (error) {
       log.error('获取考勤记录失败:', error)
@@ -111,6 +123,9 @@ class AttendanceController {
         return ApiResponse.forbidden(res, '无权限查看其他员工的考勤记录')
       }
 
+      if (await this.hideSubmissionTime(userId, scopeInfo)) {
+        delete result.created_at
+      }
       ApiResponse.success(res, '获取考勤记录详情成功', result, 200)
     } catch (error) {
       log.error('获取考勤记录详情失败:', error)

@@ -33,13 +33,12 @@
           <el-button
             class="tf-button--refresh"
             type="info"
-            :loading="refreshing"
             :disabled="refreshing"
             title="刷新数据"
             @click="handleRefresh"
           >
             <i class="fas fa-sync-alt" />
-            <span>{{ refreshing ? '刷新中...' : '刷新' }}</span>
+            <span>刷新</span>
           </el-button>
         </template>
       </PageHeader>
@@ -309,6 +308,7 @@
         <UnifiedSearchPanel
           v-model:expanded="searchExpanded"
           :loading="loading"
+          :show-loading="false"
           :auto-reset-pagination="false"
           @search="handleSearch"
           @reset="resetFilters"
@@ -445,6 +445,7 @@
         <SubsidyListSection
           :loading="loading || refreshing"
           :subsidy-list="subsidyList"
+          :load-failed="listLoadFailed"
           :display-list="displayList"
           :table-columns="tableColumns"
           :field-visibility="fieldVisibility"
@@ -455,7 +456,8 @@
           :subsidy-pagination="subsidyPagination"
           :can-approve="canApprove"
           :can-arrival="canArrival"
-          :can-upload="canUpload"
+          :can-photo-upload="canPhotoUpload"
+          :can-photo-delete="canPhotoDelete"
           :can-edit="canEdit"
           :can-delete="canDelete"
           :can-show-actions="canShowActions"
@@ -475,6 +477,7 @@
           @confirm-arrival="handleConfirmArrival"
           @edit="handleEdit"
           @delete="handleDelete"
+          @retry="fetchLatestSubsidyList"
           @page-change="handlePageChange"
           @page-size-change="handlePageSizeChange"
         />
@@ -606,7 +609,8 @@
         v-if="showApplyDialog"
         v-model="showApplyDialog"
         :is-mobile="isMobile"
-        :can-upload="canUpload"
+        :can-photo-upload="canPhotoUpload"
+        :can-photo-delete="canPhotoDelete"
         :can-view-field="canViewField"
         @submitted="handleApplySubmitted"
       />
@@ -630,7 +634,7 @@
         :field-visibility="fieldVisibility"
       >
         <template
-          v-if="(isMobile || isTablet) && (canEdit || canDelete || (canApprove && !currentDetailItem.apply_time) || (canArrival && !currentDetailItem.arrival_time) || fieldVisibility.subsidy_photos || canUpload)"
+          v-if="(isMobile || isTablet) && (canEdit || canDelete || (canApprove && !currentDetailItem.apply_time) || (canArrival && !currentDetailItem.arrival_time) || fieldVisibility.subsidy_photos || canPhotoUpload || canPhotoDelete)"
           #actions
         >
           <el-button
@@ -650,10 +654,10 @@
             <i class="fas fa-hand-holding-usd" />到账
           </el-button>
           <el-button
-            v-if="fieldVisibility.subsidy_photos || canUpload"
+            v-if="fieldVisibility.subsidy_photos || canPhotoUpload || canPhotoDelete"
             @click.stop="runDetailAction(openPhotoManageDialog)"
           >
-            <i class="fas fa-images" />{{ canUpload ? '管理照片' : '查看照片' }}
+            <i class="fas fa-images" />{{ canPhotoUpload || canPhotoDelete ? '管理照片' : '查看照片' }}
           </el-button>
           <el-button
             v-if="canEdit"
@@ -678,7 +682,8 @@
         v-if="showPhotoPreviewDialog && currentManagingItem"
         v-model="showPhotoPreviewDialog"
         :item="currentManagingItem"
-        :can-upload="canUpload"
+        :can-photo-upload="canPhotoUpload"
+        :can-photo-delete="canPhotoDelete"
         @saved="handlePhotoSaved"
       />
     </PermissionGate>
@@ -730,7 +735,8 @@ const {
   canDelete,
   canApprove,
   canArrival,
-  canUpload,
+  canPhotoUpload,
+  canPhotoDelete,
   canExport,
   handleNoPermission
 } = usePagePermissions('subsidy')
@@ -872,7 +878,7 @@ const tableColumns = computed(() => {
     { key: 'sale_price', label: '销售价', visible: fieldVisibility.value.sale_price },
     { key: 'subsidy_amount', label: '国补后价', visible: fieldVisibility.value.subsidy_amount },
     { key: 'remarks', label: '备注', visible: fieldVisibility.value.remarks },
-    { key: 'subsidy_photos', label: '国补照片', visible: fieldVisibility.value.subsidy_photos || canUpload.value },
+    { key: 'subsidy_photos', label: '国补照片', visible: fieldVisibility.value.subsidy_photos || canPhotoUpload.value || canPhotoDelete.value },
     {
       key: 'apply_time',
       label: '国补提交',
@@ -888,7 +894,8 @@ const tableColumns = computed(() => {
 })
 
 // 响应式数据
-const { loading } = useLoadingState()
+const { loading } = useLoadingState(true)
+const listLoadFailed = ref(false)
 const { exportFile, buildDateFilename } = useImportExport()
 const subsidyList = ref<NationalSubsidyRecord[]>([])
 const exportingSubsidy = ref(false)
@@ -1159,6 +1166,7 @@ const handleExportSubsidy = async () => {
 // 获取国补列表
 const fetchSubsidyList = async (options: FetchRequestOptions = {}) => {
   const shouldSetLoading = options.setLoading !== false
+  listLoadFailed.value = false
   try {
     if (shouldSetLoading) {
       loading.value = true
@@ -1184,12 +1192,14 @@ const fetchSubsidyList = async (options: FetchRequestOptions = {}) => {
       subsidyPagination.total = Number(response.pagination?.total) || 0
       subsidyPagination.total_pages = Number(response.pagination?.total_pages) || 0
     } else {
+      listLoadFailed.value = true
       globalNotifications.error(response.message || '获取国补列表失败')
     }
   } catch (error: unknown) {
-    if (isCanceledRequest(error)) {
+    if (isCanceledRequest(error) || isStaleRequest(options.requestSeq)) {
       return
     }
+    listLoadFailed.value = true
     logger.error('获取国补列表失败:', error)
     globalNotifications.error('获取国补列表失败')
   } finally {
@@ -1365,7 +1375,7 @@ const preloadPhotoUrl = (photoUrl?: string) => {
 const preloadPhotoManageDialog = (item: NationalSubsidyRecord) => {
   if (!item.id || !item.subsidy_photos?.length) return
 
-  if (!canUpload.value) {
+  if (!canPhotoUpload.value && !canPhotoDelete.value) {
     preloadPhotoUrl(item.subsidy_photos[0])
     return
   }
@@ -1380,11 +1390,11 @@ const preloadPhotoManageDialog = (item: NationalSubsidyRecord) => {
 }
 
 const openPhotoManageDialog = async (item: NationalSubsidyRecord) => {
-  if (!fieldVisibility.value.subsidy_photos && !canUpload.value) {
+  if (!fieldVisibility.value.subsidy_photos && !canPhotoUpload.value && !canPhotoDelete.value) {
     return
   }
 
-  if (canUpload.value) {
+  if (canPhotoUpload.value || canPhotoDelete.value) {
     try {
       const response = await getSubsidyPhotos(item.id, true)
       if (!response.success) {
@@ -1841,6 +1851,7 @@ watch(showPhotoPreviewDialog, (visible) => {
 // 生命周期
 onMounted(async () => {
   if (!canView.value) {
+    loading.value = false
     return
   }
 

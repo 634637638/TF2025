@@ -6,6 +6,7 @@ const AccessoryInventoryRepository = require('../src/repositories/accessory-inve
 const { openingBatches, allocateBatches } = require('../src/utils/accessory-batches')
 const inventoryFixture = require('./helpers/accessory-inventory')
 const issueSale = require('./helpers/accessory-issue')
+const stockInFixture = require('./helpers/accessory-stock-in')
 const actor = { id: 7, name: '操作员', store_ids: [1, 2] }
 const purchase = extra => ({ request_key: require('node:crypto').randomBytes(16).toString('hex'), accessory_id: 5, store_id: 1, supplier_id: 8, total_quantity: 3, purchase_cost: 10, usage_type: 'sale', ...extra })
 const outbound = extra => ({ accessory_id: 5, store_id: 1, quantity: 1, unit_price: 30, customer_name: '测试顾客', customer_phone: '13800138000', ...extra })
@@ -14,6 +15,7 @@ function fixture() {
   const state = { stocks: { 1: 0, 2: 0 }, serials: [], entries: [], sales: [], transfers: [] }
   let snapshot, tail = Promise.resolve()
   const connection = {
+    execute: stockInFixture.createSequenceExecutor(),
     async beginTransaction() { snapshot = structuredClone(state) }, async commit() {},
     async rollback() { Object.keys(state).forEach(key => delete state[key]); Object.assign(state, snapshot) }
   }
@@ -36,7 +38,7 @@ function fixture() {
     async moveInventory(data, db) { check(db); state.stocks[data.from_store_id] -= data.quantity; state.stocks[data.to_store_id] += data.quantity; return true },
     async createTransfer(data, db) { check(db); const id = state.transfers.length + 1; state.transfers.push({ ...data, id }); return id }
   }
-  require('./helpers/accessory-stock-in')(repository, () => state.entries)
+  stockInFixture(repository, () => state.entries)
   const inventoryService = inventoryFixture(state, check)
   const service = new AccessoryService({ repository, inventoryService })
   return { state, service, inventoryService }

@@ -7,6 +7,7 @@
     <UnifiedSearchPanel
       :expanded="true"
       :loading="searching"
+      :show-loading="false"
       :search-disabled="!isValidIdentity"
       search-label="查询订单"
       :show-reset="false"

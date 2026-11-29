@@ -23,10 +23,10 @@
           type="primary"
           native-type="submit"
           :loading="loading"
+          :show-loading="false"
         />
         <el-button
           class="tf-button--refresh"
-          :loading="loading"
           :disabled="loading"
           @click="loadSerials"
         >

@@ -126,8 +126,10 @@ import 'element-plus/es/components/dialog/style/css';
 import 'element-plus/es/components/button/style/css';
 import {useMobile} from '/src/composables/mobile.ts';
 import {formatAttendanceTableDateRange,formatAttendanceLeaveReason} from '/src/utils/attendance-leave-allocation.ts';
+import {formatDateTime} from '/src/utils/format.ts';
 const {isMobile}=useMobile();
 const detailDialogVisible=ref(false),currentRecord=ref(null),activeTab=ref('my'),hidden=ref([]);
+const attendanceSubmittedAt=computed(()=>currentRecord.value?.created_at);
 const attendanceDetailModuleKey=computed(()=>activeTab.value==='all'?'attendance_attendanceview':'attendance_myattendanceview');
 const canViewAttendanceField=(module,field)=>!hidden.value.includes(module+':'+field);
 const canEdit=false,canDelete=false,canApprove=false;
@@ -138,7 +140,7 @@ const getAttendanceRecordDateText=row=>formatAttendanceTableDateRange(row.record
 const getReasonText=row=>row.record_type==='leave'?formatAttendanceLeaveReason(row.leave_reason,row.leave_days):row.record_type==='overtime'?row.overtime_reason||'-':'休假 '+formatAttendanceQuantity(row.monthly_leave_days)+' 天';
 window.renderAttendanceDetail=async(options={})=>{
  activeTab.value=options.tab||'my';hidden.value=options.hidden||[];
- currentRecord.value={id:1,employee_name:'演示员工',record_type:'leave',record_date:'2026-10-17',leave_type:'事假',leave_days:2,monthly_leave_days:'0',overtime_hours:'0',leave_reason:'有事',status:'approved',...options.record};
+ currentRecord.value={id:1,employee_name:'演示员工',record_type:'leave',record_date:'2026-10-17',created_at:'2026-10-16 15:35:45',leave_type:'事假',leave_days:2,monthly_leave_days:'0',overtime_hours:'0',leave_reason:'有事',status:'approved',...options.record};
  detailDialogVisible.value=true;await nextTick();await new Promise(requestAnimationFrame);
  await Promise.all(document.getAnimations().filter(animation=>animation.effect?.getComputedTiming().iterations!==Infinity).map(animation=>animation.finished.catch(()=>{})));
 };

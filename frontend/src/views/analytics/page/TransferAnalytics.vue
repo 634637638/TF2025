@@ -445,7 +445,7 @@ const lastMonthData = ref({
   wholesaleProfit: 0
 })
 
-const { loading } = useLoadingState()
+const { loading } = useLoadingState(true)
 const typeFilter = ref('')
 const monthRange = ref({ start: '', end: '' })
 

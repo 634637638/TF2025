@@ -90,12 +90,12 @@
             <el-button
               class="tf-button--refresh"
               type="info"
-              :loading="refreshing"
+              :loading="refreshing && activeTab === 'pagePermissions' && !selectedRoleForPermission"
               :disabled="refreshing"
               @click="handleRefresh"
             >
               <i class="fas fa-sync-alt" />
-              {{ refreshing ? '刷新中...' : '刷新' }}
+              刷新
             </el-button>
           </template>
         </PageHeader>

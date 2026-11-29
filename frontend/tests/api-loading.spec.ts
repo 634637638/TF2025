@@ -7,6 +7,7 @@ import { unifiedApi } from '@/utils/unified-api'
 import { useLoadingStore } from '@/stores/loading'
 import { storage } from '@/services/storage'
 import { SECURITY_STORAGE_KEYS } from '@/constants/storage'
+import { H5_SESSION_EXPIRED_EVENT } from '@/utils/auth-session'
 
 vi.mock('@/utils/element-feedback', () => ({
   showElementError: vi.fn(), showElementWarning: vi.fn(),
@@ -48,6 +49,33 @@ afterEach(() => {
   instance.defaults.adapter = originalAdapter
   storage.remove(SECURITY_STORAGE_KEYS.CSRF_TOKEN, 'session')
   useLoadingStore().clearAllLoading()
+  storage.clearH5Auth()
+})
+
+describe('商城会话失效', () => {
+  it.each([false, true])('商城 401 只清理当前会话（已有新会话：%s）', async replaced => {
+    const expired = vi.fn()
+    window.addEventListener(H5_SESSION_EXPIRED_EVENT, expired)
+    storage.setH5AuthToken('fake-old-session')
+    try {
+      const path = '/public/auth/profile'
+      const request = unifiedApi.get(path)
+      const rejected = expect(request).rejects.toMatchObject({ response: { status: 401 } })
+      await flushPromises()
+      const entry = pending.get(path)
+      if (!entry) throw new Error('未登记商城资料请求')
+      if (replaced) storage.setH5AuthToken('fake-new-session')
+      entry.reject(new AxiosError('模拟会话失效', 'ERR_BAD_REQUEST', entry.config, undefined, {
+        config: entry.config, status: 401, statusText: 'Unauthorized', headers: new AxiosHeaders(), data: { success: false }
+      }))
+      await rejected
+      expect(expired).toHaveBeenCalledTimes(replaced ? 0 : 1)
+      expect(storage.getH5AuthToken()).toBe(replaced ? 'fake-new-session' : null)
+      expect(useLoadingStore().isLoading).toBe(false)
+    } finally {
+      window.removeEventListener(H5_SESSION_EXPIRED_EVENT, expired)
+    }
+  })
 })
 
 describe('统一 Axios Loading 生命周期与业务文案', () => {

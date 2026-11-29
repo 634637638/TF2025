@@ -34,18 +34,24 @@
               <el-button
                 class="tf-button--refresh"
                 type="default"
-                :loading="loading"
                 :disabled="loading"
                 @click="fetchGitStatus"
               >
                 <i class="fas fa-sync-alt" />
-                {{ loading ? '刷新中...' : '刷新状态' }}
+                刷新状态
               </el-button>
             </div>
           </template>
         </PageHeader>
 
-        <div class="content admin-page-content">
+        <SectionLoading
+          v-if="initialLoading"
+          text="正在读取仓库状态和提交记录..."
+        />
+        <div
+          v-else
+          class="content admin-page-content"
+        >
           <div
             v-if="showStatsCards"
             class="stats-cards"
@@ -200,14 +206,11 @@
                     提交历史
                   </h3>
                   <el-button
-                    :loading="loadingHistory"
+                    aria-label="刷新提交历史"
                     :disabled="loadingHistory"
                     @click="fetchCommitHistory"
                   >
-                    <i
-                      v-if="!loadingHistory"
-                      class="fas fa-sync-alt"
-                    />
+                    <i class="fas fa-sync-alt" />
                   </el-button>
                 </div>
                 <div class="card-body">
@@ -517,6 +520,7 @@ import { PageHeader, PermissionGate } from '@/components/base'
 import { usePagePermissions } from '@/composables/usePagePermissions'
 import { fieldPermissions } from '@/composables/useFieldPermissions'
 import { useLoadingState } from '@/composables'
+import SectionLoading from '@/components/SectionLoading.vue'
 import logger from '@/utils/logger'
 import { useNotification } from '@/composables/useNotification'
 const globalNotifications = useNotification()
@@ -577,6 +581,7 @@ const ensureGitPermission = (action) => {
 const { loading } = useLoadingState()
 const loadingHistory = ref(false)
 const hasInitializedPageData = ref(false)
+const initialLoading = ref(canView.value)
 const backingUpArchive = ref(false)
 const restoringMain = ref(false)
 const committing = ref(false)
@@ -1137,9 +1142,13 @@ const initializePageData = async () => {
   }
 
   hasInitializedPageData.value = true
-  await fieldPermissions.init()
-  await fetchGitStatus()
-  await fetchCommitHistory()
+  initialLoading.value = true
+  try {
+    await fieldPermissions.init()
+    await Promise.all([fetchGitStatus(), fetchCommitHistory()])
+  } finally {
+    initialLoading.value = false
+  }
 }
 
 onMounted(async () => {
@@ -1151,6 +1160,7 @@ watch(canView, async (value) => {
     await initializePageData()
   } else {
     hasInitializedPageData.value = false
+    initialLoading.value = false
     gitStatus.value = null
     commitHistory.value = []
   }

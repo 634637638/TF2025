@@ -24,9 +24,11 @@ class SubsidyFileService {
     const absolutePath = this.getFilePath(requestedPath)
     const relativePath = normalizeSubsidyPhotoPath(`/uploads/${requestedPath}`)
     const scope = resolveStoreScope(actor)
-    const canUpload = await this.checkPermission(actor, 'subsidy:upload')
+    const canUpload = await this.checkPermission(actor, 'subsidy:photo-upload')
+    const canDeletePhoto = await this.checkPermission(actor, 'subsidy:photo-delete')
     const canView = await this.checkPermission(actor, 'subsidy:view')
-    if (!canUpload && !canView) throw Object.assign(new Error('缺少国补照片权限'), { statusCode: 403 })
+    const canManagePhotos = canUpload || canDeletePhoto
+    if (!canManagePhotos && !canView) throw Object.assign(new Error('缺少国补照片权限'), { statusCode: 403 })
     const candidates = await this.repository.findPhotoReferences(relativePath)
     const records = candidates.filter(record => {
       const photos = typeof record.subsidy_photos === 'string' ? JSON.parse(record.subsidy_photos) : record.subsidy_photos
@@ -36,10 +38,10 @@ class SubsidyFileService {
       // 同一照片若意外被多店引用，须同时具备所有关联门店范围。
       for (const record of records) assertStoreInScope(scope, record.store_id)
       const fields = await this.masking.getUserFieldPermissions(actor.id, 'subsidy_subsidyview')
-      if (!canUpload && fields.hiddenFields.includes('subsidy_info.subsidy_photos')) {
+      if (!canManagePhotos && fields.hiddenFields.includes('subsidy_info.subsidy_photos')) {
         throw Object.assign(new Error('无权查看国补照片字段'), { statusCode: 403 })
       }
-    } else if (!canUpload || (!scope.allStores && !scope.storeIds.length)) {
+    } else if (!canManagePhotos || (!scope.allStores && !scope.storeIds.length)) {
       throw Object.assign(new Error('无权查看未保存的国补照片'), { statusCode: 403 })
     }
     return absolutePath

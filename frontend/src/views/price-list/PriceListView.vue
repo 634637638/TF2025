@@ -138,6 +138,7 @@
         <UnifiedSearchPanel
           v-model:expanded="searchExpanded"
           :loading="loading"
+          :show-loading="false"
           @search="handleSearch"
           @reset="handleReset"
         >
@@ -1895,8 +1896,7 @@ const showPriceListDeleteActionColumn = computed(() => shouldShowActionColumn(
 // 数据状态
 const router = useRouter()
 const authStore = useAuthStore()
-const { loading } = useLoadingState()
-loading.value = true
+const { loading } = useLoadingState(true)
 const { exportFile, importFile, buildDateFilename } = useImportExport()
 const clearingAllHistory = ref(false)
 const importingPriceList = ref(false)
@@ -2303,7 +2303,11 @@ const fetchPriceList = async () => {
 }
 
 const initializePageData = () => {
-  if (!canView.value || hasInitializedPageData.value) {
+  if (!canView.value) {
+    loading.value = false
+    return
+  }
+  if (hasInitializedPageData.value) {
     return
   }
 

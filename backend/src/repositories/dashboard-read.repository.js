@@ -178,14 +178,18 @@ class DashboardReadRepository {
   }
 
   subsidyActivities(sourceLimit, scope) {
-    const occurredAt = 'COALESCE(ns.apply_time, ns.sale_time)'
+    const occurredAt = 'COALESCE(ns.created_at, ns.apply_time, ns.sale_time)'
     const conditions = [`${occurredAt} IS NOT NULL`]
     const params = []
     appendStoreScopeCondition(scope, 'ns.store_id', conditions, params)
     return this.database().execute(`
       SELECT CONCAT('subsidy-', ns.id) AS id, 'subsidy' AS activity_type,
         'fas fa-file-invoice' AS icon,
-        CASE WHEN ns.apply_time IS NOT NULL THEN '国补申报' ELSE '国补关联销售' END AS event_label,
+        CASE
+          WHEN ns.created_at IS NOT NULL THEN '新增国补'
+          WHEN ns.apply_time IS NOT NULL THEN '国补申报'
+          ELSE '国补关联销售'
+        END AS event_label,
         ns.customer_name, ns.phone_model AS model_name,
         ns.phone_color AS color_name, ns.phone_memory AS memory_size,
         ${occurredAt} AS occurred_at
@@ -210,6 +214,30 @@ class DashboardReadRepository {
       LEFT JOIN colors co ON co.id = pr.color_id
       LEFT JOIN memories mem ON mem.id = pr.memory_id
       WHERE ${conditions.join(' AND ')} ORDER BY pr.created_at DESC, pr.id DESC LIMIT ?
+    `, [...params, sourceLimit])
+  }
+
+  attendanceActivities(sourceLimit, scope, employeeId) {
+    const conditions = ["ar.record_type IN ('monthly_leave', 'leave', 'overtime')", 'ar.created_at IS NOT NULL']
+    const params = []
+    if (employeeId !== null) {
+      conditions.push('ar.employee_id = ?')
+      params.push(employeeId)
+    } else {
+      appendStoreScopeCondition(scope, 'u.store_id', conditions, params)
+    }
+    return this.database().execute(`
+      SELECT CONCAT('attendance-', MIN(ar.id)) AS id, 'attendance' AS activity_type,
+        'fas fa-calendar-check' AS icon, ar.record_type,
+        u.name AS employee_name, ar.created_by = ar.employee_id AS self_submitted,
+        MAX(ar.overtime_hours) AS overtime_hours, MIN(ar.created_at) AS occurred_at
+      FROM attendance_records ar
+      LEFT JOIN users u ON u.id = ar.employee_id
+      WHERE ${conditions.join(' AND ')}
+      GROUP BY ar.employee_id, u.name, ar.created_by, ar.record_type,
+        CASE WHEN ar.record_type <> 'overtime' THEN NULLIF(ar.attendance_batch_id, '') END,
+        CASE WHEN ar.record_type = 'overtime' OR NULLIF(ar.attendance_batch_id, '') IS NULL THEN ar.id END
+      ORDER BY occurred_at DESC, MIN(ar.id) DESC LIMIT ?
     `, [...params, sourceLimit])
   }
 

@@ -252,7 +252,7 @@ test('换低价、等价或免费赠品换收费新件：按新件售价核算�
   const result = await f.submit({ replacement: { accessory_id: 6, unit_price: 50 }, settlement: cash(0, 50) })
   const item = f.state.items.at(-1), snapshot = JSON.parse(item.snapshot)
   assert.equal(result.collection_amount, 50)
-  assert.equal(snapshot.sale_type, 'sale'); assert.equal(snapshot.gift_return_unit_price, null)
+  assert.equal(snapshot.sale_type, 'sale'); assert.equal(Object.hasOwn(snapshot, 'gift_return_unit_price'), false)
   assert.equal(item.linked_phone_sale_id, 21); assert.equal(f.state.headers[0].refund_cents, 0); assert.equal(f.state.headers[0].collection_cents, 5000)
 })
 
@@ -663,7 +663,7 @@ test('已扣款赠品按原实际12元抵付50元新件，仅补38元，原赠�
   assert.equal(result.points_earned, 50)
   assert.equal(f.state.items.at(-1).linked_phone_sale_id, 21)
   const snapshot = JSON.parse(f.state.items.at(-1).snapshot)
-  assert.equal(snapshot.sale_type, 'sale'); assert.equal(snapshot.gift_return_unit_price, null)
+  assert.equal(snapshot.sale_type, 'sale'); assert.equal(Object.hasOwn(snapshot, 'gift_return_unit_price'), false)
   assert.equal(f.state.sales.at(-1).sale_type, 'sale'); assert.equal(f.state.sales.at(-1).operator_id, 8)
   assert.equal(f.state.stocks[2], 1); assert.equal(f.state.extraStocks[6][2], 3)
   const fact = JSON.parse(f.state.facts.at(-1).fact_snapshot)

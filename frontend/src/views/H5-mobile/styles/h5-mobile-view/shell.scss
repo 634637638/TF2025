@@ -1,5 +1,6 @@
 
 .mobile-layout {
+  --tf-shop-header-height: calc(var(--tf-space-8) - var(--tf-space-1));
   min-height: 100vh;
   background: var(--tf-color-surface-soft);
   padding-bottom: env(safe-area-inset-bottom);
@@ -12,7 +13,7 @@
   top: 0;
   left: 0;
   right: 0;
-  height: 44px;
+  height: var(--tf-shop-header-height);
   background: var(--color-bg-white);
   display: flex;
   align-items: center;
@@ -54,7 +55,7 @@
   width: 100%;
 
   &.with-header {
-    padding-top: 44px;
+    padding-top: var(--tf-shop-header-height);
   }
 
   &.with-bottom-nav {

@@ -24,7 +24,6 @@
           <el-button
             class="tf-button--refresh"
             type="info"
-            :loading="refreshing"
             :disabled="refreshing"
             @click="handleRefresh"
           >
@@ -112,6 +111,7 @@
         <UnifiedSearchPanel
           v-model:expanded="searchExpanded"
           :loading="tableLoading"
+          :show-loading="false"
           @search="searchBrands"
           @reset="resetSearch"
         >

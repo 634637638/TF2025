@@ -333,7 +333,7 @@ test('H5 登录后的订单和销售历史使用最大 50 条的统一分页契�
   assert.doesNotMatch(ordersHandler, /SELECT \* FROM H5_orders/)
   assert.match(authApi, /extractPaginatedData/)
   assert.match(authApi, /getUserOrders\(params\?: \{ page\?: number; page_size\?: number \}\)/)
-  assert.match(authApi, /getUserSales\(params\?: \{ page\?: number; page_size\?: number \}\)/)
+  assert.match(authApi, /getUserSales\(params\?: \{ page\?: number; page_size\?: number \}(?:, signal\?: AbortSignal)?\)/)
   assert.match(orderQuery, /getUserOrders\(\{ page: current_page\.value, page_size \}\)/)
   assert.match(myCenter, /loadMorePurchaseRecords/)
   assert.match(myCenter, /purchaseRecords\.value\.push\(\.\.\.result\.data\)/)

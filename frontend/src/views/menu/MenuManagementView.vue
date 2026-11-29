@@ -49,7 +49,6 @@
                 class="tf-button--refresh"
                 type="info"
                 plain
-                :loading="refreshing"
                 :disabled="refreshing"
                 @click="refreshData"
               >
@@ -144,6 +143,7 @@
         <UnifiedSearchPanel
           v-model:expanded="menuSearchExpanded"
           :loading="loading"
+          :show-loading="false"
           @search="searchMenus"
           @reset="resetSearch"
         >
@@ -838,7 +838,7 @@ const { emit } = useEventBus()
 
 // 响应式数据
 const menuTree = ref<MenuItem[]>([])
-const { loading } = useLoadingState()
+const { loading } = useLoadingState(true)
 const menuImportInputRef = ref<HTMLInputElement | null>(null)
 const exportingMenus = ref(false)
 const importingMenus = ref(false)
@@ -1755,6 +1755,7 @@ const filterMenusByStatus = (menus: MenuItem[], status: number): MenuItem[] => {
 // 生命周期
 onMounted(async () => {
   if (!canView.value) {
+    loading.value = false
     return
   }
 

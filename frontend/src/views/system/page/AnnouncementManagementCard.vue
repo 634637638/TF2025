@@ -12,7 +12,7 @@
           text
           aria-label="刷新公告列表"
           title="刷新"
-          :loading="loading"
+          :disabled="loading"
           @click="loadAnnouncements"
         >
           <i class="fas fa-sync-alt" />
@@ -254,7 +254,7 @@ const recordFields = computed<RecordDetailField[]>(() => {
     { key: 'expires', label: '有效期至', value: row.expiresAt ? formatDate(row.expiresAt) : '长期', visible: true }
   ] : []
 })
-const loading = ref(false)
+const loading = ref(true)
 const saving = ref(false)
 const deletingId = ref<number | null>(null)
 const dialogVisible = ref(false)

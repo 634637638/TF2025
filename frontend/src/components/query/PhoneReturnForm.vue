@@ -23,91 +23,103 @@
     :disabled="saving || uncertain"
     @submit.prevent="submit"
   >
-    <h3>商品退货门店</h3>
-    <el-row :gutter="16">
-      <el-col
-        :xs="12"
-        :sm="8"
+    <section class="tf-query-modal-section">
+      <div
+        class="tf-query-modal-section-title"
+        role="heading"
+        aria-level="3"
       >
-        <el-form-item
-          label="接收门店"
-          required
+        <i
+          class="fas fa-store"
+          aria-hidden="true"
+        />
+        退货门店
+      </div>
+      <el-row :gutter="16">
+        <el-col
+          :xs="12"
+          :sm="8"
         >
-          <el-select
-            v-model="form.store_id"
-            filterable
-            aria-label="接收门店"
+          <el-form-item
+            label="接收门店"
+            required
           >
-            <el-option
-              v-for="store in stores"
-              :key="store.id"
-              :value="Number(store.id)"
-              :label="store.name"
-            />
-          </el-select>
-        </el-form-item>
-      </el-col>
-      <el-col
-        :xs="12"
-        :sm="8"
-      >
-        <el-form-item
-          label="退货原因"
-          required
+            <el-select
+              v-model="form.store_id"
+              filterable
+              aria-label="接收门店"
+            >
+              <el-option
+                v-for="store in stores"
+                :key="store.id"
+                :value="Number(store.id)"
+                :label="store.name"
+              />
+            </el-select>
+          </el-form-item>
+        </el-col>
+        <el-col
+          :xs="12"
+          :sm="8"
         >
-          <el-select
-            v-model="form.return_reason"
-            aria-label="退货原因"
+          <el-form-item
+            label="退货原因"
+            required
           >
-            <el-option
-              v-for="reason in RETURN_STOCK_OPTIONS.return_reason"
-              :key="reason"
-              :value="reason"
-              :label="reason"
-            />
-          </el-select>
-        </el-form-item>
-      </el-col>
-      <el-col
-        v-for="field in handlingFields"
-        :key="field.key"
-        :xs="12"
-        :sm="8"
-      >
-        <el-form-item
-          :label="field.label"
-          required
+            <el-select
+              v-model="form.return_reason"
+              aria-label="退货原因"
+            >
+              <el-option
+                v-for="reason in RETURN_STOCK_OPTIONS.return_reason"
+                :key="reason"
+                :value="reason"
+                :label="reason"
+              />
+            </el-select>
+          </el-form-item>
+        </el-col>
+        <el-col
+          v-for="field in handlingFields"
+          :key="field.key"
+          :xs="12"
+          :sm="8"
         >
-          <el-select
-            v-model="form[field.key]"
-            :aria-label="field.label"
+          <el-form-item
+            :label="field.label"
+            required
           >
-            <el-option
-              v-for="option in RETURN_STOCK_OPTIONS[field.key]"
-              :key="option"
-              :value="option"
-              :label="option"
-            />
-          </el-select>
-        </el-form-item>
-      </el-col>
-      <el-col
-        :xs="24"
-        :sm="8"
-      >
-        <el-form-item
-          label="退货时间"
-          required
+            <el-select
+              v-model="form[field.key]"
+              :aria-label="field.label"
+            >
+              <el-option
+                v-for="option in RETURN_STOCK_OPTIONS[field.key]"
+                :key="option"
+                :value="option"
+                :label="option"
+              />
+            </el-select>
+          </el-form-item>
+        </el-col>
+        <el-col
+          :xs="24"
+          :sm="8"
         >
-          <el-date-picker
-            v-model="form.reversal_date"
-            type="datetime"
-            :value-format="TIME_FORMATS.DATETIME"
-            aria-label="退货时间"
-          />
-        </el-form-item>
-      </el-col>
-    </el-row>
+          <el-form-item
+            label="退货时间"
+            required
+          >
+            <el-date-picker
+              v-model="form.reversal_date"
+              type="datetime"
+              :value-format="TIME_FORMATS.DATETIME"
+              aria-label="退货时间"
+            />
+          </el-form-item>
+        </el-col>
+      </el-row>
+    </section>
     <el-form-item
       class="tf-form-field--wide"
       label="备注"
@@ -231,34 +243,39 @@
       :closable="false"
     />
   </el-form>
-  <div class="tf-dialog-actions">
-    <el-button
-      :disabled="saving"
-      @click="emit('cancel')"
-    >
-      取消
-    </el-button>
-    <el-button
-      v-if="allowed"
-      v-permission="'query:return-to-stock'"
-      type="primary"
-      :loading="quoting"
-      :disabled="!canQuote"
-      @click="calculate"
-    >
-      价格核算
-    </el-button>
-    <el-button
-      v-if="allowed"
-      v-permission="'query:return-to-stock'"
-      type="danger"
-      :loading="saving"
-      :disabled="!canSubmit"
-      @click="submit"
-    >
-      确认退货
-    </el-button>
-  </div>
+  <Teleport
+    :to="footerTarget"
+    :disabled="!footerTarget"
+  >
+    <div class="tf-dialog-actions">
+      <el-button
+        :disabled="saving"
+        @click="emit('cancel')"
+      >
+        取消
+      </el-button>
+      <el-button
+        v-if="allowed"
+        v-permission="'query:return-to-stock'"
+        type="primary"
+        :loading="quoting"
+        :disabled="!canQuote"
+        @click="calculate"
+      >
+        价格核算
+      </el-button>
+      <el-button
+        v-if="allowed"
+        v-permission="'query:return-to-stock'"
+        type="danger"
+        :loading="saving"
+        :disabled="!canSubmit"
+        @click="submit"
+      >
+        确认退货
+      </el-button>
+    </div>
+  </Teleport>
 </template>
 
 <script setup lang="ts">
@@ -278,7 +295,11 @@ import { hasPaymentChannelOptions } from '@/constants/paymentMethods'
 import { RETURN_STOCK_OPTIONS } from '@/constants/returnStock'
 import type { PhoneReturnAccessoryDraft, PhoneReturnChecklist, PhoneReturnInput, PhoneReturnQuote } from '@/types/sales-checkout'
 
-const props = defineProps<{ checklist: PhoneReturnChecklist; accessories: PhoneReturnAccessoryDraft[] }>()
+const props = defineProps<{
+  checklist: PhoneReturnChecklist
+  accessories: PhoneReturnAccessoryDraft[]
+  footerTarget?: HTMLElement | null
+}>()
 const emit = defineEmits<{ cancel: []; success: []; busy: [value: boolean] }>()
 const { canView, hasPermission } = usePagePermissions('query')
 const { canGift } = useGoodsPermissions()
@@ -310,7 +331,8 @@ const input = (): PhoneReturnInput => {
       const quantity = item.serial_numbers?.length ? row.serial_numbers.length : row.quantity
       if (!Number.isSafeInteger(quantity) || quantity < 0 || quantity > (item.remaining_quantity || 0)) throw new Error('请核对商品退回数量或SN')
       const missing = item.sale_type === 'gift' && (item.remaining_quantity || 0) - quantity > 0
-      if (missing && (item.gift_return_unit_price === null || !canGift.value)) throw new Error('请退回赠品，或由获权人员按原单约定办理扣款')
+      if (missing && item.gift_return_unit_price === null) throw new Error('原单未记录赠品销售价，请退回赠品后办理')
+      if (missing && !canGift.value) throw new Error('请退回赠品，或由有权限的人员办理未退扣款')
       return { item_id: item.item_id, quantity, serial_numbers: [...row.serial_numbers].sort(), charge_missing: missing,
         charge_confirmed: missing }
     }) }

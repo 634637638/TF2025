@@ -15,12 +15,15 @@
 ## API 与唯一类型
 
 - `GET /api/regions?parent=`：根级不传 parent；下级传2/4/6/9位父级编码。统一 JWT 认证，不读取客户数据、不新增地区管理权限。
+- `GET /api/public/auth/regions` 使用同一地区资源和父级参数，认证使用商城客户会话。商城个人资料通过该入口加载内地五级选项，历史港澳台地区可回显，详细地址仍可编辑。
 - 响应为 `{ success, message, timestamp, data: { version, coverage, options: [{ code, name }] } }`；非法/重复参数400，未登录401，不在覆盖范围或无下级404，资源故障500且不暴露服务器路径。
 - 唯一机器契约为 `backend/src/contracts/regions.openapi.json`。前端 `RegionSelection`、`RegionOption`、`RegionChildren` 引用生成类型，不能再手写第二套字段；生成与检查见 [OpenAPI 试点](openapi-pilot.md)。
 - `GET /api/customers/address-capabilities`：统一认证及 `customers:view`，只读返回 `{ready, version, coverage}`。未迁移时保留原三级格式并提示管理员，不能静默丢弃新层级。
 - 客户列表带 `include_address_levels=1` 时补充独立层级；单条详情与更新结果返回可用层级。新增/编辑沿用现有客户权限，父子链由服务端验证，变更上级会清空未显式提交的下级。
 
 省份保存两位编码；城市、县区、乡镇、村级保存展示名称，兼容旧直辖市城市名称。版本由服务端确定，不接受客户端自行指定地区版本。没有明确匹配关系的历史地址不推断、不批量拆分；首次人工转为新格式时保存旧 `address` 到内部 `legacy_address`，不覆盖已存在备份。
+
+商城 `GET/PUT /api/public/auth/profile` 按登录会话读取和更新本人的客户资料。用户姓名必填，联系电话只读，性别、微信号、QQ号和地址均可选填。接口返回 `address_levels_ready` 和可用的五级字段。更新地区先校验完整父子链，再与详细地址一起保存。商城性别可保存 `male`、`female` 或空值，详细地址上限 200 字，微信号上限 50 字，QQ 号上限 15 字。证件与 Apple ID 使用 `id_card` 和 `apple_id`，兼容既有商城请求的 `idCard`、`appleId`。结算读取新版地址时组合各级名称和详细地址，历史文本按原格式回填。
 
 ## 字段权限、查询与导出
 

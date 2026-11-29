@@ -1,15 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
-import { defineComponent, h, withDirectives, type PropType } from 'vue'
+import { defineComponent, h, nextTick, ref, withDirectives, type PropType } from 'vue'
 import { vTFLoading } from '@/directives'
 import type { TFLoadingValue } from '@/directives'
 import { useLoadingStore } from '@/stores/loading'
 
 const ListRegion = defineComponent({
   props: { loading: { type: [Boolean, Object] as PropType<TFLoadingValue>, required: true } },
-  setup(props) {
-    return () => withDirectives(h('div', [h('span', '已有业务数据')]), [[vTFLoading, props.loading]])
+  setup(props, { slots }) {
+    return () => withDirectives(h('div', [h('span', '已有业务数据'), ...(slots.default?.() ?? [])]), [[vTFLoading, props.loading]])
   }
 })
 
@@ -80,6 +80,25 @@ describe('列表加载指令', () => {
     second.unmount()
     wrappers.pop()
     expect(second.element.querySelector('.tf2025-loading-spinner')).toBeNull()
+    expect(useLoadingStore().hasLocalLoading).toBe(false)
+  })
+
+  it('父区域结束等待时只移除自身遮罩，保留子区域仍在等待的提示', async () => {
+    const childLoading = ref(false)
+    const wrapper = mount(ListRegion, {
+      props: { loading: false },
+      slots: { default: () => h(ListRegion, { loading: childLoading.value, class: 'nested-region' }) }
+    })
+    wrappers.push(wrapper)
+    childLoading.value = true
+    await nextTick()
+    await wrapper.setProps({ loading: true })
+    expect(wrapper.findAll('.tf2025-loading-spinner')).toHaveLength(2)
+    await wrapper.setProps({ loading: false })
+    expect(wrapper.findAll('.tf2025-loading-spinner')).toHaveLength(1)
+    expect(wrapper.get('.nested-region').attributes('aria-busy')).toBe('true')
+    childLoading.value = false
+    await nextTick()
     expect(useLoadingStore().hasLocalLoading).toBe(false)
   })
 

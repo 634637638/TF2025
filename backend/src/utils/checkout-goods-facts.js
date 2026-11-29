@@ -22,14 +22,20 @@ const parseSnapshot = value => {
   reject('原商品快照异常，请核对原单')
 }
 
-/** 凭证与售后共用原赠品约定解析，缺失不当作零元，不取当前售价。 */
+/** 凭证与售后共用成交时赠品价，历史已留存的约定优先。 */
 function readGiftReturnAgreement(value, saleType, quantity) {
   const snapshot = parseSnapshot(value)
   if (!['sale', 'gift'].includes(saleType) || snapshot.sale_type !== saleType ||
     !Number.isSafeInteger(quantity) || quantity < 1 || quantity > 999999) reject('赠品原单约定归属异常')
   const raw = snapshot.gift_return_unit_price
-  const cents = raw === undefined || raw === null ? null : moneyCents(raw)
+  let cents = moneyCents(raw)
   if (raw !== undefined && raw !== null && (saleType !== 'gift' || cents === null || cents * quantity >= 10000000000)) reject('赠品原单约定金额异常')
+  const reference = snapshot.reference_unit_price_cents
+  if (saleType === 'gift' && cents === null && reference !== null && reference !== undefined) {
+    if (!Number.isSafeInteger(reference) || reference < 0 || reference * quantity >= 10000000000 ||
+      snapshot.reference_total_cents !== reference * quantity) reject('赠品原单销售价快照异常')
+    cents = reference
+  }
   return { gift_return_unit_price: cents === null ? null : cents / 100,
     gift_return_total: cents === null ? null : cents * quantity / 100,
     gift_agreement_state: saleType === 'gift' ? cents === null ? 'not_recorded' : 'recorded' : null }

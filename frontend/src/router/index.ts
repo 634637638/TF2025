@@ -463,7 +463,7 @@ const routes: RouteRecordRaw[] = [
         path: 'products',
         name: 'MobileProducts',
         component: () => import('@/views/H5-mobile/page/ProductList.vue'),
-        meta: { title: '商城商品', requiresAuth: false, dashboardShortcut: true }
+        meta: { title: '商城商品', requiresAuth: false, dashboardShortcut: true, keepScrollPosition: true }
       },
       {
         path: 'product/new/:id',
@@ -546,8 +546,18 @@ const router = createRouter({
   history: createWebHistory(),
   routes,
   scrollBehavior(to, from, savedPosition) {
+    if (to.name === 'MobileProducts') {
+      if (savedPosition) return { ...savedPosition, behavior: 'instant' }
+      return from.name === to.name ? false : { top: 0, behavior: 'instant' }
+    }
+
     return new Promise((resolve) => {
       setTimeout(() => {
+        if (router.currentRoute.value !== to) {
+          resolve(false)
+          return
+        }
+
         // 移动端页面之间的导航，优先使用手动保存的滚动位置
         if (isH5ShopPath(to.path)) {
           const scrollKey = `${SCROLL_POSITION_PREFIX}${to.path}`
@@ -557,7 +567,9 @@ const router = createRouter({
             const scrollY = parseInt(savedScrollY, 10)
             // 延迟执行滚动，确保组件已完全挂载
             setTimeout(() => {
-              window.scrollTo({ top: scrollY, behavior: 'auto' })
+              if (router.currentRoute.value === to) {
+                window.scrollTo({ top: scrollY, behavior: 'auto' })
+              }
             }, 50)
             // 不立即删除，让组件自己决定何时删除
             resolve(false) // 阻止默认滚动
@@ -583,7 +595,7 @@ const router = createRouter({
 // 监听路由变化，在离开移动端页面前保存滚动位置到 sessionStorage
 router.beforeEach((_to, from, next) => {
   // 保存滚动位置到 sessionStorage（包括 0）
-  if (isH5ShopPath(from.path)) {
+  if (from.name !== 'MobileProducts' && isH5ShopPath(from.path)) {
     const scrollY = window.scrollY || document.documentElement.scrollTop || document.body.scrollTop || 0
     const scrollKey = `${SCROLL_POSITION_PREFIX}${from.path}`
     storage.set(scrollKey, scrollY.toString(), 'session')

@@ -8,7 +8,7 @@ const crypto = require('crypto')
 const { getDatabase } = require('../config/database')
 const log = require('../utils/log')
 const { prepareInvoiceNumberTransaction, generateInvoiceNumber } = require('../utils/invoice-number')
-const { normalizeDateTime, formatLocalDate } = require('../utils/time')
+const { normalizeDateTime, formatLocalDate, preserveDateOnlyTime } = require('../utils/time')
 const { getUploadSubdir } = require('../utils/upload-paths')
 const { validateSpreadsheetFile, readSpreadsheetFileSafe, sheetToJsonSafe } = require('../utils/spreadsheet-security')
 const { reconcileCustomerPointsForSale } = require('./customer-points.service')
@@ -799,8 +799,8 @@ class DataImportService {
     saleDate,
     operatorId
   }) {
-    const saleTime = normalizeDateTime(saleDate, false)
-    if (!saleTime) {
+    const normalized = normalizeDateTime(saleDate, false)
+    if (!normalized) {
       throw new Error('销售日期无效，无法创建销售记录')
     }
 
@@ -814,6 +814,7 @@ class DataImportService {
       [phoneId]
     )
     const existingSale = existingSales[0]
+    const saleTime = preserveDateOnlyTime(saleDate, existingSale?.sale_time) || normalized
     const dateKey = formatLocalDate(saleTime).replaceAll('-', '')
     const currentInvoice = String(existingSale?.invoice_number || '').trim()
     const requiresNewInvoice = !currentInvoice ||
@@ -893,7 +894,7 @@ class DataImportService {
     if (imei || serialNumber) {
       // 构建查询条件，通过sales表关联客户信息
       const query = `
-        SELECT p.id, p.imei, p.serial_number,
+        SELECT p.id, p.imei, p.serial_number, p.sale_time, p.inventory_time,
                s.id as sale_id, s.customer_id,
                c.name as customer_name, c.phone as customer_phone
         FROM phones p
@@ -1066,10 +1067,10 @@ class DataImportService {
         updateValues.push(status)
 
         updateFields.push('sale_time = ?')
-        updateValues.push(saleDate)
+        updateValues.push(preserveDateOnlyTime(saleDate, duplicateRecord.sale_time) || saleDate)
 
         updateFields.push('inventory_time = ?')
-        updateValues.push(purchaseDate)
+        updateValues.push(preserveDateOnlyTime(purchaseDate, duplicateRecord.inventory_time) || purchaseDate)
 
         updateFields.push('purchase_cost = ?')
         updateValues.push(excelPurchasePrice)
@@ -1223,7 +1224,8 @@ class DataImportService {
           updateFields.push('status = ?')
           updateValues.push('sold')
           updateFields.push('sale_time = ?')
-          updateValues.push(saleDate || purchaseDate || new Date().toISOString().slice(0, 10))
+          updateValues.push(preserveDateOnlyTime(saleDate, duplicateRecord.sale_time) ||
+            saleDate || duplicateRecord.sale_time || purchaseDate || new Date().toISOString().slice(0, 10))
           log.debug(`  🔄 [合并] 检测到销售信息（日期=${saleDate}, 客户=${customerName}, 手机=${phone}, 销售员=${saleOperator}），自动更新状态为 sold`)
         } else if (statusStr) {
           updateFields.push('status = ?')
@@ -1232,7 +1234,7 @@ class DataImportService {
         }
         if (purchaseDate) {
           updateFields.push('inventory_time = ?')
-          updateValues.push(purchaseDate)
+          updateValues.push(preserveDateOnlyTime(purchaseDate, duplicateRecord.inventory_time) || purchaseDate)
         }
         if (purchasePrice !== null) {
           updateFields.push('purchase_cost = ?')

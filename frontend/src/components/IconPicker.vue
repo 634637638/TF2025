@@ -46,12 +46,6 @@
           <template #prefix>
             <i class="fas fa-search" />
           </template>
-          <template
-            v-if="searching"
-            #suffix
-          >
-            <InlineLoading size="small" />
-          </template>
         </el-input>
 
         <el-select
@@ -97,10 +91,6 @@
         v-if="saving"
         text="正在保存图标..."
       />
-      <SectionLoading
-        v-if="loading"
-        text="正在加载图标..."
-      />
 
       <el-alert
         v-if="searchError || previewError"
@@ -120,8 +110,8 @@
 
       <!-- 图标网格 -->
       <div
-        v-if="!loading && filteredIcons.length > 0"
-        v-tf-loading="{ active: searching, text: '正在检索图标...' }"
+        v-if="filteredIcons.length > 0"
+        v-tf-loading="{ active: !saving && (loading || searching), text: listLoadingText }"
         class="icon-grid"
       >
         <div
@@ -138,11 +128,7 @@
           @keydown.enter.prevent.stop="selectIcon(icon)"
           @keydown.space.prevent.stop="selectIcon(icon)"
         >
-          <InlineLoading
-            v-if="icon.source === 'online' && !icon.svg && previewLoading"
-            size="small"
-          />
-          <span v-else-if="icon.source === 'online' && !icon.svg">预览失败</span>
+          <span v-if="icon.source === 'online' && !icon.svg && !previewLoading">预览失败</span>
           <IconRenderer
             v-else
             :icon="icon.class"
@@ -164,16 +150,20 @@
       </div>
 
       <!-- 无结果状态 -->
+      <SectionLoading
+        v-else-if="!saving && (loading || searching)"
+        :text="listLoadingText"
+      />
       <DataEmptyState
-        v-else-if="!loading && !searching"
+        v-else-if="!saving"
         state="filtered"
         size="compact"
         :title="emptyStateText"
         :description="emptyStateHint || emptyStateText"
       />
-      <SectionLoading
-        v-else-if="searching && !filteredIcons.length"
-        text="正在检索图标..."
+      <InlineLoading
+        v-if="previewLoading && !saving && !loading && !searching"
+        text="正在读取图标预览..."
       />
 
       <div
@@ -373,6 +363,7 @@ const iconsPerPage = computed(() => useOnlineSearch.value ? 24 : 96)
 const totalIconCount = ref(0)
 const loading = ref(true)
 const searching = ref(false)
+const listLoadingText = computed(() => searching.value ? '正在检索图标...' : '正在加载图标...')
 const searchError = ref('')
 const previewError = ref('')
 const previewLoading = ref(false)

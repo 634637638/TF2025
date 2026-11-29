@@ -67,6 +67,7 @@
     <UnifiedSearchPanel
       v-model:expanded="expanded"
       :loading="loading"
+      :show-loading="false"
       @search="search"
       @reset="reset"
     >

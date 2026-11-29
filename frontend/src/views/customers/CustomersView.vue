@@ -44,7 +44,6 @@
               class="tf-button--refresh"
               type="info"
               :disabled="isLoading || refreshing"
-              :loading="refreshing"
               @click="handleRefresh"
             >
               <i class="fas fa-sync-alt" />
@@ -132,6 +131,7 @@
           <UnifiedSearchPanel
             v-model:expanded="searchExpanded"
             :loading="isLoading"
+            :show-loading="false"
             @search="handleSearch"
             @reset="handleReset"
           >
@@ -1046,13 +1046,32 @@
         >
           <el-table
             v-table-double-tap="accountLedgerTapOptions"
-            v-tf-loading="{ active: accountLedgerLoading, text: '正在读取账户明细...' }"
             :data="accountLedgerRows"
             row-key="id"
             stripe
             class="data-table admin-data-table"
             @row-dblclick="accountLedgerDoubleClick"
           >
+            <template #empty>
+              <TableLoadingRow
+                v-if="accountLedgerLoading"
+                mode="block"
+                text="正在读取账户明细..."
+              />
+              <DataEmptyState
+                v-else-if="accountLedgerError"
+                state="error"
+                size="compact"
+                :description="accountLedgerError"
+                action-text="重试"
+                @action="retryAccountLedger"
+              />
+              <DataEmptyState
+                v-else
+                size="compact"
+                description="暂无账户变动明细"
+              />
+            </template>
             <el-table-column
               prop="created_at"
               label="时间"
@@ -1091,10 +1110,6 @@
               min-width="110"
             />
           </el-table>
-          <DataEmptyState
-            v-if="!accountLedgerLoading && !accountLedgerRows.length"
-            description="暂无账户变动明细"
-          />
           <template
             v-if="canManagePoints"
             #footer
@@ -1123,12 +1138,12 @@
         <MobileDialog
           v-model="showAccountAdjustModal"
           title="账户调整"
-          dialog-class="crud-dialog-sm"
+          dialog-class="crud-dialog-sm customer-account-adjust-dialog"
           :close-on-click-modal="false"
           :show-default-footer="false"
         >
           <el-form
-            class="tf-dialog-form tf-form-layout"
+            class="tf-dialog-form tf-dialog-form--stacked tf-form-layout"
             label-position="top"
             :disabled="accountAdjustSaving"
             @submit.prevent="submitAccountAdjust"
@@ -1138,29 +1153,43 @@
                 v-model="accountAdjustKind"
                 class="tf-state-selector"
               >
-                <el-radio-button label="points">
+                <el-radio-button
+                  v-if="canViewField('points')"
+                  value="points"
+                >
                   积分
                 </el-radio-button>
-                <el-radio-button label="balance">
+                <el-radio-button
+                  v-if="canViewField('balance')"
+                  value="balance"
+                >
                   余额
                 </el-radio-button>
               </el-radio-group>
             </el-form-item>
             <el-form-item
-              :label="accountAdjustKind === 'points' ? '积分变动' : '余额变动（元）'"
+              :label="accountAdjustKind === 'points' ? '当前积分' : '当前余额'"
+              class="tf-form-field--inline"
               required
             >
+              <template #label="{ label }">
+                <span class="account-adjust-current">
+                  {{ label }} <strong>{{ accountAdjustCurrentValue }}</strong>
+                </span>
+              </template>
               <AmountInput
                 v-if="accountAdjustKind === 'balance'"
                 v-model="accountAdjustDelta"
-                :step="0.01"
+                aria-label="余额变动（元）"
+                placeholder="调整金额"
               />
               <el-input-number
                 v-else
                 v-model="accountAdjustDelta"
                 :step="1"
                 :controls="false"
-                class="w-full"
+                aria-label="积分变动（分）"
+                placeholder="调整积分"
               />
             </el-form-item>
             <el-form-item
@@ -1858,8 +1887,7 @@ const { isMobile, isTablet } = useMobile()
 const { highlightText, isMatch, getMatchSnippet } = useSearchHighlight()
 
 // 基础状态管理
-const { loading: isLoading } = useLoadingState()
-isLoading.value = true
+const { loading: isLoading } = useLoadingState(true)
 const { loading: isSubmitting } = useLoadingState()
 const errorMessage = ref('')
 const hasError = computed(() => !!errorMessage.value)
@@ -2184,6 +2212,7 @@ const showDetailModal = ref(false)
 const showPointsSettingsModal = ref(false)
 const showAccountLedgerModal = ref(false)
 const accountLedgerLoading = ref(false)
+const accountLedgerError = ref('')
 interface CustomerAccountLedgerRow {
   id: number
   kind: 'balance' | 'points'
@@ -2231,6 +2260,18 @@ const customerForm = ref<CustomerFormState>({
 })
 const selectedCustomer = ref<CustomerListItem | null>(null)
 const accountLedgerRequests = useLatestRequest()
+const accountAdjustRequests = useLatestRequest()
+const accountAdjustSnapshot = ref<Pick<CustomerListItem, 'balance' | 'points'> | null>(null)
+const accountAdjustLoading = ref(false)
+const canAdjustAccount = computed(() => canView.value && canManagePoints.value && canViewField(accountAdjustKind.value))
+const accountAdjustCurrentValue = computed(() => {
+  if (!canAdjustAccount.value) return ''
+  if (accountAdjustLoading.value) return '读取中…'
+  const kind = accountAdjustKind.value
+  const value = accountAdjustSnapshot.value?.[kind]
+  if (value === undefined || value === null || value === '' || !Number.isFinite(Number(value))) return '暂不可用'
+  return kind === 'points' ? `${value} 分` : `${formatAmount(value)} 元`
+})
 const canReadAccountLedger = computed(() => canView.value && canViewField(accountLedgerKind.value))
 const {
   detailRow: accountLedgerDetailRow,
@@ -2258,6 +2299,7 @@ watch([showAccountLedgerModal, canReadAccountLedger], ([open, allowed]) => {
   accountLedgerRequests.cancelLatest()
   accountLedgerRows.value = []
   accountLedgerLoading.value = false
+  accountLedgerError.value = ''
   if (!allowed) showAccountLedgerModal.value = false
 })
 
@@ -2265,6 +2307,7 @@ const openAccountLedger = async (customer: CustomerListItem, kind: 'balance' | '
   if (!canView.value || !canViewField(kind) || !customer?.id) return
   const request = accountLedgerRequests.nextRequest()
   accountLedgerRows.value = []
+  accountLedgerError.value = ''
   selectedCustomer.value = customer
   accountLedgerKind.value = kind
   showAccountLedgerModal.value = true
@@ -2274,39 +2317,73 @@ const openAccountLedger = async (customer: CustomerListItem, kind: 'balance' | '
       params: { kind }, signal: request.signal, useCache: false, showLoading: false, showError: false
     })
     if (!request.isLatest() || !showAccountLedgerModal.value || !canReadAccountLedger.value) return
-    accountLedgerRows.value = Array.isArray(response.data?.records) ? response.data.records.map((row: CustomerAccountLedgerRow) => ({
+    if (!response.success || !Array.isArray(response.data?.records)) throw new Error(response.message || '加载账户明细失败')
+    accountLedgerRows.value = response.data.records.map(row => ({
       ...row,
       source_type: ({ phone_sale: '手机销售', phone_return: '手机退货', checkout_item: '商品销售', checkout_return: '商品退货', opening_balance: '历史期初', manual_adjustment: '人工调整', manual: '人工充值/调整' } as Record<string, string>)[row.source_type] || row.source_type
-    })) : []
+    }))
   } catch (err) {
     if (!request.isLatest() || accountLedgerRequests.isCanceledError(err)) return
-    handleApiError(err, '加载账户明细失败')
-    accountLedgerRows.value = []
+    accountLedgerError.value = getRequestErrorMessage(err, '加载账户明细失败')
   } finally {
     if (request.isLatest()) accountLedgerLoading.value = false
   }
 }
+const retryAccountLedger = () => {
+  if (selectedCustomer.value) void openAccountLedger(selectedCustomer.value, accountLedgerKind.value)
+}
+watch(accountAdjustKind, () => { accountAdjustDelta.value = null })
+watch([showAccountAdjustModal, canAdjustAccount, () => selectedCustomer.value?.id], async ([open, allowed, id]) => {
+  accountAdjustRequests.cancelLatest()
+  accountAdjustSnapshot.value = null
+  accountAdjustLoading.value = false
+  if (!open) return
+  if (!allowed || !id) {
+    showAccountAdjustModal.value = false
+    return
+  }
+
+  const request = accountAdjustRequests.nextRequest()
+  accountAdjustLoading.value = true
+  try {
+    const response = await unifiedApi.get<Pick<CustomerListItem, 'balance' | 'points'>>(`/customers/${id}`, {
+      useCache: false, signal: request.signal, showLoading: false, showError: false
+    })
+    if (request.isLatest() && response.success) accountAdjustSnapshot.value = response.data ?? null
+  } catch (err) {
+    if (request.isLatest() && !accountAdjustRequests.isCanceledError(err)) handleApiError(err, '读取当前账户数据失败')
+  } finally {
+    if (request.isLatest()) accountAdjustLoading.value = false
+  }
+})
+
 const openAccountAdjust = () => {
+  if (!canManagePoints.value || !canReadAccountLedger.value || !selectedCustomer.value?.id) return
   accountAdjustKind.value = accountLedgerKind.value
   accountAdjustDelta.value = null
   accountAdjustNote.value = ''
   showAccountAdjustModal.value = true
 }
 const submitAccountAdjust = async () => {
+  if (accountAdjustSaving.value || !canAdjustAccount.value) return
+  const customer = selectedCustomer.value
+  const kind = accountAdjustKind.value
   const delta = Number(accountAdjustDelta.value)
   const note = accountAdjustNote.value.trim()
-  if (!selectedCustomer.value?.id || !Number.isFinite(delta) || delta === 0 || !note) {
+  if (!customer?.id || !Number.isFinite(delta) || delta === 0 || (kind === 'points' && !Number.isSafeInteger(delta)) || !note) {
     error('请填写有效的变动数值和说明')
     return
   }
   accountAdjustSaving.value = true
   try {
-    const response = await unifiedApi.post(`/customers/${selectedCustomer.value.id}/account-adjustments`, { kind: accountAdjustKind.value, delta, note })
+    const response = await unifiedApi.post(`/customers/${customer.id}/account-adjustments`, { kind, delta, note })
     if (!response.success) throw new Error(response.message || '账户调整失败')
     success('账户调整成功，已记录明细')
     showAccountAdjustModal.value = false
     await loadCustomers()
-    await openAccountLedger(selectedCustomer.value, accountAdjustKind.value)
+    if (selectedCustomer.value?.id === customer.id) {
+      await openAccountLedger(customers.value.find(item => item.id === customer.id) ?? customer, kind)
+    }
   } catch (err) {
     handleApiError(err, '账户调整失败')
   } finally { accountAdjustSaving.value = false }

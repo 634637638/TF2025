@@ -148,11 +148,12 @@ function normalizeDateTime(input, defaultToNow = true) {
   }
 
   if (input instanceof Date) {
-    return formatBeijingDateTime(input)
+    return Number.isFinite(input.getTime()) ? formatBeijingDateTime(input) : null
   }
 
   if (typeof input === 'number') {
-    return formatBeijingDateTime(new Date(input))
+    const parsed = new Date(input)
+    return Number.isFinite(parsed.getTime()) ? formatBeijingDateTime(parsed) : null
   }
 
   if (typeof input === 'string') {
@@ -194,17 +195,25 @@ function normalizeDateTime(input, defaultToNow = true) {
 
 /**
  * 归一化交易业务时间。日期-only输入使用所选日期和当前北京时间时分秒，
- * 完整日期时间输入保留调用方提供的时分秒。
+ * 编辑回传同一业务日期时保留原时间，完整输入保留调用方提供的时分秒。
  */
-function normalizeBusinessDateTime(input, now = getBeijingTimeString) {
+function normalizeBusinessDateTime(input, now = getBeijingTimeString, existing) {
   const normalized = normalizeDateTime(input, false)
   if (!normalized || !isBeijingDateTime(normalized)) return null
   const dateOnly = typeof input === 'string' && DATE_ONLY_RE.test(input.trim())
   if (!dateOnly) return normalized
+  const previous = preserveDateOnlyTime(input, existing)
+  if (previous) return previous
   const current = now()
   if (typeof current !== 'string' || !isBeijingDateTime(current)) return null
   const value = `${normalized.slice(0, 10)} ${current.slice(11)}`
   return isBeijingDateTime(value) ? value : null
+}
+
+function preserveDateOnlyTime(input, existing) {
+  if (typeof input !== 'string' || !DATE_ONLY_RE.test(input.trim())) return null
+  const previous = normalizeDateTime(existing, false)
+  return isBeijingDateTime(previous) && previous.slice(0, 10) === input.trim() ? previous : null
 }
 
 module.exports = {
@@ -219,5 +228,6 @@ module.exports = {
   addDaysToDateKey,
   getMonthDateRange,
   getTimeMinutes,
-  normalizeBusinessDateTime
+  normalizeBusinessDateTime,
+  preserveDateOnlyTime
 }

@@ -65,6 +65,7 @@ export const salesCheckoutEntry = `${salesEnvironment}
 import RecordDescriptions from '/src/components/RecordDescriptions.vue';
 import DataEmptyState from '/src/components/DataEmptyState.vue';
 import InlineLoading from '/src/components/InlineLoading.vue';
+import SearchActionButton from '/src/components/search/SearchActionButton.vue';
 import {vTFLoading} from '/src/directives/index.ts';
 import {vIdentifierInput} from '/src/directives/identifier-input.ts';
 const {default:Checkout}=await import('/src/views/sales/page/SalesGoodsCheckoutDialog.vue');
@@ -89,6 +90,7 @@ const app=createApp({setup(){
 app.use(createPinia());app.use(ElementPlus);app.component('MobileDialog',MobileDialog);app.component('SectionLoading',SectionLoading);
 app.component('AmountInput',AmountInput);app.component('PaymentMethodSelect',PaymentMethodSelect);app.component('PaymentChannelSelect',PaymentChannelSelect);
 app.component('RecordDescriptions',RecordDescriptions);app.component('DataEmptyState',DataEmptyState);app.component('InlineLoading',InlineLoading);
+app.component('SearchActionButton',SearchActionButton);
 app.directive('tf-loading',vTFLoading);app.directive('identifier-input',vIdentifierInput);
 app.directive('permission',{});app.mount('#app');
 `
@@ -158,7 +160,7 @@ export function createSalesCheckoutMocks(root) {
           h('input',{'aria-label':'隔离相机识别结果',value:code.value,onInput:event=>code.value=event.target.value,onKeydown:event=>{if(event.key==='Enter'){event.preventDefault();confirm()}}}),
           h('button',{onClick:confirm},'确认识别')])
       }};</script>`],
-    [resolve(root, 'src/utils/unified-api.ts'), 'export const unifiedApi={get:async(url,config)=>window.mockRead(url,config),post:(url,data)=>window.mockPost(url,data)};export default unifiedApi'],
+    [resolve(root, 'src/utils/unified-api.ts'), 'export const unifiedApi={get:async(url,config)=>window.mockRead(url,config),post:(url,data)=>window.mockPost(url,data),put:(url,data)=>window.mockPut(url,data)};export default unifiedApi'],
     [resolve(root, 'src/stores/auth.ts'), 'export const useAuthStore=()=>({user:{id:7,name:"样本销售员",username:"fixture"},isAdmin:false,hasPermission:value=>!window.fixture.denied.includes(value),fetchUserInfo:async()=>{}})'],
     [resolve(root, 'src/composables/usePagePermissions.ts'), `import {computed} from 'vue';export const usePagePermissions=module=>({
       canView:computed(()=>!window.fixture.denied.includes(module+':view')),canCreate:computed(()=>!window.fixture.denied.includes(module+':create')),
@@ -309,7 +311,7 @@ async function checkBoundaries(page) {
   assert.deepEqual(clipped, [], '公共数量与价格控件不得超出单元格')
 }
 
-export async function verifySalesCheckout(page, scenario, capture = async () => {}) {
+export async function verifySalesCheckout(page, scenario, capture = async () => {}, { loadingOnly = false } = {}) {
   if (scenario !== 'goods') return verifyAdditionalCheckout(page, scenario, capture)
   await page.waitForSelector('.cashier-workspace')
   // 等弹窗入场过渡结束后再跨控件测量，避免先后读到不同动画帧的位置。
@@ -317,6 +319,9 @@ export async function verifySalesCheckout(page, scenario, capture = async () => 
     document.querySelector('.cashier-workspace').getBoundingClientRect()
     return document.getAnimations().every(animation => animation.playState !== 'running' || animation.effect.getComputedTiming().iterations === Infinity)
   })
+  const searchCatalog = keyword => searchCashierCatalog(page, keyword)
+  await verifyCashierLoading(page, searchCatalog)
+  if (loadingOnly) return
   const searchLayout = await page.$$eval('.cashier-search .el-form-item', fields => ({
     width: innerWidth,
     fields: fields.map(field => {
@@ -328,13 +333,15 @@ export async function verifySalesCheckout(page, scenario, capture = async () => 
   const [storeField, sellerField, searchField] = searchLayout.fields
   if (searchLayout.width > 1024) assert.ok(Math.abs(storeField.top - searchField.top) < 2 && Math.abs(storeField.top - sellerField.top) < 2 && sellerField.left >= storeField.right && searchField.left >= sellerField.right, 'PC端销售门店、销售员和商品检索须同行且不重叠')
   else if (searchLayout.width <= 767) assert.ok(Math.abs(storeField.top - sellerField.top) < 2 && searchField.top >= Math.max(storeField.bottom, sellerField.bottom), '手机端门店和销售员同行，商品检索整行保留可操作宽度')
+  assert.equal(await page.$('input[aria-label="商品扫码输入"]'), null, '收银共用页头扫码入口')
+  const scanButton = await button(page, '扫码', '.cashier-search')
+  assert.ok(scanButton, '各视口均提供页头扫码入口')
   if (searchLayout.width > 1024) {
     assert.ok(searchField.right - searchField.left > 2 * (storeField.right - storeField.left), 'PC端商品检索须比门店和销售员选择框更宽')
-    assert.equal(await page.$('input[aria-label="商品扫码输入"]'), null, 'PC端不展示独立条码/SN输入区')
-    const scanBox = await (await button(page, '扫码')).boundingBox()
+    const scanBox = await scanButton.boundingBox()
     const inputBox = await (await page.$('input[aria-label="收银商品检索"]')).boundingBox()
     assert.ok(Math.abs(scanBox.y + scanBox.height / 2 - inputBox.y - inputBox.height / 2) < 2 && scanBox.x >= inputBox.x + inputBox.width, 'PC端扫码按钮应位于商品检索右侧并水平居中')
-  } else assert.ok(await page.$('input[aria-label="商品扫码输入"]'), '手机和平板保留扫码录入区')
+  }
   const controls = await page.$eval('.cashier-search-controls', toolbar => [...toolbar.children].map(child => {
     const box = child.getBoundingClientRect()
     return { left: box.left, right: box.right, center: box.top + box.height / 2 }
@@ -360,8 +367,7 @@ export async function verifySalesCheckout(page, scenario, capture = async () => 
     await catalogScroll.evaluate(catalog => { catalog.querySelector('[data-scroll-probe]').remove(); catalog.scrollTop = 0 })
   }
   const choose = async (name, keyword) => {
-    await fillInput(page, await page.$('input[aria-label="收银商品检索"]'), keyword, { blur: false })
-    await page.keyboard.press('Enter')
+    await searchCatalog(keyword)
     await page.waitForFunction(name => [...document.querySelectorAll('.cashier-product button')].some(element => element.textContent.trim() === name), {}, name)
     await clickButton(page, name)
     const cards = await page.$$('.cashier-product')
@@ -371,11 +377,8 @@ export async function verifySalesCheckout(page, scenario, capture = async () => 
   }
   const scan = async code => {
     const readCount = await page.evaluate(() => window.fixture.reads.filter(row => row.match_mode === 'exact').length)
-    if (searchLayout.width > 1024) {
-      await clickButton(page, '扫码')
-      await page.waitForSelector('.fixture-product-scanner')
-    }
-    const scanInput = await page.$(`input[aria-label="${searchLayout.width > 1024 ? '隔离相机识别结果' : '商品扫码输入'}"]`)
+    await clickButton(page, '扫码')
+    const scanInput = await page.waitForSelector('input[aria-label="隔离相机识别结果"]')
     await fillInput(page, scanInput, code, { blur: false })
     await page.keyboard.press('Enter')
     await page.waitForFunction(count => window.fixture.reads.filter(row => row.match_mode === 'exact').length > count && !document.querySelector('.checkout-additional-goods .inline-loading'), {}, readCount)
@@ -639,6 +642,42 @@ export async function verifySalesCheckout(page, scenario, capture = async () => 
 }
 
 // 手机附加商品复用真实检索、表格输入及减号，禁止操作组件实例或内部草稿。
+async function searchCashierCatalog(page, keyword) {
+  await fillInput(page, await page.$('input[aria-label="收银商品检索"]'), keyword, { blur: false })
+  await page.keyboard.press('Enter')
+}
+
+async function verifyCashierLoading(page, searchCatalog) {
+  await searchCatalog('无匹配商品')
+  const waitForEmpty = () => page.waitForFunction(() =>
+    document.querySelector('.cashier-products')?.textContent.includes('暂无匹配商品'))
+  await waitForEmpty()
+  await page.evaluate(() => {
+    const read = window.mockRead
+    const waitForSearch = new Promise(resolve => { window.releaseCatalogSearch = resolve })
+    window.mockRead = async (url, config) => {
+      if (url.endsWith('/sale-options') && config?.params?.search === '再次检索无结果') await waitForSearch
+      return read(url, config)
+    }
+  })
+  try {
+    await searchCatalog('再次检索无结果')
+    await page.waitForSelector('.cashier-products .section-loading', { visible: true })
+    const feedback = await page.$$eval(
+      '.cashier-catalog .section-loading, .cashier-catalog .tf2025-loading-spinner, .cashier-search .is-loading',
+      nodes => nodes.filter(node => node.checkVisibility({ visibilityProperty: true })).map(node => node.textContent.trim())
+    )
+    assert.deepEqual(feedback, ['正在检索本店商品...'], '空商品列表再次检索时仅显示一处等待')
+    assert.equal(await page.$eval('.cashier-search .tf-button--search', button => button.disabled), true)
+  } finally {
+    await page.evaluate(() => window.releaseCatalogSearch())
+  }
+  await waitForEmpty()
+  assert.equal(await page.$('.cashier-products .section-loading, .cashier-products .tf2025-loading-spinner'), null)
+  await searchCatalog('')
+  await page.waitForSelector('.cashier-product')
+}
+
 async function verifyAdditionalCheckout(page, scenario, capture) {
   await page.waitForSelector('.checkout-additional-goods')
   await checkInheritedSaleFields(page)

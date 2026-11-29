@@ -13,6 +13,7 @@ declare global {
 }
 
 export const BACKEND_DISCONNECT_GRACE_MS = 5 * 60 * 1000  // 5分钟宽限期，给网络恢复更多时间
+export const H5_SESSION_EXPIRED_EVENT = 'tf2025:h5:session-expired'
 
 interface ClearAuthOptions {
   notifyOtherWindows?: boolean

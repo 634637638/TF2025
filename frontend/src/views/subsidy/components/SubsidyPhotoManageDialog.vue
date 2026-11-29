@@ -7,7 +7,7 @@
       width="900px"
       dialog-class="photo-preview-dialog"
       append-to-body
-      :close-on-click-modal="!canUpload"
+      :close-on-click-modal="!(canPhotoUpload || canPhotoDelete)"
       destroy-on-close
       @update:model-value="handleDialogChange"
       @close="closeDialog"
@@ -16,7 +16,7 @@
         <div class="photo-upload-area">
           <div class="tf-dialog-toolbar photo-upload-actions">
             <el-upload
-              v-if="canUpload"
+              v-if="canPhotoUpload"
               class="toolbar-upload"
               :show-file-list="false"
               :http-request="customUploadRequest"
@@ -37,7 +37,7 @@
               <i class="fas fa-download" /> {{ selectedPhotos.length > 0 ? '下载选中' : '下载全部' }}
             </el-button>
             <el-button
-              v-if="canUpload"
+              v-if="canPhotoDelete"
               type="danger"
               :disabled="previewPhotos.length === 0"
               @click="deleteToolbarPhotos"
@@ -106,7 +106,7 @@
               </el-button>
 
               <MediaThumbnailActions
-                :removable="canUpload"
+                :removable="canPhotoDelete"
                 @remove="removePhotoFromPreview(index)"
               />
 
@@ -129,7 +129,7 @@
           class="no-photo-hint"
         >
           <i class="fas fa-image" />
-          <p>{{ canUpload ? '暂无照片，请点击上方按钮上传' : '暂无照片' }}</p>
+          <p>{{ canPhotoUpload ? '暂无照片，请点击上方按钮上传' : '暂无照片' }}</p>
         </div>
       </div>
 
@@ -139,7 +139,7 @@
             关闭
           </el-button>
           <el-button
-            v-if="canUpload"
+            v-if="canPhotoUpload || canPhotoDelete"
             type="primary"
             :loading="savingPhotos"
             @click="savePhotoChanges"
@@ -154,7 +154,7 @@
       v-model="showPhotoViewer"
       :items="previewMediaItems"
       :initial-index="currentPhotoIndex"
-      :deletable="canUpload"
+      :deletable="canPhotoDelete"
       downloadable
       @change="(_item, index) => preloadNearbyPhotos(index)"
       @delete="(_item, index) => removePhotoFromPreview(index)"
@@ -171,7 +171,7 @@ import { storage } from '@/composables/core/useLocalStorage'
 import { deleteTempFiles } from '@/utils/temp-file-cleaner'
 import { unifiedApi } from '@/utils/unified-api'
 import { logger } from '@/utils/logger'
-import { formatImageUrl } from '@/utils/format'
+import { formatDate, formatImageUrl } from '@/utils/format'
 import type { MediaPreviewItem } from '@/utils/media'
 import { convertPdfToImage, isPdfFile } from '@/utils/upload-media'
 import type { CheckboxValueType, UploadRequestOptions } from 'element-plus'
@@ -185,7 +185,8 @@ const AsyncImage = defineAsyncComponent(() => import('@/components/Image.vue'))
 const props = defineProps<{
   modelValue: boolean
   item: NationalSubsidyRecord | null
-  canUpload: boolean
+  canPhotoUpload: boolean
+  canPhotoDelete: boolean
 }>()
 
 const emit = defineEmits<{
@@ -202,7 +203,8 @@ const selectedPhotos = ref<number[]>([])
 const photoSelectAll = ref(false)
 const isDragging = ref(false)
 const showPhotoViewer = ref(false)
-const canUpload = computed(() => props.canUpload)
+const canPhotoUpload = computed(() => props.canPhotoUpload)
+const canPhotoDelete = computed(() => props.canPhotoDelete)
 
 const decodedPhotoCache = new Set<string>()
 const pendingPhotoLoads = new Map<string, Promise<void>>()
@@ -380,7 +382,7 @@ const toUploadError = (error: unknown, fallback: string): UploadError => Object.
 ) as UploadError
 
 const customUploadRequest = async (options: UploadRequestOptions) => {
-  if (!canUpload.value) {
+  if (!canPhotoUpload.value) {
     globalNotifications.warning('您没有图片上传权限')
     options.onError?.(toUploadError(new Error('没有图片上传权限'), '没有图片上传权限'))
     return
@@ -412,7 +414,7 @@ const customUploadRequest = async (options: UploadRequestOptions) => {
   const formData = new FormData()
   formData.append('file', uploadFile)
   formData.append('serial_number', props.item?.serial_number || 'unknown')
-  formData.append('sale_time', props.item?.sale_time || '')
+  formData.append('sale_time', formatDate(props.item?.sale_time, ''))
   formData.append('customer_name', props.item?.customer_name || '')
   formData.append('has_different_handler', props.item?.has_different_handler ? '1' : '0')
   formData.append('handler_name', props.item?.handler_info?.handler_name || props.item?.handler_name || '')
@@ -556,8 +558,8 @@ const downloadSelectedPhotos = async () => {
 }
 
 const applyPhotoDeletion = (indexes: number[], successMessage: string) => {
-  if (!canUpload.value) {
-    globalNotifications.warning('您没有图片上传权限')
+  if (!canPhotoDelete.value) {
+    globalNotifications.warning('您没有删除图权限')
     return
   }
 
@@ -620,8 +622,8 @@ const openPhotoViewer = (index: number) => {
 }
 
 const removePhotoFromPreview = (index: number) => {
-  if (!canUpload.value) {
-    globalNotifications.warning('您没有图片上传权限')
+  if (!canPhotoDelete.value) {
+    globalNotifications.warning('您没有删除图权限')
     return
   }
 
@@ -676,8 +678,8 @@ const downloadAllPhotos = async () => {
 
 const savePhotoChanges = async () => {
   if (savingPhotos.value) return
-  if (!canUpload.value) {
-    globalNotifications.warning('您没有图片上传权限')
+  if (!canPhotoUpload.value && !canPhotoDelete.value) {
+    globalNotifications.warning('您没有图片操作权限')
     return
   }
 

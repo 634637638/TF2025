@@ -1,7 +1,14 @@
 import { describe, expect, it } from 'vitest'
-import { getCities, getDistricts, getProvinceName, joinCustomerAddress, normalizeRegion, provinces, splitCustomerAddress } from '@/services/region-options'
+import { formatCustomerAddress, getCities, getDistricts, getProvinceName, joinCustomerAddress, normalizeRegion, provinces, splitCustomerAddress } from '@/services/region-options'
 
 describe('公共地区选项与客户地址存储契约', () => {
+  it('结算补齐新版地址的省市，直辖市不重复，历史文本照原格式回填', () => {
+    const address = { province: '11', city: '市辖区', district: '东城区', town: '东华门街道', village: '多福巷社区居委会', address: '1号', region_version: '2023-06-30' }
+    expect(formatCustomerAddress(address, true)).toBe('北京市 东城区 东华门街道 多福巷社区居委会 1号')
+    expect(formatCustomerAddress({ ...address, city: '北京市' }, true)).toBe(formatCustomerAddress(address, true))
+    expect(formatCustomerAddress(address)).toBe('东城区 东华门街道 多福巷社区居委会 1号')
+    expect(formatCustomerAddress({ ...address, region_version: null, address: '北京历史地址' })).toBe('北京历史地址')
+  })
   it('包含 34 个省级单位，港澳台均有可下钻的地区选项', () => {
     expect(provinces).toHaveLength(34)
     expect(new Set(provinces.map(option => option.code)).size).toBe(34)

@@ -151,14 +151,19 @@
         </article>
       </section>
 
-      <div
+      <SectionLoading
+        v-else-if="loading"
+        text="正在读取导航内容..."
+        size="large"
+      />
+      <DataEmptyState
         v-else
-        class="guide-empty"
-      >
-        <i class="fas fa-compass" />
-        <strong>暂无导航内容</strong>
-        <span>请稍后再来查看</span>
-      </div>
+        size="page"
+        :state="loadFailed ? 'error' : 'empty'"
+        :description="loadFailed ? '导航内容加载失败' : '暂无导航内容'"
+        :action-text="loadFailed ? '重试' : undefined"
+        @action="loadGuide"
+      />
 
       <footer class="guide-footer">
         {{ settings.footer_text || 'DH Navigation' }}
@@ -288,6 +293,7 @@
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 
 import MobileDialog from '@/components/MobileDialog.vue'
+import SectionLoading from '@/components/SectionLoading.vue'
 import { guideApi } from '@/api/guide'
 import RichContent from '@/components/RichContent.vue'
 import { extractBlobResponse, unifiedApi } from '@/utils/unified-api'
@@ -300,6 +306,8 @@ const globalNotifications = useNotification()
 
 const announcements = ref<GuideAnnouncement[]>([])
 const categories = ref<GuideCategory[]>([])
+const loading = ref(true)
+const loadFailed = ref(false)
 const settings = ref<GuideSettings>({ site_title: '导航中心', site_eyebrow: 'DH NAVIGATION', footer_text: 'DH Navigation', contact_wechat: null, contact_phone: null })
 const serviceVisible = ref(false)
 const unlockVisible = ref(false)
@@ -352,11 +360,21 @@ const startAnnouncementRotation = () => {
 }
 
 const loadGuide = async () => {
-  const response = await guideApi.public()
-  announcements.value = response.data?.announcements || []
-  settings.value = response.data?.settings || settings.value
-  categories.value = response.data?.categories || []
-  syncCategoryTabs()
+  loading.value = true
+  loadFailed.value = false
+  try {
+    const response = await guideApi.public()
+    if (!response.success) throw new Error(response.message || '导航内容加载失败')
+    announcements.value = response.data?.announcements || []
+    settings.value = response.data?.settings || settings.value
+    categories.value = response.data?.categories || []
+    syncCategoryTabs()
+  } catch (error) {
+    loadFailed.value = true
+    logger.error('导航内容加载失败:', error)
+  } finally {
+    loading.value = false
+  }
 }
 
 const addWechat = async () => {
@@ -465,9 +483,7 @@ const handleLinkClick = (event: MouseEvent, link: GuideLink) => {
   downloadGuideFile(link)
 }
 
-onMounted(() => {
-  loadGuide().catch(() => globalNotifications.error('导航数据加载失败'))
-})
+onMounted(loadGuide)
 
 onBeforeUnmount(() => {
   stopAnnouncementRotation()
@@ -517,8 +533,6 @@ onBeforeUnmount(() => {
 .guide-link__body strong { color: var(--tf-color-slate-800); font-size: var(--tf-type-scale-13); }
 .guide-link__body small { color: var(--tf-color-slate-500); font-size: var(--tf-type-scale-12); }
 .guide-category__empty { margin-top: var(--tf-space-4); color: var(--tf-color-slate-400); font-size: var(--tf-type-scale-13); text-align: center; }
-.guide-empty { display: grid; min-height: 300px; place-content: center; justify-items: center; gap: var(--tf-space-2); color: var(--tf-color-slate-500); text-align: center; }
-.guide-empty i { color: var(--tf-color-indigo-400); font-size: var(--tf-font-display-lg); }
 .guide-footer { padding-top: var(--tf-space-6); color: var(--tf-color-slate-400); font-size: var(--tf-type-scale-12); text-align: center; overflow-wrap: anywhere; }
 .guide-floating-service { position: fixed; right: var(--tf-service-float-right); bottom: var(--tf-service-float-bottom); z-index: var(--tf-z-viewer); display: flex; width: var(--tf-service-float-size); min-width: var(--tf-service-float-size); max-width: var(--tf-service-float-size); flex-direction: column; align-items: center; gap: 0; background: transparent; }
 .guide-floating-service i { color: var(--tf-button-on-color); font-size: var(--tf-service-float-icon-size); line-height: 1; }

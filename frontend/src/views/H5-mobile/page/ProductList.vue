@@ -1,26 +1,161 @@
 <!--
   ProductList - H5商品列表页
-  功能：商品筛选、排序、分页加载
+  功能：商品搜索、分页加载
 -->
 <template>
   <div class="product-list-page">
-    <!-- 筛选栏 -->
-    <div class="filter-bar">
-      <div
-        class="filter-item"
-        @click="showFilterPopup = true"
-      >
-        <span>{{ filterText }}</span>
-        <i class="fas fa-chevron-down" />
+    <!-- 商品搜索 -->
+    <section
+      class="brands-section"
+      aria-label="商品搜索"
+    >
+      <div class="brands-row">
+        <span class="brands-label">搜索</span>
+        <div class="brands-scroll">
+          <div class="brands-list">
+            <el-button
+              native-type="button"
+              class="brand-item tf-button--pill-filter"
+              :class="{ 'is-active': draftFilters.brand_id === null }"
+              :aria-pressed="draftFilters.brand_id === null"
+              :aria-expanded="searchExpanded && draftFilters.brand_id === null"
+              @click="selectBrand(null)"
+            >
+              全部
+            </el-button>
+            <el-button
+              v-for="brand in brands"
+              :key="brand.id"
+              native-type="button"
+              class="brand-item tf-button--pill-filter"
+              :class="{ 'is-active': draftFilters.brand_id === brand.id }"
+              :aria-pressed="draftFilters.brand_id === brand.id"
+              :aria-expanded="searchExpanded && draftFilters.brand_id === brand.id"
+              @click="selectBrand(brand.id)"
+            >
+              <span>{{ brand.name }}</span>
+            </el-button>
+          </div>
+        </div>
       </div>
       <div
-        class="filter-item"
-        @click="toggleSort"
+        v-if="searchExpanded"
+        class="brand-search-panel"
       >
-        <span>{{ sortText }}</span>
-        <i class="fas fa-sort" />
+        <div class="brand-search-header">
+          <strong
+            class="brand-search-title"
+            :title="selectedBrandName"
+          >{{ selectedBrandName }}</strong>
+          <div class="brand-search-actions">
+            <el-button
+              native-type="button"
+              class="tf-button--compact"
+              type="primary"
+              @click="applyFilters"
+            >
+              搜索
+            </el-button>
+            <el-button
+              native-type="button"
+              class="tf-button--neutral tf-button--compact"
+              @click="searchExpanded = false"
+            >
+              收起
+            </el-button>
+            <el-button
+              native-type="button"
+              class="tf-button--neutral tf-button--compact"
+              @click="resetFilters"
+            >
+              重置
+            </el-button>
+          </div>
+        </div>
+        <div class="brand-search-grid">
+          <div class="brand-field">
+            <label for="shop-search-model">型号</label>
+            <el-select
+              id="shop-search-model"
+              v-model="draftFilters.model_id"
+              :disabled="draftFilters.brand_id === null"
+              placeholder="全部"
+              filterable
+              clearable
+              :value-on-clear="null"
+              :loading="loadingBrandModels"
+              @change="applyFilters"
+            >
+              <el-option
+                v-for="model in brandModels"
+                :key="model.id"
+                :label="model.name"
+                :value="model.id"
+              />
+            </el-select>
+          </div>
+          <div class="brand-field">
+            <label for="shop-search-color">颜色</label>
+            <el-select
+              id="shop-search-color"
+              v-model="draftFilters.color_id"
+              placeholder="全部"
+              filterable
+              clearable
+              :value-on-clear="null"
+              @change="applyFilters"
+            >
+              <el-option
+                v-for="color in colors"
+                :key="color.id"
+                :label="color.name"
+                :value="color.id"
+              />
+            </el-select>
+          </div>
+          <div class="brand-field">
+            <label for="shop-search-memory">内存</label>
+            <el-select
+              id="shop-search-memory"
+              v-model="draftFilters.memory_id"
+              placeholder="全部"
+              filterable
+              clearable
+              :value-on-clear="null"
+              @change="applyFilters"
+            >
+              <el-option
+                v-for="memory in memories"
+                :key="memory.id"
+                :label="getMemoryLabel(memory)"
+                :value="memory.id"
+              />
+            </el-select>
+          </div>
+          <div class="brand-field">
+            <label for="shop-search-condition">商品类型</label>
+            <el-select
+              id="shop-search-condition"
+              v-model="draftProductType"
+              @change="applyFilters"
+            >
+              <el-option
+                label="全部"
+                value="all"
+              />
+              <el-option
+                label="全新"
+                :value="true"
+              />
+              <el-option
+                label="二手"
+                :value="false"
+              />
+            </el-select>
+          </div>
+        </div>
       </div>
-    </div>
+    </section>
 
     <!-- 商品列表 -->
     <div class="product-list">
@@ -33,7 +168,10 @@
       <DataEmptyState
         v-else-if="products.length === 0"
         size="page"
-        description="暂无商品"
+        :state="productsFailed ? 'error' : 'empty'"
+        :description="productsFailed ? '商品加载失败' : '暂无商品'"
+        :action-text="productsFailed ? '重试' : undefined"
+        @action="reloadProductsByRoute"
       />
 
       <div
@@ -69,7 +207,7 @@
             <div class="product-info">
               <h4 class="product-title">
                 <template v-if="isProductUsed(product)">
-                  {{ product.model_name || '未知型号' }} {{ product.color_name || '' }}{{ getProductMemoryName(product) }}
+                  {{ product.model_name || '未知型号' }} {{ product.color_name || '' }} {{ getProductMemoryName(product) || '内存待确认' }}
                 </template>
                 <template v-else>
                   {{ product.brand_name }} {{ product.model_name || '未知型号' }}
@@ -128,123 +266,12 @@
         </div>
       </div>
     </div>
-
-    <!-- 筛选弹窗 -->
-    <el-drawer
-      v-model="showFilterPopup"
-      class="tf-drawer"
-      direction="rtl"
-      size="80%"
-    >
-      <div class="filter-popup">
-        <div class="filter-header">
-          <h3>筛选条件</h3>
-          <el-button
-            text
-            @click="resetFilters"
-          >
-            重置
-          </el-button>
-        </div>
-
-        <div class="filter-content">
-          <!-- 成色筛选 -->
-          <div class="filter-group">
-            <h4>商品成色</h4>
-            <div class="filter-options">
-              <div
-                class="filter-option"
-                :class="{ active: draftFilters.is_new === null }"
-                @click="selectCondition(null)"
-              >
-                全部
-              </div>
-              <div
-                class="filter-option"
-                :class="{ active: draftFilters.is_new === true }"
-                @click="selectCondition(true)"
-              >
-                全新机
-              </div>
-              <div
-                class="filter-option"
-                :class="{ active: draftFilters.is_new === false }"
-                @click="selectCondition(false)"
-              >
-                二手机
-              </div>
-            </div>
-          </div>
-
-          <!-- 品牌筛选 -->
-          <div
-            v-if="brands.length > 0"
-            class="filter-group"
-          >
-            <h4>品牌</h4>
-            <div class="filter-options">
-              <div
-                class="filter-option"
-                :class="{ active: draftFilters.brand_id === null }"
-                @click="draftFilters.brand_id = null"
-              >
-                全部
-              </div>
-              <div
-                v-for="brand in brands"
-                :key="brand.id"
-                class="filter-option"
-                :class="{ active: draftFilters.brand_id === brand.id }"
-                @click="draftFilters.brand_id = brand.id"
-              >
-                {{ brand.name }}
-              </div>
-            </div>
-          </div>
-
-          <!-- 内存筛选（仅二手机显示） -->
-          <div
-            v-if="memories.length > 0 && draftFilters.is_new === false"
-            class="filter-group"
-          >
-            <h4>内存</h4>
-            <div class="filter-options">
-              <div
-                class="filter-option"
-                :class="{ active: draftFilters.memory_id === null }"
-                @click="draftFilters.memory_id = null"
-              >
-                全部
-              </div>
-              <div
-                v-for="memory in memories"
-                :key="memory.id"
-                class="filter-option"
-                :class="{ active: draftFilters.memory_id === memory.id }"
-                @click="draftFilters.memory_id = memory.id"
-              >
-                {{ memory.size || memory.name }}
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <div class="filter-footer">
-          <el-button
-            type="primary"
-            @click="applyFilters"
-          >
-            确定
-          </el-button>
-        </div>
-      </div>
-    </el-drawer>
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, onUnmounted, watch, onActivated, onDeactivated, nextTick } from 'vue'
-import { useRouter, useRoute } from 'vue-router'
+import { ref, computed, onActivated, onDeactivated, onMounted, onUnmounted, watch } from 'vue'
+import { isNavigationFailure, NavigationFailureType, useRouter, useRoute } from 'vue-router'
 
 import { getAggregatedProducts, getProducts, getPublicConfig } from '@/api/shop-public'
 import { baseDataApi } from '@/api/base-data'
@@ -252,16 +279,13 @@ import { useCart, useLoadingState } from '@/composables'
 import InlineLoading from '@/components/InlineLoading.vue'
 import SectionLoading from '@/components/SectionLoading.vue'
 import type { AggregatedProduct, Product, ShopConfig } from '@/api/shop-public'
-import type { Brand, MemoryOption } from '@/types'
-import { storage } from '@/services/storage'
+import type { Brand, Color, MemoryOption, Model } from '@/types'
 import { formatImageUrl, generateProductPlaceholder, formatAmount } from '@/utils/format'
 import { logger } from '@/utils/logger'
 import { useNotification } from '@/composables/useNotification'
+import { sortOptionsByOrder } from '@/utils/option-sort'
+import { useLatestRequest } from '@/composables/useLatestRequest'
 const globalNotifications = useNotification()
-
-// 滚动位置存储键前缀
-const SCROLL_POSITION_PREFIX = 'scroll-pos_'
-const PRODUCT_LIST_SCROLL_KEY = `${SCROLL_POSITION_PREFIX}/m/products`
 
 // 定义组件名称，供 keep-alive 使用
 defineOptions({
@@ -277,41 +301,26 @@ type ProductListItem = (Product & { first_phone_id?: number, memory_size?: strin
 const products = ref<ProductListItem[]>([])
 const brands = ref<Brand[]>([])
 const memories = ref<MemoryOption[]>([])
-const { loading } = useLoadingState()
-const showFilterPopup = ref(false)
+const { loading } = useLoadingState(true)
+const productsFailed = ref(false)
+const colors = ref<Color[]>([])
+const brandModels = ref<Model[]>([])
+const loadingBrandModels = ref(false)
+const searchExpanded = ref(false)
+const modelRequests = useLatestRequest()
+const productRequests = useLatestRequest()
 const hasMore = ref(true)
 const currentPage = ref(1)
 const page_size = 20
-const responseTotal = ref(0) // 存储API返回的总数据量
-const requestId = ref(0) // 添加请求 ID，用于取消旧请求
 const reloadSequence = ref(0) // 用于终止旧的分批加载流程
-const isInitializing = ref(false) // 标记是否正在初始化
-const isSyncingRouteFilters = ref(false) // 标记是否正在同步路由筛选
-const suppressNextRouteReload = ref(false) // 本地更新 query 后，跳过下一次 route watcher 重载
 const config = ref<ShopConfig | null>(null) // 商城配置
 
 // 购物车功能
 const { cartCount: _cartCount, getCartId: _getCartId, addCartItem, refreshCart } = useCart()
 const addingToCart = ref<string | null>(null)
 
-// 缓存管理
-const cache = ref<Map<string, unknown>>(new Map()) // 缓存品牌和内存数据
-
-const saveScrollPosition = () => {
-  if (route.path !== '/m/products') {
-    return
-  }
-
-  const scrollTop = window.scrollY || document.documentElement.scrollTop || 0
-  storage.set(PRODUCT_LIST_SCROLL_KEY, String(scrollTop), 'session')
-}
-
-const clearSavedScrollPosition = () => {
-  storage.remove(PRODUCT_LIST_SCROLL_KEY, 'session')
-}
-
 const scrollToTop = () => {
-  window.scrollTo({ top: 0, behavior: 'auto' })
+  window.scrollTo({ top: 0, behavior: 'instant' })
 }
 
 // 滚动加载更多（带节流）
@@ -347,12 +356,6 @@ const loadNextPage = async () => {
   await loadProducts(nextPage, true)
 }
 
-// 计算属性：判断当前是否显示全新机（聚合商品）
-const _isShowingNewProducts = computed(() => {
-  // 始终使用聚合API，让后端根据 is_new 参数决定返回什么
-  return true
-})
-
 type ProductFilters = {
   brand_id: number | null
   model_id: number | null
@@ -362,21 +365,6 @@ type ProductFilters = {
   condition_grade: string | null
   search: string
 }
-
-// 筛选条件
-const filters = ref<ProductFilters>({
-  brand_id: null,
-  model_id: null,
-  color_id: null,
-  memory_id: null,
-  is_new: null,
-  condition_grade: null,
-  search: ''
-})
-
-const draftFilters = ref<ProductFilters>({
-  ...filters.value
-})
 
 const createDefaultFilters = (): ProductFilters => ({
   brand_id: null,
@@ -431,27 +419,49 @@ const getFiltersFromRouteQuery = (query: Record<string, unknown>) => {
     : null
   nextFilters.search = typeof query.search === 'string' ? query.search.trim() : ''
 
-  if (nextFilters.is_new !== false) {
-    nextFilters.memory_id = null
-  }
-
   return nextFilters
 }
 
-const syncFiltersFromRouteQuery = (query: Record<string, unknown>) => {
-  const nextFilters = getFiltersFromRouteQuery(query)
-  const currentFilters = filters.value
-  const hasChanged = Object.keys(nextFilters).some((key) => currentFilters[key as keyof typeof nextFilters] !== nextFilters[key as keyof typeof nextFilters])
+const filters = computed(() => getFiltersFromRouteQuery(route.query))
+const draftFilters = ref<ProductFilters>({ ...filters.value })
+const draftProductType = computed({
+  get: () => draftFilters.value.is_new ?? 'all',
+  set: (value: boolean | 'all') => { draftFilters.value.is_new = value === 'all' ? null : value }
+})
+const selectedBrandName = computed(() => brands.value.find(brand => brand.id === draftFilters.value.brand_id)?.name || '全部品牌')
+const getMemoryLabel = (memory: MemoryOption) => memory.size || memory.name || ''
 
-  if (!hasChanged) {
-    draftFilters.value = { ...nextFilters }
-    return false
+const selectBrand = async (brandId: number | null) => {
+  if (draftFilters.value.brand_id === brandId) {
+    searchExpanded.value = !searchExpanded.value
+    if (!searchExpanded.value) return
+  } else {
+    draftFilters.value.brand_id = brandId
+    draftFilters.value.model_id = null
+    searchExpanded.value = true
   }
 
-  isSyncingRouteFilters.value = true
-  filters.value = nextFilters
-  draftFilters.value = { ...nextFilters }
-  return true
+  await applyFilters()
+}
+
+const resetFilters = async () => {
+  draftFilters.value = { ...createDefaultFilters(), brand_id: draftFilters.value.brand_id }
+  await applyFilters()
+}
+
+const applyFilters = async () => {
+  const selected = draftFilters.value
+  const query: Record<string, string> = {}
+  if (selected.brand_id) query.brand_id = String(selected.brand_id)
+  if (selected.model_id) query.model_id = String(selected.model_id)
+  if (selected.color_id) query.color_id = String(selected.color_id)
+  if (selected.memory_id) query.memory_id = String(selected.memory_id)
+  if (selected.is_new !== null) query.is_new = String(selected.is_new)
+  scrollToTop()
+  const failure = await router.replace({ path: route.path, query })
+  if (isNavigationFailure(failure, NavigationFailureType.duplicated)) {
+    await reloadProductsByRoute()
+  }
 }
 
 const loadInitialPages = async (sequence: number) => {
@@ -462,9 +472,7 @@ const loadInitialPages = async (sequence: number) => {
       break
     }
 
-    await loadProducts(i, true)
-
-    if (sequence !== reloadSequence.value) {
+    if (!await loadProducts(i, true) || sequence !== reloadSequence.value) {
       break
     }
 
@@ -472,56 +480,46 @@ const loadInitialPages = async (sequence: number) => {
   }
 }
 
-// 排序方式
-const sortOptions = [
-  { value: 'created_at', label: '最新上架' },
-  { value: 'price_asc', label: '价格从低到高' },
-  { value: 'price_desc', label: '价格从高到低' }
-]
-const currentSort = ref('created_at')
-
-// 筛选文本
-const filterText = computed(() => {
-  const texts = []
-  if (filters.value.is_new !== null) {
-    texts.push(filters.value.is_new ? '全新机' : '二手机')
-  }
-  if (filters.value.search) {
-    texts.push(`搜索:${filters.value.search}`)
-  }
-  if (filters.value.brand_id) {
-    const brand = brands.value.find(b => b.id === filters.value.brand_id)
-    if (brand) texts.push(brand.name)
-  }
-  // 内存筛选在二手机模式下可用
-  if (filters.value.is_new === false && filters.value.memory_id) {
-    const memory = memories.value.find(m => m.id === filters.value.memory_id)
-    if (memory) texts.push(memory.size || memory.name)
-  }
-  return texts.length > 0 ? texts.join(' · ') : '筛选'
-})
-
-// 排序文本
-const sortText = computed(() => {
-  return sortOptions.find(s => s.value === currentSort.value)?.label || '排序'
-})
-
-// 获取品牌列表（带缓存）
 const loadBrands = async () => {
   try {
-    // 检查缓存
-    if (cache.value.has('brands')) {
-      const cachedBrands = cache.value.get('brands')
-      if (Array.isArray(cachedBrands)) brands.value = cachedBrands as Brand[]
-      return
-    }
-    const data = await baseDataApi.getPublicBrands()
-    brands.value = data
-    cache.value.set('brands', data)
+    brands.value = await baseDataApi.getPublicBrands(true)
   } catch (error) {
     logger.error('获取品牌列表失败:', error)
   }
 }
+
+const loadSearchOptions = async () => {
+  const [colorResult, memoryResult] = await Promise.allSettled([
+    baseDataApi.getPublicColors(),
+    baseDataApi.getPublicMemories()
+  ])
+  if (colorResult.status === 'fulfilled') {
+    colors.value = colorResult.value
+  } else {
+    logger.error('获取颜色列表失败:', colorResult.reason)
+  }
+  if (memoryResult.status === 'fulfilled') {
+    memories.value = sortOptionsByOrder(memoryResult.value, { labelKeys: ['size', 'name'] })
+  } else {
+    logger.error('获取内存列表失败:', memoryResult.reason)
+  }
+}
+
+watch(() => draftFilters.value.brand_id, async brandId => {
+  const request = modelRequests.nextRequest()
+  brandModels.value = []
+  loadingBrandModels.value = brandId !== null
+  if (brandId === null) return
+
+  try {
+    const models = await baseDataApi.getPublicModels(brandId, false, { signal: request.signal })
+    if (request.isLatest()) brandModels.value = models
+  } catch (error) {
+    if (request.isLatest()) logger.error('获取型号列表失败:', error)
+  } finally {
+    if (request.isLatest()) loadingBrandModels.value = false
+  }
+}, { immediate: true })
 
 // 获取商城配置
 const loadConfig = async () => {
@@ -533,172 +531,46 @@ const loadConfig = async () => {
   }
 }
 
-// 获取内存列表（带缓存）
-const loadMemories = async () => {
-  try {
-    // 检查缓存
-    if (cache.value.has('memories')) {
-      const cachedMemories = cache.value.get('memories')
-      if (Array.isArray(cachedMemories)) memories.value = cachedMemories as MemoryOption[]
-      return
-    }
-    const data = await baseDataApi.getPublicMemories()
-    memories.value = data
-    cache.value.set('memories', data)
-  } catch (error) {
-    logger.error('获取内存列表失败:', error)
+// 全新和混合结果保留模板聚合，二手机逐台展示。
+const loadProducts = async (page = 1, append = false) => {
+  const request = productRequests.nextRequest()
+  if (!append) productsFailed.value = false
+  const { brand_id, model_id, color_id, memory_id, is_new, condition_grade, search } = filters.value
+  const params = {
+    page,
+    page_size,
+    brand_id: brand_id ?? undefined,
+    model_id: model_id ?? undefined,
+    color_id: color_id ?? undefined,
+    memory_id: memory_id ?? undefined,
+    is_new: is_new ?? undefined,
+    condition_grade: condition_grade ?? undefined,
+    search: search || undefined
   }
-}
-
-// 获取商品列表（根据筛选条件自动选择API）
-const loadProducts = async (page = 1, append = false, force = false) => {
-  // 生成新的请求 ID
-  const currentRequestId = ++requestId.value
-
-  // 如果正在加载相同的页，取消重复请求
-  if (!force && loading.value && currentPage.value === page) {
-    return
-  }
-
   loading.value = true
+
   try {
-    // 根据筛选条件决定使用哪个API
-    let response
+    const readProducts = is_new === false ? getProducts : getAggregatedProducts
+    const response = await readProducts(params, { signal: request.signal })
+    if (!request.isLatest()) return false
 
-    // 二手机：使用普通商品API（显示每个独立手机）
-    if (filters.value.is_new === false) {
-      const requestParams: Record<string, number | string | boolean> = {
-        page,
-        page_size,
-        is_new: false
-      }
-
-      if (filters.value.brand_id) {
-        requestParams.brand_id = filters.value.brand_id
-      }
-
-      if (filters.value.model_id) {
-        requestParams.model_id = filters.value.model_id
-      }
-
-      if (filters.value.color_id) {
-        requestParams.color_id = filters.value.color_id
-      }
-
-      if (filters.value.memory_id) {
-        requestParams.memory_id = filters.value.memory_id
-      }
-
-      if (filters.value.condition_grade) {
-        requestParams.condition_grade = filters.value.condition_grade
-      }
-
-      if (filters.value.search) {
-        requestParams.search = filters.value.search
-      }
-
-      response = await getProducts(requestParams)
-    }
-    // 全新机或全部：使用聚合商品API
-    else {
-      const requestParams: Record<string, number | string | boolean> = {
-        page,
-        page_size,
-        sort: currentSort.value
-      }
-
-      if (filters.value.brand_id) {
-        requestParams.brand_id = filters.value.brand_id
-      }
-
-      if (filters.value.model_id) {
-        requestParams.model_id = filters.value.model_id
-      }
-
-      if (filters.value.color_id) {
-        requestParams.color_id = filters.value.color_id
-      }
-
-      // 明确传递 is_new 参数
-      if (filters.value.is_new !== null) {
-        requestParams.is_new = filters.value.is_new
-      }
-
-      // 传递成色筛选参数
-      if (filters.value.condition_grade) {
-        requestParams.condition_grade = filters.value.condition_grade
-      }
-
-      if (filters.value.search) {
-        requestParams.search = filters.value.search
-      }
-
-      response = await getAggregatedProducts(requestParams)
-    }
-
-    // 检查请求是否还有效（可能已被新请求取代）
-    if (currentRequestId !== requestId.value) {
-      return
-    }
-
-    // 响应拦截器已处理，直接返回 { data, page, page_size, total } 格式
     if (append) {
-      products.value.push(...(response.data || []))
+      products.value.push(...response.data)
     } else {
-      products.value = response.data || []
+      products.value = response.data
     }
-
-    // 计算是否还有更多数据
-    const loadedCount = response.page * response.page_size
-    hasMore.value = loadedCount < response.total
+    hasMore.value = response.page * response.page_size < response.total
     currentPage.value = response.page
-    responseTotal.value = response.total
+    return true
   } catch (error) {
-    logger.error('[loadProducts] 获取商品列表失败:', error)
-    throw error
+    if (request.isLatest()) {
+      if (!append) productsFailed.value = true
+      logger.error('获取商品列表失败:', error)
+    }
+    return false
   } finally {
-    // 确保总是重置 loading
-    loading.value = false
+    if (request.isLatest()) loading.value = false
   }
-}
-
-// 切换排序
-const toggleSort = () => {
-  const currentIndex = sortOptions.findIndex(s => s.value === currentSort.value)
-  const nextIndex = (currentIndex + 1) % sortOptions.length
-  currentSort.value = sortOptions[nextIndex].value
-  clearSavedScrollPosition()
-  scrollToTop()
-  products.value = []
-  currentPage.value = 1
-  hasMore.value = true
-  loadProducts(1)
-}
-
-// 应用筛选
-const applyFilters = () => {
-  clearSavedScrollPosition()
-  scrollToTop()
-  filters.value = {
-    ...draftFilters.value
-  }
-  showFilterPopup.value = false
-}
-
-const selectCondition = (condition: boolean | null) => {
-  if (draftFilters.value.is_new === condition) {
-    return
-  }
-
-  draftFilters.value = {
-    ...createDefaultFilters(),
-    is_new: condition
-  }
-}
-
-// 重置筛选
-const resetFilters = () => {
-  draftFilters.value = createDefaultFilters()
 }
 
 // 判断是否为聚合商品
@@ -716,8 +588,7 @@ const getProductKey = (product: ProductListItem) => {
 
 // 默认占位图（使用品牌、型号、颜色、内存生成SVG占位图 - 横向布局）
 const getProductMemoryName = (product: ProductListItem): string => {
-  const record = product as ProductListItem & { memory_name?: unknown, memory_size?: unknown }
-  return String(record.memory_name || record.memory_size || '')
+  return product.memory_name?.trim() || ('memory_size' in product ? product.memory_size?.trim() || '' : '')
 }
 
 const generatePlaceholderImage = (product: ProductListItem): string => {
@@ -726,7 +597,7 @@ const generatePlaceholderImage = (product: ProductListItem): string => {
     brand: product.brand_name || '',
     model: product.model_name || '',
     color: product.color_name || '',
-    memory: getProductMemoryName(product),
+    memory: isProductUsed(product) ? getProductMemoryName(product) : '',
     size: 200,
     layout: 'horizontal'
   })
@@ -847,15 +718,13 @@ const handleCartClick = async (product: ProductListItem) => {
 
 // 跳转详情
 const goDetail = (product: ProductListItem) => {
-  saveScrollPosition()
-
   // 判断是否为全新机聚合商品（有 template_id）
   if (isProductAggregated(product) && product.template_id) {
     // 全新机：跳转到聚合商品详情页，使用新的路由 /m/product/new/:id
     router.push(`/m/product/new/${product.template_id}`)
   } else {
     // 二手机：跳转到普通商品详情页，使用 phone ID
-    const phoneId = isProductAggregated(product) ? undefined : (product.first_phone_id || product.id)
+    const phoneId = product.first_phone_id ?? ('id' in product ? product.id : undefined)
     if (!phoneId) return
     router.push(`/m/product/${phoneId}`)
   }
@@ -866,232 +735,178 @@ const reloadProductsByRoute = async () => {
   products.value = []
   currentPage.value = 1
   hasMore.value = true
-  responseTotal.value = 0
-  await loadProducts(1, false, true)
-  if (sequence !== reloadSequence.value) {
+  if (!await loadProducts(1) || sequence !== reloadSequence.value) {
     return
   }
   await loadInitialPages(sequence)
 }
 
-onMounted(async () => {
-  window.addEventListener('scroll', handleScroll, { passive: true })
-
-  // 加载商城配置和购物车数据
-  loadConfig()
-  await refreshCart()
-
-  try {
-    await Promise.all([
-      loadBrands(),
-      loadMemories()
-    ])
-  } catch (error) {
-    logger.error('[ProductList] Initialization error:', error)
-  }
+onMounted(() => {
+  void loadConfig()
+  void refreshCart()
+  void loadBrands()
+  void loadSearchOptions()
 })
 
-watch(showFilterPopup, (visible) => {
-  if (visible) {
-    draftFilters.value = {
-      ...filters.value
-    }
+onActivated(() => {
+  window.addEventListener('scroll', handleScroll, { passive: true })
+})
+
+onDeactivated(() => {
+  window.removeEventListener('scroll', handleScroll)
+  if (scrollThrottleTimer) {
+    clearTimeout(scrollThrottleTimer)
+    scrollThrottleTimer = null
   }
 })
 
 onUnmounted(() => {
-  saveScrollPosition()
-  window.removeEventListener('scroll', handleScroll)
+  reloadSequence.value += 1
 })
 
-onDeactivated(() => {
-  saveScrollPosition()
-})
+let displayedListPath: string | undefined
+watch(() => route.name === 'MobileProducts' ? route.fullPath : undefined, fullPath => {
+  if (!fullPath || fullPath === displayedListPath) return
 
-// 当从详情页返回时恢复滚动位置
-onActivated(async () => {
-  if (route.path === '/m/products') {
-    const routeChanged = syncFiltersFromRouteQuery(route.query as Record<string, unknown>)
-
-    if (routeChanged) {
-      isInitializing.value = true
-      await reloadProductsByRoute()
-      isInitializing.value = false
-      isSyncingRouteFilters.value = false
-      return
-    }
-  }
-
-  const savedScrollY = storage.get<string>(PRODUCT_LIST_SCROLL_KEY, 'session')
-
-  if (savedScrollY !== null) {
-    const scrollY = parseInt(savedScrollY, 10)
-
-    // 等待 Vue 更新和 DOM 渲染
-    await nextTick()
-
-    // 多次尝试滚动，确保页面高度足够
-    const attemptScroll = async (attempt: number) => {
-      const documentHeight = document.documentElement.scrollHeight
-      const windowHeight = window.innerHeight
-
-
-      if (documentHeight > windowHeight) {
-        window.scrollTo({ top: scrollY, behavior: 'auto' })
-        await new Promise(resolve => setTimeout(resolve, 50))
-
-        const actualScroll = window.scrollY
-
-        if (actualScroll < scrollY - 100 && attempt < 5) {
-          await new Promise(resolve => setTimeout(resolve, 100))
-          await attemptScroll(attempt + 1)
-        } else {
-          clearSavedScrollPosition()
-        }
-      } else {
-        if (attempt < 5) {
-          await new Promise(resolve => setTimeout(resolve, 200))
-          await attemptScroll(attempt + 1)
-        } else {
-          logger.warn('[ProductList] 无法恢复滚动位置，页面高度不足')
-          clearSavedScrollPosition()
-        }
-      }
-    }
-
-    await attemptScroll(1)
-  }
-})
-
-// 监听筛选条件变化 - 分别监听每个属性
-watch([
-  () => filters.value.brand_id,
-  () => filters.value.model_id,
-  () => filters.value.color_id,
-  () => filters.value.memory_id,
-  () => filters.value.is_new,
-  () => filters.value.condition_grade,
-  () => filters.value.search
-], async ([newBrandId, newModelId, newColorId, newMemoryId, newIsNew, newConditionGrade, newSearch], [oldBrandId, oldModelId, oldColorId, oldMemoryId, oldIsNew, oldConditionGrade, oldSearch]) => {
-  // 如果正在初始化，跳过此次变化
-  if (isInitializing.value || isSyncingRouteFilters.value) {
-    isSyncingRouteFilters.value = false
-    return
-  }
-
-  // 检查是否有实际变化
-  const hasChanged = newBrandId !== oldBrandId ||
-    newModelId !== oldModelId ||
-    newColorId !== oldColorId ||
-    newMemoryId !== oldMemoryId ||
-    newIsNew !== oldIsNew ||
-    newConditionGrade !== oldConditionGrade ||
-    newSearch !== oldSearch
-
-  if (!hasChanged) return
-
-  if (newBrandId !== oldBrandId && oldBrandId !== undefined) {
-    filters.value.model_id = null
-    filters.value.color_id = null
-  }
-
-  // 当切换成色时，重置内存筛选（因为全新机不支持内存筛选）
-  if (newIsNew !== oldIsNew && oldIsNew !== undefined) {
-    if (newIsNew === true || newIsNew === null) {
-      filters.value.memory_id = null
-    }
-  }
-
-  // 更新URL参数（不触发路由守卫）
-  const query: Record<string, string> = {}
-  if (filters.value.brand_id) query.brand_id = String(filters.value.brand_id)
-  if (filters.value.model_id) query.model_id = String(filters.value.model_id)
-  if (filters.value.color_id) query.color_id = String(filters.value.color_id)
-  // 只在二手机时保存内存筛选参数
-  if (filters.value.is_new === false && filters.value.memory_id) {
-    query.memory_id = String(filters.value.memory_id)
-  }
-  if (filters.value.is_new !== null) query.is_new = String(filters.value.is_new)
-  if (filters.value.condition_grade) query.condition_grade = filters.value.condition_grade
-  if (filters.value.search) query.search = filters.value.search
-
-  // 使用 router.resolve 做规范化比对，避免 true/'true' 这类等价参数触发重复导航告警
-  const targetRoute = router.resolve({
-    path: route.path,
-    query
-  })
-
-  if (targetRoute.fullPath !== route.fullPath) {
-    suppressNextRouteReload.value = true
-    router.replace({ query }).catch(() => {})
-  }
-
-  isInitializing.value = true
-  await reloadProductsByRoute()
-  isInitializing.value = false
-})
-
-watch(
-  () => route.fullPath,
-  async () => {
-    if (route.path !== '/m/products') {
-      return
-    }
-
-    if (suppressNextRouteReload.value) {
-      suppressNextRouteReload.value = false
-      return
-    }
-
-    const routeChanged = syncFiltersFromRouteQuery(route.query as Record<string, unknown>)
-    if (!routeChanged && products.value.length > 0) {
-      return
-    }
-
-    isInitializing.value = true
-    await reloadProductsByRoute()
-    isInitializing.value = false
-    isSyncingRouteFilters.value = false
-  },
-  { immediate: true }
-)
+  displayedListPath = fullPath
+  draftFilters.value = { ...filters.value }
+  void reloadProductsByRoute()
+}, { immediate: true })
 </script>
 
 <style scoped lang="scss">
 .product-list-page {
   min-height: 100vh;
   background: var(--tf-color-surface-soft);
+  isolation: isolate;
 }
+</style>
 
-// 筛选栏
-.filter-bar {
-  position: sticky;
-  top: 0;
-  z-index: 10;
+<style scoped lang="scss">
+/* 商品搜索 */
+.brands-section {
   background: var(--color-bg-white);
-  display: flex;
-  gap: 1px;
-  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.05);
+  position: sticky;
+  top: var(--tf-shop-header-height);
+  z-index: var(--tf-z-sidebar);
+  padding: var(--tf-space-2) var(--tf-space-4);
 
-  .filter-item {
+  .brands-row {
+    display: flex;
+    align-items: center;
+    gap: var(--tf-space-2);
+  }
+
+  .brands-label {
+    flex: none;
+    font-size: var(--tf-type-scale-14);
+    font-weight: 600;
+    white-space: nowrap;
+  }
+
+  .brands-scroll {
     flex: 1;
+    min-width: 0;
+    overflow-x: auto;
+    overflow-y: hidden;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    padding-bottom: calc(var(--tf-space-1) / 2);
+
+    &::-webkit-scrollbar {
+      display: none;
+    }
+  }
+
+  .brands-list {
+    display: inline-flex;
+    align-items: stretch;
+    min-width: max-content;
+    gap: var(--tf-space-2);
+  }
+
+  .brands-list,
+  .brand-search-actions {
+    > :deep(.el-button + .el-button) {
+      margin-inline-start: 0;
+    }
+  }
+
+  .brand-item {
     display: flex;
     align-items: center;
     justify-content: center;
-    gap: 4px;
-    padding: 12px;
-    font-size: var(--tf-type-scale-14);
-    color: var(--text-primary);
-    background: var(--color-bg-white);
     cursor: pointer;
 
-    i {
+    transition: transform var(--tf-motion-fast) var(--tf-motion-ease-standard);
+
+    span {
+      max-width: 84px;
+      font-size: var(--tf-type-scale-12);
+      line-height: 1;
+      text-align: center;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    &:active {
+      transform: scale(0.97);
+    }
+  }
+
+  .brand-search-panel {
+    margin-top: var(--tf-space-3);
+    padding: var(--tf-space-3);
+    border-radius: var(--tf-radius-panel);
+    background: linear-gradient(180deg, var(--tf-color-amber-surface) 0%, var(--color-bg-white) 100%);
+    border: 1px solid var(--tf-color-warning-legacy);
+  }
+
+  .brand-search-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--tf-space-2);
+    margin-bottom: var(--tf-space-2);
+  }
+
+  .brand-search-title {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: var(--tf-type-scale-14);
+    color: var(--text-primary);
+  }
+
+  .brand-search-actions {
+    display: flex;
+    flex: none;
+    gap: var(--tf-space-1);
+  }
+
+  .brand-search-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--tf-space-2);
+  }
+
+  .brand-field {
+    display: grid;
+    gap: var(--tf-space-1);
+    min-width: 0;
+
+    label {
       font-size: var(--tf-type-scale-12);
       color: var(--text-muted);
     }
   }
 }
 
+</style>
+
+<style scoped lang="scss">
 // 商品列表
 .product-list {
   padding: 8px;
@@ -1279,78 +1094,6 @@ watch(
   to {
     transform: rotate(360deg);
   }
-}
-
-// 筛选弹窗
-.filter-popup {
-  display: flex;
-  flex-direction: column;
-  height: 100%;
-
-  .filter-header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: 16px;
-    border-bottom: 1px solid var(--tf-color-gray-200-alt);
-
-    h3 {
-      font-size: var(--tf-type-scale-16);
-      font-weight: 500;
-      margin: 0;
-    }
-  }
-
-  .filter-content {
-    flex: 1;
-    overflow-y: auto;
-    padding: 16px;
-
-    .filter-group {
-      margin-bottom: 24px;
-
-      h4 {
-        font-size: var(--tf-type-scale-14);
-        font-weight: 500;
-        color: var(--text-primary);
-        margin: 0 0 12px;
-      }
-
-      .filter-options {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 8px;
-
-        .filter-option {
-          padding: 8px 16px;
-          background: var(--tf-color-surface-soft);
-          border-radius: 4px;
-          font-size: var(--tf-type-scale-13);
-          color: var(--text-secondary);
-          cursor: pointer;
-          transition: all 0.2s;
-
-          &.active {
-            background: var(--tf-color-accent-orange);
-            color: var(--color-bg-white);
-          }
-        }
-      }
-    }
-  }
-
-  .filter-footer {
-    padding: 16px;
-    border-top: 1px solid var(--tf-color-gray-200-alt);
-
-    .el-button {
-      width: 100%;
-    }
-  }
-}
-
-:deep(.el-drawer__body) {
-  padding: 0;
 }
 
 </style>

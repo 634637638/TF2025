@@ -289,31 +289,33 @@ test('相同请求及并发模拟只落一单，不重复扣库存/积分；同�
   assert.deepEqual(f.state, before)
 })
 
-test('赠品原单约定单价独立保存快照，不增加收款、积分或商品售价，改商品现价不能覆盖', async () => {
+test('赠品取服务端销售价快照，旧请求金额仅参与幂等核验', async () => {
   const f = fixture(), body = request()
-  body.accessories[1].gift_return_unit_price = '20.50'
+  f.product.sale_price = 20.5
+  body.accessories[1].gift_return_unit_price = '19.00'
   const result = await f.service.checkout(body, actor)
   const gift = f.state.items.find(row => row.key === 'goods:gift')
-  assert.equal(gift.snapshot.gift_return_unit_price, 20.5)
+  assert.equal(gift.snapshot.reference_unit_price_cents, 2050)
   assert.equal(gift.unit_price, 0)
   assert.equal(gift.points_awarded, 0)
   assert.equal(result.total_amount, 600)
   f.product.sale_price = 999
-  assert.equal(gift.snapshot.gift_return_unit_price, 20.5)
+  assert.equal(gift.snapshot.reference_unit_price_cents, 2050)
   assert.deepEqual(await f.service.checkout(body, actor), result)
   await assert.rejects(f.service.checkout({ ...body, accessories: body.accessories.map(row => row.sale_type === 'gift'
     ? { ...row, gift_return_unit_price: 30 } : row) }, actor), { code: 'CHECKOUT_REQUEST_CONFLICT' })
 })
 
-test('未约定和明确约定0元分别保留，缺省新字段不改变旧结算请求摘要', async () => {
+test('无售价和明确零元销售价分别保存，缺省兼容字段不改变旧结算请求摘要', async () => {
   const f = fixture(), body = request()
   assert.equal(Object.hasOwn(f.service.normalize(body, actor).accessories[1], 'gift_return_unit_price'), false)
   await f.service.checkout(body, actor)
-  assert.equal(f.state.items.find(row => row.key === 'goods:gift').snapshot.gift_return_unit_price, null)
+  assert.equal(f.state.items.find(row => row.key === 'goods:gift').snapshot.reference_unit_price_cents, null)
   const zero = fixture(), zeroBody = request()
-  zeroBody.accessories[1].gift_return_unit_price = 0
+  zero.product.sale_price = 0
+  zeroBody.accessories[1].gift_return_unit_price = 9
   await zero.service.checkout(zeroBody, actor)
-  assert.equal(zero.state.items.find(row => row.key === 'goods:gift').snapshot.gift_return_unit_price, 0)
+  assert.equal(zero.state.items.find(row => row.key === 'goods:gift').snapshot.reference_unit_price_cents, 0)
 })
 
 test('赠品约定单价拒绝负数、超精度、非数值或整行越界，普通商品不接受赠品约定字段', async () => {
@@ -381,6 +383,8 @@ test('补单时间工具校验北京时间日期并保留重试幂等身份', as
   assert.equal(normalizeBusinessDateTime('2026-02-30', () => '2026-11-20 09:08:07'), null)
   assert.equal(normalizeBusinessDateTime('2026-11-18', () => 'not-a-time'), null)
   assert.equal(normalizeBusinessDateTime('2026-11-18 14:30:22', () => '2026-11-20 09:08:07'), '2026-11-18 14:30:22')
+  assert.equal(normalizeBusinessDateTime('2026-11-18', () => '2026-11-20 09:08:07', '2026-11-18 14:30:22'), '2026-11-18 14:30:22')
+  assert.equal(normalizeBusinessDateTime('2026-11-19', () => '2026-11-20 09:08:07', '2026-11-18 14:30:22'), '2026-11-19 09:08:07')
 
   let currentTime = '2026-11-20 09:08:07'
   const f = fixture({ normalizeBusinessTime: date => normalizeBusinessDateTime(date, () => currentTime) })

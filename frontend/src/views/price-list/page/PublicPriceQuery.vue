@@ -10,6 +10,7 @@
           :placeholder="passwordVerified ? `欢迎${verifiedUserName}使用${siteSettingsStore.settings.siteName || '报价系统'}` : '搜索品牌、型号、颜色或内存'"
           :verified="passwordVerified"
           :loading="loading || searchSubmitting"
+          :show-loading="!loading && !(showUsedPhonesOnly && usedModelsLoading)"
           :disabled="loading || searchSubmitting"
           @search="handleSearchInput"
           @clear="handleClear"
@@ -47,15 +48,11 @@
           native-type="button"
           class="price-header-action price-header-action--inventory tf-button--success"
           :class="{ active: showUsedPhonesOnly }"
-          :loading="usedModelsLoading"
           :disabled="isGenerating || usedModelsLoading"
           :aria-pressed="showUsedPhonesOnly"
           @click="toggleUsedPhonesFilter"
         >
-          <el-icon
-            v-if="!usedModelsLoading"
-            class="btn-icon"
-          >
+          <el-icon class="btn-icon">
             <Box />
           </el-icon>
           <span class="btn-text">{{ showUsedPhonesOnly ? '全新机' : '二手机' }}</span>
@@ -502,7 +499,7 @@ const globalNotifications = useNotification()
 const InventoryResultDialog = defineAsyncComponent(() => import('@/components/InventoryResultDialog.vue'))
 const IMAGE_CAPTURE_WIDTH = 430
 // 状态
-const { loading } = useLoadingState()
+const { loading } = useLoadingState(true)
 const { isMobile } = useMobile()
 const siteSettingsStore = useSiteSettingsStore()
 const {

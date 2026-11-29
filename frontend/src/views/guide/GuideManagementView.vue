@@ -36,7 +36,7 @@
           </el-button>
           <el-button
             class="tf-button--view tf-button--refresh"
-            :loading="loading"
+            :disabled="loading"
             @click="loadData"
           >
             <i class="fas fa-sync-alt" /> 刷新
@@ -44,11 +44,15 @@
         </template>
       </PageHeader>
 
-      <div class="admin-page-content">
-        <section
-          v-tf-loading="{ active: loading, text: '正在刷新导航内容...' }"
-          class="guide-panel"
-        >
+      <div
+        v-tf-loading="{ active: loading && hasLoaded, text: '正在刷新导航内容...' }"
+        class="admin-page-content"
+      >
+        <SectionLoading
+          v-if="loading && !hasLoaded"
+          text="正在读取导航内容..."
+        />
+        <section class="guide-panel">
           <div class="guide-panel__heading">
             <div><h2>顶部公告</h2><p>前台会按排序展示当前有效公告。</p></div><span class="guide-count">{{ announcements.length }} 条</span>
           </div>
@@ -106,10 +110,7 @@
           </div>
         </section>
 
-        <section
-          v-tf-loading="{ active: loading, text: '正在刷新导航内容...' }"
-          class="guide-panel"
-        >
+        <section class="guide-panel">
           <div class="guide-panel__heading">
             <div><h2>导航分类</h2><p>公开分类直接展示，密码分类只展示锁定状态。</p></div><span class="guide-count">{{ categories.length }} 个</span>
           </div>
@@ -735,6 +736,7 @@ import type { RecordDetailField } from '@/types/component'
 
 import { PageHeader, PermissionGate } from '@/components/base'
 import DataEmptyState from '@/components/DataEmptyState.vue'
+import SectionLoading from '@/components/SectionLoading.vue'
 import { usePagePermissions } from '@/composables/usePagePermissions'
 import { useNotification } from '@/composables/useNotification'
 import { getRequestErrorMessage } from '@/utils/api-response'
@@ -795,7 +797,8 @@ interface GuideLinkForm {
 
 const permissions = usePagePermissions('guide')
 const { confirm } = useNotification()
-const loading = ref(false)
+const loading = ref(true)
+const hasLoaded = ref(false)
 const saving = ref(false)
 const announcements = ref<GuideAnnouncement[]>([])
 const categories = ref<GuideCategory[]>([])
@@ -899,7 +902,10 @@ const removeRecord = (row: GuideRecord) => {
 }
 
 const loadData = async () => {
-  if (!permissions.canView.value) return
+  if (!permissions.canView.value) {
+    loading.value = false
+    return
+  }
   loading.value = true
   try {
     const response = await guideApi.admin()
@@ -918,7 +924,7 @@ const loadData = async () => {
     })
   } catch (error) {
     globalNotifications.error(getRequestErrorMessage(error, '导航管理数据加载失败'))
-  } finally { loading.value = false }
+  } finally { loading.value = false; hasLoaded.value = true }
 }
 
 const openSettingsForm = () => {

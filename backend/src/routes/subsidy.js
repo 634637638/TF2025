@@ -65,9 +65,13 @@ const requirePermissionWhen = (permission, predicate) => {
   return (req, res, next) => predicate(req.body || {}) ? guard(req, res, next) : next()
 }
 
-const requireSubsidyUploadWhenPhotosPresent = requirePermissionWhen(
-  'subsidy:upload',
+const requireSubsidyPhotoUploadWhenPhotosPresent = requirePermissionWhen(
+  'subsidy:photo-upload',
   body => Array.isArray(body.subsidy_photos) && body.subsidy_photos.length > 0
+)
+const requireSubsidyPhotoDeleteWhenPhotosRemoved = requirePermissionWhen(
+  'subsidy:photo-delete',
+  body => Array.isArray(body.deleted_photos) && body.deleted_photos.length > 0
 )
 const requireSubsidyApprovalWhenChangingApplyTime = requirePermissionWhen(
   'subsidy:approve',
@@ -78,7 +82,7 @@ const requireSubsidyArrivalWhenChangingArrivalTime = requirePermissionWhen(
   body => body.arrival_time !== undefined || body.has_arrival !== undefined
 )
 
-const requireSubsidyUpload = requirePermission('subsidy:upload')
+const requireSubsidyPhotoUpload = requirePermission('subsidy:photo-upload')
 
 const SUBSIDY_WRITE_FIELD_IDS = {
   customer_name: 'customer_info.customer_name',
@@ -198,7 +202,7 @@ router.post(
   '/apply',
   unifiedAuth,
   requirePermission('subsidy:create'),
-  requireSubsidyUploadWhenPhotosPresent,
+  requireSubsidyPhotoUploadWhenPhotosPresent,
   subsidyApplyController.create.bind(subsidyApplyController)
 )
 
@@ -211,11 +215,11 @@ router.get('/filter-options', unifiedAuth, requirePermission('subsidy:view'), ca
 
 router.get('/export/excel', unifiedAuth, requirePermission('subsidy:export'), subsidyExportController.exportExcel.bind(subsidyExportController))
 
-router.get('/:id/photos', unifiedAuth, requireSubsidyUpload, subsidyPhotosController.getPhotos.bind(subsidyPhotosController))
+router.get('/:id/photos', unifiedAuth, requireAnyPermission(['subsidy:photo-upload', 'subsidy:photo-delete']), subsidyPhotosController.getPhotos.bind(subsidyPhotosController))
 
 router.get('/:id', unifiedAuth, requirePermission('subsidy:view'), cacheMiddleware({ ttl: CACHE_TTL.SHORT }), subsidyDetailController.getById.bind(subsidyDetailController))
 
-router.put('/:id/photos', unifiedAuth, requireSubsidyUpload, subsidyPhotosController.updatePhotos.bind(subsidyPhotosController))
+router.put('/:id/photos', unifiedAuth, requireAnyPermission(['subsidy:photo-upload', 'subsidy:photo-delete']), requireSubsidyPhotoDeleteWhenPhotosRemoved, subsidyPhotosController.updatePhotos.bind(subsidyPhotosController))
 
 // 更新国补信息
 router.put(
@@ -251,15 +255,15 @@ router.get('/stats/summary', unifiedAuth, requirePermission('subsidy:view'), cac
  * POST /api/subsidy/upload/photo
  * 权限：需要登录
  */
-router.post('/upload/photo', unifiedAuth, requireSubsidyUpload, handleSubsidyPhotoUpload, subsidyPhotosController.uploadPhoto.bind(subsidyPhotosController))
+router.post('/upload/photo', unifiedAuth, requireSubsidyPhotoUpload, handleSubsidyPhotoUpload, subsidyPhotosController.uploadPhoto.bind(subsidyPhotosController))
 
-router.get('/files/*', authenticateSubsidyFileAccess, requireAnyPermission(['subsidy:view', 'subsidy:upload']), subsidyFileController.getFile.bind(subsidyFileController))
+router.get('/files/*', authenticateSubsidyFileAccess, requireAnyPermission(['subsidy:view', 'subsidy:photo-upload', 'subsidy:photo-delete']), subsidyFileController.getFile.bind(subsidyFileController))
 
 /**
  * 删除临时照片（未保存的上传照片）
  * POST /api/subsidy/delete-temp-photos
  * 权限：需要登录
  */
-router.post('/delete-temp-photos', unifiedAuth, requirePermission('subsidy:upload'), subsidyPhotosController.deleteTemporaryPhotos.bind(subsidyPhotosController))
+router.post('/delete-temp-photos', unifiedAuth, subsidyPhotosController.deleteTemporaryPhotos.bind(subsidyPhotosController))
 
 module.exports = router

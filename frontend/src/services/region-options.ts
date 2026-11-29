@@ -5,9 +5,9 @@ export type RegionSelection = components['schemas']['RegionSelection']
 export type RegionOption = components['schemas']['RegionOption']
 export type RegionChildren = components['schemas']['RegionChildren']
 
-export async function loadRegionChildren(parent = '', signal?: AbortSignal): Promise<RegionChildren> {
+export async function loadRegionChildren(parent = '', signal?: AbortSignal, scope: 'admin' | 'shop' = 'admin'): Promise<RegionChildren> {
   const { unifiedApi } = await import('@/utils/unified-api')
-  const response = await unifiedApi.get<RegionChildren>('/regions', {
+  const response = await unifiedApi.get<RegionChildren>(scope === 'shop' ? '/public/auth/regions' : '/regions', {
     params: { parent }, signal, useCache: true, cacheTTL: 3600000,
     showLoading: false, showError: false
   })
@@ -90,8 +90,12 @@ export function joinCustomerAddress(district: string, detail: string): string {
   return district ? `${district}${detail ? ` ${detail}` : ''}` : detail
 }
 
-export function formatCustomerAddress(value: Partial<RegionSelection> & { address?: string; region_version?: string }): string {
-  return value.region_version
+export function formatCustomerAddress(value: Partial<{ [K in keyof RegionSelection]: RegionSelection[K] | null }> & { address?: string | null; region_version?: string | null }, includeProvinceAndCity = false): string {
+  const detail = value.region_version
     ? [value.district, value.town, value.village, value.address].filter(Boolean).join(' ')
     : value.address || ''
+  if (!includeProvinceAndCity || !detail) return detail
+  const province = value.province ? getProvinceName(value.province) : ''
+  const city = value.city === '市辖区' || value.city === province ? '' : value.city
+  return [province, city, detail].filter(Boolean).join(' ')
 }

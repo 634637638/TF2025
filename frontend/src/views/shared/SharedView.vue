@@ -27,7 +27,7 @@
           </el-button>
           <el-button
             class="tf-button--refresh"
-            :loading="loading"
+            :disabled="loading"
             @click="loadPosts"
           >
             <i class="fas fa-refresh" />刷新
@@ -39,6 +39,7 @@
         <UnifiedSearchPanel
           v-model:expanded="searchExpanded"
           :loading="loading"
+          :show-loading="false"
           @search="search"
           @reset="resetSearch"
         >
@@ -707,7 +708,7 @@ const globalNotifications = useNotification()
 
 const authStore = useAuthStore()
 const { canView, canCreate, canEdit, canDelete, canManage } = usePagePermissions('shared')
-const loading = ref(false), saving = ref(false), editorVisible = ref(false), detailVisible = ref(false)
+const loading = ref(true), saving = ref(false), editorVisible = ref(false), detailVisible = ref(false)
 const searchExpanded = ref(false)
 const posts = ref<SharedPost[]>([]), detail = ref<SharedPost|null>(null), editingId = ref<number|null>(null), keyword = ref('')
 const categories = ref<SharedCategory[]>([])
@@ -1081,7 +1082,10 @@ const removePost = async (post: SharedPost) => {
 
 onMounted(async () => {
   await fieldPermissions.init()
-  if (!canView.value) return
+  if (!canView.value) {
+    loading.value = false
+    return
+  }
   void Promise.all([loadPosts(), loadCategories()])
 })
 onBeforeUnmount(() => {

@@ -2,7 +2,7 @@
   <el-button
     v-bind="$attrs"
     class="tf-button--search"
-    :loading="loading"
+    :loading="loading && showLoading"
     :disabled="disabled || loading"
     :aria-busy="loading"
   >
@@ -19,9 +19,11 @@ defineOptions({ inheritAttrs: false })
 
 withDefaults(defineProps<{
   loading?: boolean
+  showLoading?: boolean
   disabled?: boolean
 }>(), {
   loading: false,
+  showLoading: true,
   disabled: false
 })
 </script>

@@ -38,6 +38,7 @@ import Login from '/src/views/H5-mobile/page/LoginView.vue';
 import Register from '/src/views/H5-mobile/page/RegisterView.vue';
 import Query from '/src/views/H5-mobile/page/OrderQuery.vue';
 import AmountInput from '/src/components/AmountInput.vue';
+import SearchActionButton from '/src/components/search/SearchActionButton.vue';
 import SalaryPersonal from '/src/views/salary/page/SalarySalesDetailDialog.vue';
 import SalaryEmployee from '/src/views/salary/page/SalaryEmployeeSalesDetailDialog.vue';
 import { normalizeSafariPhoneViewportMeta, applyDeviceRootClass } from '/src/utils/device-detection.ts';
@@ -50,7 +51,7 @@ normalizeSafariPhoneViewportMeta(); applyDeviceRootClass();
 window.fixtureCalls = [];
 const view = ref('route'), amount = ref(225), open = ref(false), mode = ref('personal');
 const router = createRouter({ history: createMemoryHistory(), routes: [
-  {path:'/login',component:Login}, {path:'/register',component:Register}, {path:'/query',component:Query},
+  {path:'/m/login',component:Login}, {path:'/m/register',component:Register}, {path:'/query',component:Query},
   {path:'/m/my',component:{render:()=>h('p','已登录')}}, {path:'/m',component:Login}
 ] });
 const row = {model_name:'很长的型号',model:'很长的型号',color_name:'蓝色',color:'蓝色',imei:'123456789012345',customer_name:"阿不都·O'Connor",sale_price:225.02,profit:-10,sale_time:'2026-11-13 10:00:00'};
@@ -65,6 +66,7 @@ const app = createApp({render:()=> view.value === 'route' ? h(RouterView) : view
   }) });
 app.use(createPinia()); app.use(router);
 for (const component of [ElButton,ElCheckbox,ElForm,ElFormItem,ElInput,ElTable,ElTableColumn,ElTag]) app.component(component.name,component);
+app.component('SearchActionButton',SearchActionButton);
 app.component('DataEmptyState',{render:()=>h('p','暂无数据')});
 app.config.globalProperties.$getNumberColumnWidth=()=>60;
 app.mount('#app');
@@ -82,13 +84,29 @@ window.runInputSmoke=async()=>{
   const results=[];
   for(const theme of ['light','dark']){
     document.documentElement.dataset.theme=theme;
-    view.value='route';await router.push('/login');await wait();
+    view.value='route';await router.push('/m/login?redirect=/m/my');await wait();
+    const [loginButton, registerButton] = document.querySelectorAll('.auth-actions .el-button');
+    const loginRect = loginButton?.getBoundingClientRect();
+    const registerRect = registerButton?.getBoundingClientRect();
+    check(loginButton?.textContent.trim() === '登录' && registerButton?.textContent.trim() === '注册', '登录页缺少登录或注册按钮');
+    check(loginRect.top === registerRect.top && Math.abs(loginRect.width - registerRect.width) <= 1 && loginRect.right < registerRect.left, '登录和注册按钮需同行等宽且有间距');
+    registerButton.click();await wait();
+    check(router.currentRoute.value.path === '/m/register' && window.fixtureCalls.length === 0, '注册入口未正确导航或触发了提交');
+    await router.back();await wait();
+    check(router.currentRoute.value.fullPath === '/m/login?redirect=/m/my', '从注册返回未恢复登录地址');
     await fill(['138a00138000','  A<&123  ']);await click();
     check(!window.fixtureCalls.some(c=>c.kind==='login'),'非法登录发出请求');
-    check(document.body.textContent.includes('请输入正确的手机号'),'登录错误不可见');layout();
+    const phoneError = document.querySelector('.el-form-item__error');
+    const password = document.querySelector('input[type=password]');
+    check(phoneError?.textContent.includes('请输入正确的手机号') && phoneError.getBoundingClientRect().bottom <= password.getBoundingClientRect().top, '登录错误不可见或被密码框遮挡');layout();
+    for (const input of document.querySelectorAll('.auth-form .el-input__inner')) {
+      const bounds = input.getBoundingClientRect();
+      const wrapperBounds = input.closest('.el-input__wrapper').getBoundingClientRect();
+      check(bounds.top >= wrapperBounds.top && bounds.bottom <= wrapperBounds.bottom, '登录输入框内层超出边框，自动填充时会遮挡边框');
+    }
     await fill(['+86 138-0013-8000','  A<&123  ']);await click();
     check(window.fixtureCalls.some(c=>c.kind==='login'&&c.value.phone==='13800138000'&&c.value.password==='  A<&123  '),'合法登录/原密码回退');
-    await router.push('/register');await wait();await fill(['张三','13800138000','Abc123','Abc124']);await click();
+    await router.push('/m/register');await wait();await fill(['张三','13800138000','Abc123','Abc124']);await click();
     check(!window.fixtureCalls.some(c=>c.kind==='register'),'未同意或密码不一致仍注册');
     check(document.body.textContent.includes('两次输入的密码不一致'),'确认密码错误不可见');
     check(document.body.textContent.includes('请阅读并同意用户协议和隐私政策'),'协议错误不可见');layout();
@@ -115,7 +133,7 @@ window.runInputSmoke=async()=>{
     results.push({theme,width:innerWidth,checks:'H5首次提交/错误/协议/密码、金额、薪资滚动与关闭'});
     window.fixtureCalls=[];
   }
-  view.value='route';await router.push('/register');await wait();
+  view.value='route';await router.push('/m/register');await wait();
   return {ok:true,results,userAgent:navigator.userAgent};
 };
 window.fixtureReady=true;

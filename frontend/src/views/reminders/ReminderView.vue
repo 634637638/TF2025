@@ -31,7 +31,6 @@
             class="tf-button--refresh"
             type="info"
             plain
-            :loading="loading"
             :disabled="loading"
             @click="loadReminders"
           >
@@ -114,6 +113,7 @@
           v-if="showSearch"
           v-model:expanded="searchExpanded"
           :loading="loading"
+          :show-loading="false"
           @search="handleSearch"
           @reset="resetSearch"
         >
@@ -1037,7 +1037,7 @@ const globalNotifications = useNotification()
 
 
 const { canView, canCreate, canEdit, canDelete, canManage } = usePagePermissions('reminders')
-const loading = ref(false)
+const loading = ref(true)
 const saving = ref(false)
 const typeSaving = ref(false)
 const searchExpanded = ref(false)
@@ -1563,8 +1563,7 @@ const deleteType = async (row: ReminderType) => {
 
 onMounted(async () => {
   await fieldPermissions.init()
-  await Promise.all([loadTypes(), loadUsers()])
-  await loadReminders()
+  await Promise.allSettled([loadTypes(), loadUsers(), loadReminders()])
 })
 const { isMobile } = useMobile()
 

@@ -10,10 +10,17 @@ const { createOrderAccessToken } = require('../utils/order-access')
 const { createCustomerToken, hashCustomerToken } = require('../utils/customer-token')
 const { generateMemberNumber } = require('../utils/member-number')
 const ShopPublicOrderRepository = require('../repositories/shop-public-order.repository')
+const CustomerRepository = require('../repositories/customer.repository')
+const CustomerAddressService = require('./customer-address.service')
+const { LEVELS: CUSTOMER_ADDRESS_LEVELS } = require('../config/customer-address')
 const log = require('../utils/log')
 const pricingService = require('./pricing.service')
 const SystemSettingsService = require('./system-settings.service')
 const { parseCartItemInput } = require('../utils/shop-cart')
+const fs = require('node:fs/promises')
+const path = require('node:path')
+const { getUploadSubdir, getUploadPathFromUrl } = require('../utils/upload-paths')
+const { validateUploadedFileSignature } = require('../utils/upload-file-validation')
 
 const PUBLIC_SHOP_CONFIG_KEYS = [
   'shop_name', 'shop_logo', 'shop_subtitle', 'shop_phone', 'wechat_id',
@@ -58,6 +65,8 @@ class ShopPublicService {
   constructor({
     database = db,
     orderRepository = new ShopPublicOrderRepository(),
+    customerRepository = new CustomerRepository(),
+    customerAddresses = new CustomerAddressService({ repository: customerRepository }),
     systemSettingsService = SystemSettingsService,
     generateMemberNumberFn = generateMemberNumber,
     fetcher = (...args) => fetch(...args),
@@ -66,6 +75,8 @@ class ShopPublicService {
   } = {}) {
     this.database = database
     this.orderRepository = orderRepository
+    this.customerRepository = customerRepository
+    this.customerAddresses = customerAddresses
     this.systemSettingsService = systemSettingsService
     this.generateMemberNumber = generateMemberNumberFn
     this.fetcher = fetcher
@@ -421,32 +432,40 @@ class ShopPublicService {
   }
 
   async getCustomerProfile(customerId) {
-    const [rows] = await this.database.getDatabase().query(
-      'SELECT id, name, phone, gender, id_card, apple_id, address FROM customers WHERE id = ?',
-      [customerId]
-    )
-    return rows[0] || null
+    const { ready } = await this.customerAddresses.capabilities()
+    const row = await this.customerRepository.getShopProfile(this.database.getDatabase(), customerId, { includeLevels: ready })
+    return this.formatCustomerProfile(row, ready)
+  }
+
+  formatCustomerProfile(row, ready) {
+    if (!row) return null
+    const { legacy_address: legacyAddress, ...profile } = row
+    return { ...profile, address_levels_ready: ready }
   }
 
   async updateCustomerProfile(customerId, profile) {
-    const fields = [
-      ['name', 'name'],
-      ['gender', 'gender'],
-      ['idCard', 'id_card'],
-      ['appleId', 'apple_id'],
-      ['address', 'address']
-    ].filter(([key]) => profile[key] !== undefined)
+    const { ready } = await this.customerAddresses.capabilities()
+    const location = Object.fromEntries(CUSTOMER_ADDRESS_LEVELS.filter(field => Object.hasOwn(profile, field)).map(field => [field, profile[field]]))
+    const fields = { ...profile }
+    for (const field of CUSTOMER_ADDRESS_LEVELS) delete fields[field]
 
-    if (fields.length === 0) return null
-
-    const assignments = fields.map(([, column]) => `${column} = ?`).join(', ')
-    const values = fields.map(([key]) => profile[key])
-    values.push(customerId)
-    await this.database.getDatabase().query(
-      `UPDATE customers SET ${assignments} WHERE id = ?`,
-      values
-    )
-    return this.getCustomerProfile(customerId)
+    return withConnection(this.database.getDatabase(), async connection => {
+      await connection.beginTransaction()
+      try {
+        const options = { includeLevels: ready }
+        const previous = await this.customerRepository.getShopProfile(connection, customerId, { ...options, lock: true })
+        if (previous) {
+          const address = await this.customerAddresses.prepare(location, previous, { structured: true, ready })
+          await this.customerRepository.updateShopProfile(connection, customerId, { ...fields, ...address })
+        }
+        const row = previous && await this.customerRepository.getShopProfile(connection, customerId, options)
+        await connection.commit()
+        return this.formatCustomerProfile(row, ready)
+      } catch (error) {
+        await connection.rollback()
+        throw error
+      }
+    })
   }
 
   /**
@@ -1103,47 +1122,44 @@ class ShopPublicService {
         [productId]
       )
 
-      // 获取价格选项
+      // 显式配置的容量即使缺货或缺少报价，也保留在详情中。
       let priceOptions = []
       try {
-        // 获取所有内存列表（用于显示所有可用的内存规格）
-        const [allMemories] = await db.getDatabase().query('SELECT id, size FROM memories ORDER BY sort_order ASC, id ASC')
-
-        // 确定要查询的内存列表
-        let memoryList = []
-        if (template.memory_ids) {
-          memoryList = typeof template.memory_ids === 'string' ? JSON.parse(template.memory_ids) : template.memory_ids
-        }
-
-        // 如果模板没有指定内存，或者指定为空，则使用所有内存
-        if (!memoryList || memoryList.length === 0) {
-          memoryList = allMemories.map(m => m.id)
-        }
-
-        if (memoryList && memoryList.length > 0) {
-          const placeholders = memoryList.map(() => '?').join(',')
-          const priceQuery = `
-            SELECT pl.memory_id, mem.size as memory_name,
-                   pl.wholesale_price as base_price
-            FROM price_list pl
-            LEFT JOIN memories mem ON pl.memory_id = mem.id
-            WHERE pl.brand_id = ? AND pl.model_id = ? AND pl.color_id = ?
-              AND pl.memory_id IN (${placeholders})
-              AND pl.wholesale_price IS NOT NULL AND pl.wholesale_price > 0
-            ORDER BY pl.memory_id
-          `
-          const [prices] = await db.getDatabase().query(priceQuery, [template.brand_id, template.model_id, template.color_id, ...memoryList])
-          priceOptions = prices.map(price => ({
-            ...price,
-            sale_price: pricingService.calculateH5PriceByTemplate(price.base_price, template)
+        const configuredMemories = typeof template.memory_ids === 'string' ? JSON.parse(template.memory_ids) : template.memory_ids
+        const memoryIds = Array.isArray(configuredMemories) ? configuredMemories : []
+        const memoryFilter = memoryIds.length ? `WHERE mem.id IN (${memoryIds.map(() => '?').join(',')})` : ''
+        const [options] = await db.getDatabase().query(`
+          SELECT mem.id as memory_id, mem.size as memory_name,
+                 (SELECT MIN(pl.wholesale_price)
+                  FROM price_list pl
+                  WHERE pl.brand_id = t.brand_id AND pl.model_id = t.model_id
+                    AND pl.color_id = t.color_id AND pl.memory_id = mem.id
+                    AND pl.wholesale_price > 0
+                 ) as base_price,
+                 (SELECT COUNT(DISTINCT p.id)
+                  FROM phones p
+                  LEFT JOIN H5_product h5 ON p.id = h5.phone_id
+                  WHERE p.brand_id = t.brand_id AND p.model_id = t.model_id
+                    AND p.color_id = t.color_id AND p.memory_id = mem.id
+                    AND p.is_new = 1 AND p.status = 'in_stock'
+                    AND (h5.is_published = 1 OR h5.is_published IS NULL)
+                 ) as stock
+          FROM memories mem
+          INNER JOIN H5_newtemplates t ON t.id = ?
+          ${memoryFilter}
+          ORDER BY mem.sort_order, mem.id
+        `, [template.id, ...memoryIds])
+        priceOptions = options
+          .filter(option => memoryIds.length > 0 || option.base_price !== null || Number(option.stock) > 0)
+          .map(option => ({
+            ...option,
+            sale_price: option.base_price === null ? null : pricingService.calculateH5PriceByTemplate(option.base_price, template)
           }))
-
-          log.debug('[getProductDetail] 模板ID:', productId, '获取到', priceOptions.length, '个价格选项:', priceOptions)
-        }
       } catch (error) {
         log.error('[getProductDetail] 获取价格选项失败:', error)
       }
 
+      const salePrices = priceOptions.map(option => Number(option.sale_price)).filter(price => price > 0)
       return {
         ...template,
         images: images.map((img, index) => ({
@@ -1154,9 +1170,7 @@ class ShopPublicService {
         })),
         price_options: priceOptions,
         is_new: 1,
-        sale_price: priceOptions.length > 0
-          ? Math.min(...priceOptions.map(price => Number(price.sale_price)))
-          : 0
+        sale_price: salePrices.length > 0 ? Math.min(...salePrices) : 0
       }
     }
 
@@ -1321,6 +1335,34 @@ class ShopPublicService {
     return images
   }
 
+  async getUsedProductImageFile(productId, imageId) {
+    const [images] = await this.database.getDatabase().query(`
+      SELECT media.image_url, media.image_type
+      FROM H5_images media
+      INNER JOIN phones p ON p.id = media.phone_id
+      LEFT JOIN H5_product h5 ON h5.phone_id = p.id
+      WHERE p.id = ? AND media.id = ? AND p.is_new = 0 AND p.status = 'in_stock'
+        AND (h5.is_published = 1 OR h5.is_published IS NULL)
+    `, [productId, imageId])
+    const image = images[0]
+    if (!image || /^video(?:\/|$)/i.test(String(image.image_type || '').trim())) return null
+
+    try {
+      const phoneRoot = getUploadSubdir('phones')
+      const source = getUploadPathFromUrl(image.image_url)
+      if (!source.startsWith(`${phoneRoot}${path.sep}`)) return null
+      const [root, filePath] = await Promise.all([fs.realpath(phoneRoot), fs.realpath(source)])
+      if (!filePath.startsWith(`${root}${path.sep}`) || !(await fs.stat(filePath)).isFile()) return null
+      const extension = path.extname(source).toLowerCase()
+      if (!await validateUploadedFileSignature({ path: filePath, originalname: source })) return null
+      return { filePath, filename: `product-${productId}-${imageId}${extension}` }
+    } catch (error) {
+      if (error instanceof URIError || ['ENOENT', 'ENOTDIR'].includes(error.code) ||
+          ['无效的上传文件 URL', '文件路径超出上传目录'].includes(error.message)) return null
+      throw error
+    }
+  }
+
   /**
    * 获取模板下的商品列表（按内存分组）
    */
@@ -1396,11 +1438,11 @@ class ShopPublicService {
              COUNT(DISTINCT p.id) as product_count
       FROM brands b
       LEFT JOIN phones p ON b.id = p.brand_id AND p.status = 'in_stock'
-      WHERE b.business_scope IN ('phone', 'both')
+      WHERE b.status = 1 AND b.business_scope IN ('phone', 'both')
       GROUP BY b.id, b.name, b.sort_order
     `
 
-    // 只在有商品时过滤
+    // 默认只返回有在库手机的品牌。
     if (!includeEmpty) {
       query += ' HAVING product_count > 0'
     }
@@ -1408,7 +1450,7 @@ class ShopPublicService {
     query += `
       ORDER BY b.sort_order ASC, b.name ASC, b.id ASC
     `
-    const [brands] = await db.getDatabase().query(query)
+    const [brands] = await this.database.getDatabase().query(query)
     return brands
   }
 
@@ -1928,7 +1970,6 @@ class ShopPublicService {
       [customerId]
     )
     const total = Number(countResult[0].total || 0)
-    const total_pages = Math.ceil(total / page_size)
 
     const [sales] = await database.query(
       `SELECT
@@ -1944,7 +1985,6 @@ class ShopPublicService {
         b.name as brand_name,
         m.name as model_name,
         c.name as color_name,
-        NULLIF(TRIM(CONCAT_WS(' ', b.name, m.name, c.name)), '') as product_name,
         p.is_new
        FROM sales s
        LEFT JOIN stores st ON s.store_id = st.id
@@ -1959,30 +1999,26 @@ class ShopPublicService {
       [customerId, page_size, offset]
     )
 
-    return {
-      data: sales.map(sale => ({
-        id: sale.id,
-        invoice_number: sale.invoice_number ?? null,
-        sale_time: sale.sale_time ?? null,
-        sale_price: sale.sale_price === null || sale.sale_price === undefined ? null : Number(sale.sale_price),
-        payment_method: sale.payment_method ?? null,
-        store_name: sale.store_name ?? null,
-        operator_name: sale.operator_name ?? null,
-        imei: sale.imei ?? null,
-        serial_number: sale.serial_number ?? null,
-        product_name: sale.product_name ?? null,
-        brand_name: sale.brand_name ?? null,
-        model_name: sale.model_name ?? null,
-        color_name: sale.color_name ?? null,
-        is_new: sale.is_new === null || sale.is_new === undefined ? null : Number(sale.is_new)
-      })),
-      page,
-      page_size,
-      total,
-      total_pages,
-      has_next: page < total_pages,
-      has_prev: page > 1
-    }
+    const data = sales.map(sale => ({
+      id: sale.id,
+      invoice_number: sale.invoice_number ?? null,
+      sale_time: sale.sale_time ?? null,
+      sale_price: sale.sale_price === null || sale.sale_price === undefined ? null : Number(sale.sale_price),
+      payment_method: sale.payment_method ?? null,
+      store_name: sale.store_name ?? null,
+      operator_name: sale.operator_name ?? null,
+      imei: sale.imei ?? null,
+      serial_number: sale.serial_number ?? null,
+      // 名称列可能使用不同的 MySQL 排序规则，在响应映射时拼接。
+      product_name: [sale.brand_name, sale.model_name, sale.color_name]
+        .filter(name => typeof name === 'string').join(' ').trim() || null,
+      brand_name: sale.brand_name ?? null,
+      model_name: sale.model_name ?? null,
+      color_name: sale.color_name ?? null,
+      is_new: sale.is_new === null || sale.is_new === undefined ? null : Number(sale.is_new)
+    }))
+
+    return buildPaginationResult(data, page, page_size, total)
   }
 
   /**
@@ -2107,6 +2143,7 @@ class ShopPublicService {
       model_id,
       is_new,
       color_id,
+      memory_id,
       search,
       page = 1,
       page_size = 20,
@@ -2115,6 +2152,7 @@ class ShopPublicService {
 
     log.debug('[聚合商品] 查询参数:', { is_new, brand_id, model_id, color_id, search, page, page_size, sort })
     const startTime = Date.now()
+    const database = this.database.getDatabase()
 
     // 诊断：检查数据库中全新机的情况
     if (is_new === true || is_new === undefined) {
@@ -2133,7 +2171,7 @@ class ShopPublicService {
         WHERE p.status = 'in_stock' AND p.is_new = 1
         LIMIT 1000
       `
-      const [diag] = await db.getDatabase().query(diagnosticQuery)
+      const [diag] = await database.query(diagnosticQuery)
       log.debug('[聚合商品] 全新机诊断信息:', diag[0])
 
       // 检查具体的 iPhone 17/16 数据
@@ -2158,7 +2196,7 @@ class ShopPublicService {
         ORDER BY b.name, m.name, c.name
         LIMIT 20
       `
-      const [iphones] = await db.getDatabase().query(iphoneQuery)
+      const [iphones] = await database.query(iphoneQuery)
       log.debug('[聚合商品] iPhone 16/17 全新机样例 (前20条):', iphones.map(p => ({
         id: p.id,
         brand: p.brand_name,
@@ -2171,6 +2209,30 @@ class ShopPublicService {
 
     // 构建查询参数数组
     const queryParams = []
+    const templateMemoryFilter = `
+      AND (
+        JSON_CONTAINS(t.memory_ids, ?)
+        OR JSON_CONTAINS(t.memory_ids, ?)
+        OR (
+          COALESCE(JSON_LENGTH(t.memory_ids), 0) = 0
+          AND (
+            EXISTS (
+              SELECT 1 FROM price_list pl
+              WHERE pl.brand_id = t.brand_id AND pl.model_id = t.model_id AND pl.color_id = t.color_id
+                AND pl.memory_id = ? AND pl.wholesale_price > 0
+            )
+            OR EXISTS (
+              SELECT 1 FROM phones p
+              LEFT JOIN H5_product hp ON hp.phone_id = p.id
+              WHERE p.brand_id = t.brand_id AND p.model_id = t.model_id AND p.color_id = t.color_id
+                AND p.memory_id = ? AND p.is_new = 1 AND p.status = 'in_stock'
+                AND (hp.is_published = 1 OR hp.is_published IS NULL)
+            )
+          )
+        )
+      )
+    `
+    const templateMemoryParams = [String(memory_id), JSON.stringify(String(memory_id)), memory_id, memory_id]
     let query
 
     // 排序映射
@@ -2255,6 +2317,10 @@ class ShopPublicService {
         query += ' AND t.color_id = ?'
         queryParams.push(color_id)
       }
+      if (memory_id) {
+        query += templateMemoryFilter
+        queryParams.push(...templateMemoryParams)
+      }
       if (search) {
         query += ' AND (b.name LIKE ? OR m.name LIKE ? OR c.name LIKE ? OR t.template_name LIKE ?)'
         const searchPattern = `%${search}%`
@@ -2281,6 +2347,10 @@ class ShopPublicService {
       if (color_id) {
         conditions.push('p.color_id = ?')
         queryParams.push(color_id)
+      }
+      if (memory_id) {
+        conditions.push('p.memory_id = ?')
+        queryParams.push(memory_id)
       }
       if (search) {
         conditions.push('(b.name LIKE ? OR m.name LIKE ? OR c.name LIKE ? OR mem.size LIKE ? OR p.imei LIKE ?)')
@@ -2389,8 +2459,12 @@ class ShopPublicService {
       if (brand_id) newPhonesQuery += ` AND t.brand_id = ${brand_id}`
       if (model_id) newPhonesQuery += ` AND t.model_id = ${model_id}`
       if (color_id) newPhonesQuery += ` AND t.color_id = ${color_id}`
+      if (memory_id) {
+        newPhonesQuery += templateMemoryFilter
+        queryParams.push(...templateMemoryParams)
+      }
       if (search) {
-        const escapedSearch = db.getDatabase().escape(`%${search}%`)
+        const escapedSearch = database.escape(`%${search}%`)
         newPhonesQuery += ` AND (b.name LIKE ${escapedSearch} OR m.name LIKE ${escapedSearch} OR c.name LIKE ${escapedSearch} OR t.template_name LIKE ${escapedSearch})`
       }
 
@@ -2434,8 +2508,12 @@ class ShopPublicService {
       if (brand_id) usedPhonesQuery += ` AND p.brand_id = ${brand_id}`
       if (model_id) usedPhonesQuery += ` AND p.model_id = ${model_id}`
       if (color_id) usedPhonesQuery += ` AND p.color_id = ${color_id}`
+      if (memory_id) {
+        usedPhonesQuery += ' AND p.memory_id = ?'
+        queryParams.push(memory_id)
+      }
       if (search) {
-        const escapedSearch = db.getDatabase().escape(`%${search}%`)
+        const escapedSearch = database.escape(`%${search}%`)
         usedPhonesQuery += ` AND (b.name LIKE ${escapedSearch} OR m.name LIKE ${escapedSearch} OR c.name LIKE ${escapedSearch} OR mem.size LIKE ${escapedSearch} OR p.imei LIKE ${escapedSearch})`
       }
 
@@ -2451,7 +2529,7 @@ class ShopPublicService {
     }
 
     const queryStartTime = Date.now()
-    const [products] = await db.getDatabase().query(query, queryParams)
+    const [products] = await database.query(query, queryParams)
     log.debug('[聚合商品] 查询到', products.length, '个商品, 耗时:', Date.now() - queryStartTime, 'ms')
 
     // 输出前几个商品的详细信息用于调试
@@ -2472,7 +2550,7 @@ class ShopPublicService {
     }
 
     // 聚合列表中的全新机也必须按颜色模板计算商城价，不能直接返回销售报价字段。
-    await this.applyH5TemplatePricing(products.filter(product => Number(product.is_new) === 1))
+    await this.applyH5TemplatePricing(products.filter(product => Number(product.is_new) === 1), database)
 
     // 处理全新机：查询模板图片
     const newProducts = products.filter(p => p.is_new === 1 || p.is_new === '1')
@@ -2483,7 +2561,7 @@ class ShopPublicService {
       const templateIds = newProducts.map(p => p.template_id).filter(id => id)
 
       if (templateIds.length > 0) {
-        const [images] = await db.getDatabase().query(`
+        const [images] = await database.query(`
           SELECT image_url, template_id
           FROM H5_newimages
           WHERE template_id IN (${templateIds.map(() => '?').join(',')})
@@ -2510,7 +2588,7 @@ class ShopPublicService {
         const colorIds = [...new Set(needPriceProducts.map(p => p.color_id))]
 
         if (brandIds.length > 0) {
-          const [prices] = await db.getDatabase().query(`
+          const [prices] = await database.query(`
             SELECT
               pl.brand_id,
               pl.model_id,
@@ -2555,7 +2633,7 @@ class ShopPublicService {
 
       if (phoneIds.length > 0) {
         // 批量查询二手机的主图
-        const [usedImages] = await db.getDatabase().query(`
+        const [usedImages] = await database.query(`
           SELECT image_url, phone_id
           FROM h5_images
           WHERE phone_id IN (${phoneIds.map(() => '?').join(',')})
@@ -2581,7 +2659,7 @@ class ShopPublicService {
       // 批量查询内存名称
       const memoryIds = usedProducts.map(p => p.memory_id).filter(id => id)
       if (memoryIds.length > 0) {
-        const [memories] = await db.getDatabase().query(`
+        const [memories] = await database.query(`
           SELECT id, size as name
           FROM memories
           WHERE id IN (${memoryIds.map(() => '?').join(',')})
@@ -3425,6 +3503,7 @@ class ShopPublicService {
         AND p.memory_id = ?
         AND p.is_new = ?
         AND p.status = 'in_stock'
+        AND (h5.is_published = 1 OR h5.is_published IS NULL)
       ORDER BY s.name, p.quality_grade DESC
     `
 

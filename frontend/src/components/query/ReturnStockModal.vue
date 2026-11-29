@@ -15,8 +15,12 @@
   >
     <template #footer>
       <div
-        v-if="!checkoutChecklist"
-        class="tf-dialog-actions return-dialog-footer"
+        v-if="showCheckoutReturn"
+        ref="checkoutFooter"
+      />
+      <div
+        v-else
+        class="tf-dialog-actions"
       >
         <el-button
           :disabled="submitting"
@@ -25,7 +29,7 @@
           取消
         </el-button>
         <el-button
-          v-if="allowed"
+          v-if="allowed && !checkoutChecklist"
           v-permission="'query:return-to-stock'"
           type="primary"
           :loading="submitting"
@@ -39,10 +43,17 @@
 
     <div
       v-if="deviceInfo"
-      class="device-info-card"
+      class="tf-query-modal-section"
     >
-      <div class="info-title">
-        <i class="fas fa-mobile-alt" />
+      <div
+        class="tf-query-modal-section-title"
+        role="heading"
+        aria-level="3"
+      >
+        <i
+          class="fas fa-mobile-alt"
+          aria-hidden="true"
+        />
         设备信息
       </div>
       <div class="info-grid tf-detail-grid">
@@ -98,100 +109,114 @@
       @action="loadChecklist"
     />
     <section
-      v-else-if="allowed && checkoutChecklist && (canViewGoods || !checkoutChecklist.accessories.length)"
+      v-else-if="showCheckoutReturn && checkoutChecklist"
       class="checkout-return-checklist"
     >
-      <h3>{{ checkoutTitle }}</h3>
-      <div class="return-accessory-list">
-        <article
-          v-for="row in checkoutChecklist.accessories"
-          :key="row.item_id"
-          class="return-accessory-card"
+      <section class="tf-query-modal-section">
+        <div
+          class="tf-query-modal-section-title"
+          role="heading"
+          aria-level="3"
         >
-          <div class="return-accessory-card__header">
-            <strong>{{ canViewAccessoryField('name') ? row.name || '-' : '商品' }}</strong>
-            <el-text
-              v-if="canViewAccessoryField('usage_type')"
-              :type="row.sale_type === 'gift' ? 'danger' : 'success'"
-              class="return-sale-type"
-            >
-              {{ row.sale_type === 'gift' ? '赠送' : '收费' }}
-            </el-text>
-          </div>
-          <div class="return-accessory-card__facts">
-            <span v-if="canViewAccessoryField('total_quantity')">{{ accessoryQuantityLabel(row) }} {{ row.quantity ?? '-' }}</span>
-            <span
-              v-if="canViewAccessoryField('total_quantity')"
-              class="status-badge"
-              :class="{ returned: Number(row.returned_quantity) > 0 }"
-            >
-              已退 {{ row.returned_quantity ?? '-' }}
-            </span>
-            <span v-if="canViewAccessoryField('total_quantity')">剩余 {{ row.remaining_quantity ?? '-' }}</span>
-            <span v-if="showAccessoryPrice && row.sale_type !== 'gift'">价格 {{ accessoryPrice(row) === null ? '未记录' : `${formatAmount(accessoryPrice(row))}元` }}</span>
-            <span v-if="showAccessoryPrice && row.sale_type === 'gift'">价格 {{ giftPriceSummary(row) }}</span>
-            <span v-if="canViewAccessoryField('serial_number')">SN {{ row.serial_numbers === null ? '-' : row.serial_numbers.length ? row.serial_numbers.join('、') : '无' }}</span>
-          </div>
-          <div
-            v-if="canViewAccessoryField('total_quantity') && canViewAccessoryField('serial_number')"
-            class="return-accessory-card__return"
+          <i
+            class="fas fa-box-open"
+            aria-hidden="true"
+          />
+          {{ checkoutTitle }}
+        </div>
+        <div class="return-accessory-list">
+          <article
+            v-for="row in checkoutChecklist.accessories"
+            :key="row.item_id"
+            class="return-accessory-card"
           >
-            <div class="return-accessory-card__return-label">
-              退回数量 {{ returnQuantity(row) }}
-            </div>
-            <div class="return-accessory-card__control">
-              <el-select
-                v-if="row.serial_numbers?.length"
-                v-model="returnDraft(row).serial_numbers"
-                multiple
-                filterable
-                :disabled="submitting"
-                :aria-label="`${accessoryLabel(row)}本次退回SN`"
-                placeholder="选择本次退回SN"
-              >
-                <el-option
-                  v-for="sn in row.available_serial_numbers || []"
-                  :key="sn"
-                  :value="sn"
-                  :label="sn"
-                />
-              </el-select>
-              <el-input-number
-                v-else
-                v-model="returnDraft(row).quantity"
-                :min="0"
-                :max="row.remaining_quantity || 0"
-                :precision="0"
-                :controls="false"
-                :disabled="submitting"
-                :aria-label="`${accessoryLabel(row)}本次退回数量`"
-              />
+            <div class="return-accessory-card__header">
+              <strong v-if="canViewAccessoryField('name')">商品名称 {{ row.name || '-' }}</strong>
               <el-text
-                v-if="returnAmountSummary(row)"
+                v-if="canViewAccessoryField('usage_type')"
                 :type="row.sale_type === 'gift' ? 'danger' : 'success'"
-                class="return-amount-summary"
+                class="return-sale-type"
               >
-                {{ returnAmountSummary(row) }}
+                {{ row.sale_type === 'gift' ? '赠送' : '收费' }}
               </el-text>
             </div>
-            <el-alert
-              v-if="row.sale_type === 'gift' && missingGift(row) && row.gift_return_unit_price === null"
-              type="warning"
-              title="原单未约定赠品未退金额，无法计算扣款，请退回赠品后办理。"
-              :closable="false"
-              class="return-gift-charge"
-            />
-          </div>
-        </article>
-        <DataEmptyState
-          v-if="!checkoutChecklist.accessories.length"
-          description="该手机没有关联配件或赠品"
-          size="compact"
-        />
-      </div>
+            <div class="return-accessory-card__facts">
+              <span v-if="canViewAccessoryField('total_quantity')">
+                {{ accessoryQuantityLabel(row) }}{{ row.sale_type === 'gift' ? '' : ` ${row.quantity ?? '-'}` }}
+              </span>
+              <span v-if="canViewAccessoryField('total_quantity')">剩余 {{ remainingAfterReturn(row) ?? '-' }}</span>
+              <span
+                v-if="canViewAccessoryField('total_quantity')"
+                class="status-badge"
+                :class="{ returned: Number(returnedAfterReturn(row)) > 0 }"
+              >
+                已退 {{ returnedAfterReturn(row) ?? '-' }}
+              </span>
+              <span v-if="showAccessoryPrice">价格 {{ accessoryPrice(row) === null ? '未记录' : `${formatAmount(accessoryPrice(row))}元` }}</span>
+              <span v-if="canViewAccessoryField('serial_number')">SN {{ row.serial_numbers === null ? '-' : row.serial_numbers.length ? row.serial_numbers.join('、') : '无' }}</span>
+            </div>
+            <div
+              v-if="canViewAccessoryField('total_quantity') && canViewAccessoryField('serial_number')"
+              class="return-accessory-card__return"
+            >
+              <div class="return-accessory-card__return-label">
+                退回数量
+              </div>
+              <div class="return-accessory-card__control">
+                <el-select
+                  v-if="row.serial_numbers?.length"
+                  v-model="returnDraft(row).serial_numbers"
+                  multiple
+                  filterable
+                  :disabled="submitting"
+                  :aria-label="`${accessoryLabel(row)}本次退回SN`"
+                  placeholder="选择本次退回SN"
+                >
+                  <el-option
+                    v-for="sn in row.available_serial_numbers || []"
+                    :key="sn"
+                    :value="sn"
+                    :label="sn"
+                  />
+                </el-select>
+                <el-input-number
+                  v-else
+                  v-model="returnDraft(row).quantity"
+                  :min="0"
+                  :max="row.remaining_quantity || 0"
+                  :precision="0"
+                  :controls="false"
+                  :disabled="submitting"
+                  :aria-label="`${accessoryLabel(row)}本次退回数量`"
+                />
+                <el-text
+                  v-if="returnAmountSummary(row)"
+                  :type="row.sale_type === 'gift' ? 'danger' : 'success'"
+                  class="return-amount-summary"
+                >
+                  {{ returnAmountSummary(row) }}
+                </el-text>
+              </div>
+              <el-alert
+                v-if="row.sale_type === 'gift' && missingGift(row) && row.gift_return_unit_price === null"
+                type="warning"
+                title="原单未记录赠品销售价，请退回赠品后办理。"
+                :closable="false"
+                class="return-gift-charge"
+              />
+            </div>
+          </article>
+          <DataEmptyState
+            v-if="!checkoutChecklist.accessories.length"
+            description="该手机没有关联配件或赠品"
+            size="compact"
+          />
+        </div>
+      </section>
       <PhoneReturnForm
         :checklist="checkoutChecklist"
         :accessories="returnAccessories"
+        :footer-target="checkoutFooter"
         @cancel="handleCancel"
         @busy="submitting = $event"
         @success="checkoutReturned"
@@ -410,11 +435,14 @@ const checklistLoading = ref(false)
 const checklistFailed = ref(false)
 const checklistError = ref('')
 const checkoutChecklist = ref<PhoneReturnChecklist | null>(null)
+const checkoutFooter = ref<HTMLElement | null>(null)
 const returnAccessories = ref<PhoneReturnAccessoryDraft[]>([])
 const standaloneSale = ref(false)
 const { canView, hasPermission } = usePagePermissions('query')
 const allowed = computed(() => canView.value && hasPermission('return-to-stock'))
 const canViewGoods = computed(() => hasPermission('goods-view'))
+const showCheckoutReturn = computed(() => Boolean(allowed.value && checkoutChecklist.value &&
+  (canViewGoods.value || !checkoutChecklist.value.accessories.length)))
 const canSubmitReturn = computed(() => allowed.value && standaloneSale.value && !checklistLoading.value && !checklistFailed.value && !submitting.value)
 const checkoutTitle = computed(() => {
   if (!canViewAccessoryField('usage_type')) return '关联商品'
@@ -422,16 +450,13 @@ const checkoutTitle = computed(() => {
   const hasSale = items.some(item => item.sale_type === 'sale'), hasGift = items.some(item => item.sale_type === 'gift')
   if (hasSale && hasGift) return '存在收费-赠送商品'
   if (hasSale) return '存在收费商品'
-  if (hasGift) return '存在赠送商品'
+  if (hasGift) return '赠送商品'
   return '关联商品'
 })
 const showAccessoryPrice = computed(() => canViewAccessoryField('usage_type') && canViewAccessoryField('unit_price'))
 const accessoryPrice = (item: PhoneReturnChecklist['accessories'][number]) => item.sale_type === 'gift' ? item.gift_return_unit_price : item.unit_price
 const accessoryQuantityLabel = (item: PhoneReturnAccessoryCheck) => item.sale_type === 'gift' ? '赠送数量' : item.sale_type === 'sale' ? '购买数量' : '商品数量'
 const accessoryLabel = (item: PhoneReturnAccessoryCheck) => canViewAccessoryField('name') && item.name ? item.name : '商品'
-const giftPriceSummary = (item: PhoneReturnAccessoryCheck) => item.gift_return_unit_price === null || item.quantity === null
-  ? '未记录'
-  : `${formatAmount(Math.max(0, item.quantity - returnQuantity(item)))}×${formatAmount(item.gift_return_unit_price)}元=${formatAmount(Math.max(0, item.quantity - returnQuantity(item)) * item.gift_return_unit_price)}元`
 const initializeReturnAccessories = (checklist: PhoneReturnChecklist | null) => {
   returnAccessories.value = (checklist?.accessories || []).map(item => ({
     item_id: item.item_id,
@@ -444,12 +469,19 @@ const returnDraft = (item: PhoneReturnAccessoryCheck) => returnAccessories.value
 const returnQuantity = (item: PhoneReturnAccessoryCheck) => {
   const row = returnDraft(item)
   const quantity = item.serial_numbers?.length ? row.serial_numbers.length : row.quantity
-  return Number.isSafeInteger(quantity) && quantity >= 0 ? quantity : 0
+  return Number.isSafeInteger(quantity) && quantity >= 0 ? Math.min(quantity, item.remaining_quantity ?? 0) : 0
 }
+const remainingAfterReturn = (item: PhoneReturnAccessoryCheck) => item.remaining_quantity === null
+  ? null
+  : item.remaining_quantity - returnQuantity(item)
+const returnedAfterReturn = (item: PhoneReturnAccessoryCheck) => item.returned_quantity === null
+  ? null
+  : item.returned_quantity + returnQuantity(item)
 const missingGift = (item: PhoneReturnAccessoryCheck) => item.sale_type === 'gift'
-  ? Math.max(0, (item.remaining_quantity || 0) - returnQuantity(item))
+  ? remainingAfterReturn(item) ?? 0
   : 0
 const returnAmountSummary = (item: PhoneReturnAccessoryCheck) => {
+  if (!showAccessoryPrice.value) return ''
   if (item.sale_type === 'sale' && returnQuantity(item) > 0 && item.unit_price !== null) {
     return `（退回${formatAmount(returnQuantity(item) * item.unit_price)}元）`
   }
@@ -590,28 +622,6 @@ watch(
 </script>
 
 <style lang="scss" scoped>
-.device-info-card {
-  background: linear-gradient(180deg, var(--tf-color-slate-50) 0%, var(--color-bg-white) 100%);
-  border: 1px solid var(--tf-color-slate-200);
-  border-radius: 14px;
-  padding: 18px;
-  margin-bottom: 20px;
-}
-
-.info-title {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: var(--tf-type-scale-14);
-  font-weight: 700;
-  color: var(--tf-color-slate-700);
-  margin-bottom: 14px;
-
-  i {
-    color: var(--tf-color-blue-600);
-  }
-}
-
 .info-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -685,6 +695,7 @@ watch(
 }
 
 .return-accessory-card {
+  --return-accessory-row-size: var(--input-height-default);
   display: grid;
   gap: var(--tf-space-2);
   min-width: 0;
@@ -700,6 +711,7 @@ watch(
   justify-content: space-between;
   gap: var(--tf-space-2);
   min-width: 0;
+  min-block-size: var(--return-accessory-row-size);
 
   strong {
     min-width: 0;
@@ -709,17 +721,25 @@ watch(
 
 .return-accessory-card__facts {
   display: flex;
+  align-items: center;
   flex-wrap: wrap;
   gap: var(--tf-space-2) var(--tf-space-4);
   color: var(--tf-color-slate-600);
+  min-block-size: var(--return-accessory-row-size);
+
+  .status-badge {
+    min-block-size: var(--return-accessory-row-size);
+    line-height: var(--tf-line-height-compact);
+  }
 }
 
 .return-accessory-card__return {
   display: grid;
-  grid-template-columns: minmax(8rem, 0.25fr) minmax(0, 1fr);
+  grid-template-columns: max-content minmax(0, 1fr);
   align-items: center;
   gap: var(--tf-space-2);
   min-width: 0;
+  min-block-size: var(--return-accessory-row-size);
 }
 
 .return-accessory-card__return-label {
@@ -733,6 +753,10 @@ watch(
   align-items: center;
   gap: var(--tf-space-2);
   min-width: 0;
+
+  :is(.el-input-number, .el-select) {
+    max-inline-size: 100%;
+  }
 }
 
 .return-amount-summary {
@@ -742,12 +766,6 @@ watch(
 .return-gift-charge {
   grid-column: 1 / -1;
   margin-top: var(--tf-space-1);
-}
-
-@media (max-width: 479px) {
-  .return-accessory-card__return {
-    grid-template-columns: minmax(0, 1fr);
-  }
 }
 
 .return-form {
@@ -810,8 +828,8 @@ watch(
 }
 
 @media (max-width: 767px) {
-  .device-info-card {
-    padding: 14px;
+  .return-accessory-card {
+    --return-accessory-row-size: var(--mobile-control-height);
   }
 
   .info-grid,
@@ -830,10 +848,6 @@ watch(
   .info-grid,
   .form-grid {
     gap: 8px;
-  }
-
-  .device-info-card {
-    padding: 12px;
   }
 }
 </style>

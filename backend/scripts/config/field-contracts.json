@@ -1935,6 +1935,7 @@
         "subsidy_amount",
         "subsidy_rate",
         "subsidy_calc_price",
+        "created_at",
         "apply_time",
         "apply_status",
         "arrival_time",
@@ -1983,6 +1984,7 @@
         "salesman_name",
         "subsidy_amount",
         "subsidy_rate",
+        "created_at",
         "apply_time",
         "apply_status",
         "arrival_time",
@@ -2009,6 +2011,12 @@
         "relation_integrity": "passed",
         "canonical_pagination": "passed",
         "write_operations": 0
+      },
+      "created_at_migration": {
+        "verified_at": "2026-11-28",
+        "column": "datetime nullable",
+        "preserved_rows": 556,
+        "historical_values": "null"
       }
     },
     "h5-orders": {

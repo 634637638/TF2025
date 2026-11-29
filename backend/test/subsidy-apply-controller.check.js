@@ -51,7 +51,7 @@ const createHarness = ({ existing = null, insertId = 31, failPhotoValidation = f
     async withConnection(operation) {
       try { return await operation(connection) } finally { events.push('release') }
     },
-    async findSaleForUpdate() { return { id: input.sale_id, customer_id: input.customer_id, store_id: 1 } },
+    async findSaleForUpdate() { return { id: input.sale_id, customer_id: input.customer_id, store_id: 1, sale_time: '2026-11-08 15:30:47' } },
     async findByPhoneForUpdate(_connection, id) { events.push(['find', id]); return existing },
     async updateCustomerIdCard(_connection, id, card) { events.push(['idcard', id, card]) },
     async hasPhotoReference() { if (failPhotoValidation) throw Object.assign(new Error('国补照片链接无效'), { statusCode: 400 }); return false },
@@ -62,13 +62,13 @@ const createHarness = ({ existing = null, insertId = 31, failPhotoValidation = f
     repository,
     invalidateCache: key => invalidations.push(key),
     logger: { warn() {}, error() {} },
-    now: () => new Date('2026-11-08T00:00:00.000Z')
+    now: () => '2026-11-28 15:35:45'
   })
   return { service, events, invalidations }
 }
 
 test('subsidy apply route preserves authentication, create permission, photo permission, and controller delegation', () => {
-  assert.match(routeSource, /router\.post\([\s\S]*'\/apply',[\s\S]*unifiedAuth,[\s\S]*requirePermission\('subsidy:create'\),[\s\S]*requireSubsidyUploadWhenPhotosPresent,[\s\S]*subsidyApplyController\.create\.bind\(subsidyApplyController\)/)
+  assert.match(routeSource, /router\.post\([\s\S]*'\/apply',[\s\S]*unifiedAuth,[\s\S]*requirePermission\('subsidy:create'\),[\s\S]*requireSubsidyPhotoUploadWhenPhotosPresent,[\s\S]*subsidyApplyController\.create\.bind\(subsidyApplyController\)/)
 })
 
 test('subsidy apply service commits normalized application data and invalidates cache after commit', async () => {
@@ -78,10 +78,11 @@ test('subsidy apply service commits normalized application data and invalidates 
   assert.deepEqual(result.body, {
     success: true,
     message: '国补记录创建成功',
-    data: { id: 31, apply_time: new Date('2026-11-08T00:00:00.000Z'), apply_status: 'completed' }
+    data: { id: 31, created_at: '2026-11-28 15:35:45', apply_time: null, apply_status: 'pending' }
   })
   const created = events.find(event => Array.isArray(event) && event[0] === 'create')[1]
-  assert.equal(created.sale_time, '2026-11-08 00:00:00')
+  assert.equal(created.sale_time, '2026-11-08 15:30:47')
+  assert.equal(created.created_at, '2026-11-28 15:35:45')
   assert.equal(created.customer_idcard, '  ID-CARD  ')
   assert.equal(created.subsidy_rate, 15)
   assert.equal(created.subsidy_amount, 0)
@@ -190,7 +191,7 @@ test('subsidy apply repository binds phone, customer, and full insert values', a
     assert.deepEqual(await repository.findByPhoneForUpdate(connection, 8), { id: 6, apply_status: 'pending' })
     await repository.updateCustomerIdCard(connection, 5, 'CARD')
     assert.equal(await repository.hasPhotoReference(connection, 'subsidy/a.jpg'), false)
-    const id = await repository.create(connection, { ...input, customer_idcard: 'CARD', sale_time: null, subsidy_photos: ['subsidy/a.jpg'], handler_name: null, handler_phone: null, handler_idcard: null })
+    const id = await repository.create(connection, { ...input, customer_idcard: 'CARD', sale_time: '2026-11-08 15:30:47', created_at: '2026-11-28 15:35:45', subsidy_photos: ['subsidy/a.jpg'], handler_name: null, handler_phone: null, handler_idcard: null })
     assert.equal(id, 6)
   })
   assert.match(calls[0][0], /WHERE phone_id = \? FOR UPDATE/)
@@ -201,6 +202,8 @@ test('subsidy apply repository binds phone, customer, and full insert values', a
   assert.equal(calls[3][1][1], 8)
   assert.equal(calls[3][1][5], 'CARD')
   assert.equal(calls[3][1][22], '["subsidy/a.jpg"]')
+  assert.equal(calls[3][1].at(-1), '2026-11-28 15:35:45')
+  assert.equal(calls[3][0].match(/\?/g).length, calls[3][1].length)
 
   await repository.withConnection(async connection => {
     await repository.create(connection, {

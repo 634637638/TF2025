@@ -549,7 +549,7 @@ const showSalaryStatsCards = computed(() => (
 ))
 
 // TAB 切换
-const activeTab = ref('my')
+const activeTab = ref(canViewSalaryTemplates.value ? 'templates' : canViewSalaryRecords.value ? 'employees' : 'my')
 const shortcutPageReady = ref(false)
 
 // 统计数据
@@ -598,7 +598,7 @@ const getMonthDateRange = (date?: string | Date | number | null) => {
 
 // 模板数据
 const templates = ref<SalaryTemplate[]>([])
-const templatesLoading = ref(false)
+const templatesLoading = ref(canViewSalaryTemplates.value)
 const salaryTemplatesTabRef = ref<InstanceType<typeof SalaryTemplatesTab>>()
 const {
   filteredTemplates,
@@ -645,7 +645,7 @@ watch(() => templateFilters.is_active, () => {
 
 // 我的工资数据
 const myRecords = ref<SalaryRecord[]>([])
-const myLoading = ref(false)
+const myLoading = ref(canViewPayoutRecords.value && activeTab.value === 'my')
 
 // 工资发放数据
 const employees = ref<SalaryEmployeeRow[]>([])
@@ -725,7 +725,7 @@ const calculateEditNetSalary = () => {
 
 
 // 员工列表
-const employeesLoading = ref(false)
+const employeesLoading = ref(canViewSalaryRecords.value)
 const {
   employeePage,
   employeePageSize,

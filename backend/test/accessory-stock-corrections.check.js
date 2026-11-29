@@ -9,6 +9,7 @@ const AccessoryRepository = require('../src/repositories/accessory.repository')
 const Controller = require('../src/controllers/accessory.controller')
 const { clearSchemaInspectorCache } = require('../src/utils/schema-inspector')
 const { readFileSync } = require('node:fs')
+const { createSequenceExecutor } = require('./helpers/accessory-stock-in')
 
 const actor = { id: 7, name: '更正人', store_ids: [1, 2] }
 const input = extra => ({ request_key: 'c'.repeat(32), accessory_id: 5, supplier_id: 9, store_id: 1,
@@ -32,8 +33,12 @@ function fixture({ tracking = 0 } = {}) {
   }
   let ready = true, tail = Promise.resolve(), fail, lostResponse = false
   const calls = [], current = db => db?.state || state
+  const executeSequence = createSequenceExecutor()
   const connection = () => ({ state: null, committed: false,
-    async execute(sql) { calls.push(sql) },
+    async execute(sql, params) {
+      if (sql.includes('invoice_sequences')) return executeSequence(sql, params)
+      calls.push(sql)
+    },
     async beginTransaction() { calls.push('begin') },
     async commit() {
       if (this.state) state = this.state

@@ -49,6 +49,17 @@ export interface Product {
 }
 
 export interface ProductDetail extends Product {
+  template_name?: string
+  color_id?: number
+  memory_ids?: number[]
+  min_wholesale_price?: number | string
+  stock_count?: number | string
+  price_options?: Array<{
+    memory_id: number
+    memory_name: string
+    sale_price: number | null
+    stock: number | string
+  }>
   serial_number?: string
   purchase_cost?: number
   actual_sale_price?: number
@@ -211,21 +222,30 @@ interface ProductListParams {
 /**
  * 获取商品列表
  */
-export function getProducts(params?: ProductListParams) {
+export function getProducts(params?: ProductListParams, options?: { signal?: AbortSignal }) {
   return publicApi.get<{
     data: Product[]
     page: number
     page_size: number
     total_pages: number
     total: number
-  }>('/public/products', { params }).then((response) => extractPaginatedData<Product>(response))
+  }>('/public/products', { params, ...options }).then((response) => extractPaginatedData<Product>(response))
 }
 
 /**
  * 获取商品详情
  */
-export function getProductDetail(id: number) {
-  return publicApi.get<ProductDetail>(`/public/products/${id}`).then((response) => unwrapData<ProductDetail>(response))
+export function getProductDetail(id: number, options?: { useCache?: boolean }) {
+  return publicApi.get<ProductDetail>(`/public/products/${id}`, options).then((response) => unwrapData<ProductDetail>(response))
+}
+
+export function downloadUsedProductImage(productId: number, imageId: number, filename: string, signal: AbortSignal) {
+  return publicApi.download(`/public/products/${productId}/images/${imageId}/file`, filename, {
+    signal,
+    useCache: false,
+    showLoading: false,
+    showError: false
+  })
 }
 
 /**
@@ -344,7 +364,7 @@ export interface AggregatedMemory {
   id: number
   name: string
   stock: number
-  price: number
+  price: number | null
 }
 
 /**
@@ -360,12 +380,14 @@ export interface AggregatedProduct {
   color_id: number
   color_name: string
   is_new: number | string  // 支持数字或字符串类型
+  memory_name?: string | null // 混合列表中的单台二手机容量
   min_price: number | string
   max_price: number | string
   total_stock: number | string
   main_image?: string
   images?: string[]  // 模板图片数组
   template_id?: number  // 全新机模板ID
+  first_phone_id?: number | null  // 混合列表中的设备 ID
   memory_ids?: number[]  // 全新机可用内存ID列表
   memories: AggregatedMemory[]
 }
@@ -379,6 +401,7 @@ interface AggregatedProductsParams {
   brand_id?: number
   model_id?: number
   color_id?: number
+  memory_id?: number
   is_new?: boolean
   search?: string
 }
@@ -386,14 +409,14 @@ interface AggregatedProductsParams {
 /**
  * 获取聚合商品列表
  */
-export function getAggregatedProducts(params?: AggregatedProductsParams) {
+export function getAggregatedProducts(params?: AggregatedProductsParams, options?: { signal?: AbortSignal }) {
   return publicApi.get<{
     data: AggregatedProduct[]
     page: number
     page_size: number
     total_pages: number
     total: number
-  }>('/public/products/aggregate', { params }).then((response) => extractPaginatedData<AggregatedProduct>(response))
+  }>('/public/products/aggregate', { params, ...options }).then((response) => extractPaginatedData<AggregatedProduct>(response))
 }
 
 /**
@@ -437,8 +460,8 @@ export function getStockDistribution(params: {
   color_id: number
   memory_id: number
   is_new: boolean
-}) {
-  return publicApi.get<StockDistribution>('/public/products/stock/distribution', { params }).then((response) => unwrapData<StockDistribution>(response))
+}, options?: { signal?: AbortSignal, useCache?: boolean }) {
+  return publicApi.get<StockDistribution>('/public/products/stock/distribution', { params, ...options }).then((response) => unwrapData<StockDistribution>(response))
 }
 
 /**

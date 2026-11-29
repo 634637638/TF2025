@@ -105,6 +105,17 @@ test('历史缺少约定金额保持未知；明确约定0元合法，不按商�
   }
 })
 
+test('赠品原单核对回退到成交时售价，既有约定优先且保留零元', async () => {
+  for (const [agreement, snapshotPrice, expected] of [[null, 2050, 20.5], [0, 2050, 0], [9, 2050, 9], [null, 0, 0]]) {
+    const row = { ...header, ...gift(agreement) }
+    Object.assign(row.snapshot, { reference_unit_price_cents: snapshotPrice, reference_total_cents: snapshotPrice * 2 })
+    const { accessories: [item] } = await fixture({ rows: [row] }).service.returnChecklist(1, 21, actor)
+    assert.equal(item.gift_return_unit_price, expected)
+    assert.equal(item.gift_return_total, expected * 2)
+    assert.equal(item.gift_agreement_state, 'recorded')
+  }
+})
+
 test('无手机核对权限在读取前拒绝，关联商品查看权限逐域校验；无搭售的手机单不要求商品查看权限', async () => {
   for (const permission of ['query:view', 'query:return-to-stock']) {
     const f = fixture({ denied: [permission] })

@@ -21,7 +21,6 @@
           <el-button
             class="tf-button--refresh"
             type="primary"
-            :loading="loading"
             :disabled="loading"
             @click="fetchLogs"
           >
@@ -624,8 +623,7 @@ const {
 const pagination = reactive({ page, limit, total, setTotal, goToPage, setLimit })
 
 // 数据状态
-const { loading } = useLoadingState()
-loading.value = true
+const { loading } = useLoadingState(true)
 const clearLoading = ref(false)
 const deleteLoading = ref(false)
 interface SyncDetailItem {

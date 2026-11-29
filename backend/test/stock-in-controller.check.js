@@ -267,7 +267,7 @@ test('入库更新锁定授权门店记录、规范状态字段并提交事务',
     async beginTransaction() { events.push('begin') },
     async execute(sql, params) {
       calls.push({ sql, params })
-      if (sql.includes('SELECT id, store_id')) return [[{ id: 41, store_id: 5 }]]
+      if (sql.includes('SELECT id, store_id')) return [[{ id: 41, store_id: 5, inventory_time: '2026-11-06 15:35:45' }]]
       if (sql.includes('SELECT\n')) return [[{ id: 41, is_new: 0, inventory_time: '2026-11-07' }]]
       return [{ affectedRows: 1 }]
     },
@@ -290,7 +290,7 @@ test('入库更新锁定授权门店记录、规范状态字段并提交事务',
   assert.equal(response.statusCode, 200)
   assert.equal(response.body.data.is_new, 0)
   assert.match(calls[0].sql, /FOR UPDATE/)
-  assert.deepEqual(calls[1].params, ['2026-11-06', 0, '已核验', '41', 5])
+  assert.deepEqual(calls[1].params, ['2026-11-06 15:35:45', 0, '已核验', '41', 5])
   assert.match(calls[1].sql, /WHERE id = \? AND store_id IN \(\?\)/)
   assert.deepEqual(events, ['begin', 'commit', 'release'])
 })

@@ -72,33 +72,50 @@
   .price-row {
     display: flex;
     align-items: center;
-    gap: 8px;
-    margin-bottom: 8px;
+    flex-wrap: wrap;
+    gap: var(--tf-space-2) var(--tf-space-1);
+    margin-bottom: var(--tf-space-2);
+  }
 
-    .price-label {
-      font-size: var(--tf-type-scale-14);
-      color: var(--text-muted);
-      font-weight: 500;
+  .price-summary,
+  .product-share-actions {
+    display: flex;
+    align-items: center;
+    gap: var(--tf-space-1);
+    white-space: nowrap;
+  }
+
+  .product-share-actions {
+    margin-inline-start: auto;
+
+    > :deep(.el-button + .el-button) {
+      margin-inline-start: 0;
     }
+  }
 
-    .price {
-      font-size: var(--tf-type-scale-24);
-      font-weight: 500;
-      color: var(--tf-color-accent-pink);
+  .price-label {
+    font-size: var(--tf-type-scale-14);
+    color: var(--text-muted);
+    font-weight: 500;
+  }
 
-      &.inquire {
-        font-size: var(--tf-type-scale-18);
-        color: var(--tf-color-orange-material-500);
-      }
+  .price {
+    font-size: var(--tf-type-scale-24);
+    font-weight: 500;
+    color: var(--tf-color-accent-pink);
+
+    &.inquire {
+      font-size: var(--tf-type-scale-18);
+      color: var(--tf-color-orange-material-500);
     }
+  }
 
-    .tag-used {
-      background: var(--tf-color-accent-orange);
-      color: var(--color-bg-white);
-      font-size: var(--tf-type-scale-12);
-      padding: 2px 6px;
-      border-radius: 4px;
-    }
+  .tag-used {
+    background: var(--tf-color-accent-orange);
+    color: var(--color-bg-white);
+    font-size: var(--tf-type-scale-12);
+    padding: 2px 6px;
+    border-radius: 4px;
   }
 
   .product-title {

@@ -38,7 +38,6 @@
           </el-button>
           <el-button
             class="tf-button--refresh"
-            :loading="refreshing"
             :disabled="refreshing"
             @click="handleRefresh"
           >
@@ -73,6 +72,7 @@
             <UnifiedSearchPanel
               v-model:expanded="searchExpanded"
               :loading="loading"
+              :show-loading="false"
               @search="handleSearch"
               @reset="handleReset"
             >
@@ -679,10 +679,9 @@ const showActionColumn = computed(() => shouldShowActionColumn(
 ))
 const { refreshing, refreshData: refresh } = useRefreshData()
 const { isMobile, isTouchDevice } = useMobile()
-const { loading } = useLoadingState()
+const { loading } = useLoadingState(true)
 const { confirm } = useNotification()
 
-loading.value = true
 const error = ref('')
 const accessories = ref<AccessoryRecord[]>([])
 const total = ref(0)

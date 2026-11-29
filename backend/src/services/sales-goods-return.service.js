@@ -264,6 +264,7 @@ class SalesGoodsReturnService {
         aftersale_id: Number(link.aftersale_id), original_item_id: Number(link.original_item_id), item_order_id: Number(parent.order.id),
         item_type: 'accessory', quantity: Number(link.quantity), fact_snapshot: link.fact_snapshot }])
       const exchange = fact.fact.exchange
+      const parentSnapshot = typeof parent.row.snapshot === 'string' ? JSON.parse(parent.row.snapshot) : parent.row.snapshot
       const giftRefund = Object.hasOwn(fact.fact, 'gift_refund_cents') || Object.hasOwn(fact.fact, 'gift_charge_aftersale_id')
       // 用途转换只接受真实历史中已结清的赠品扣款；不能仅改新件快照放宽原赠品责任。
       const freeGiftConversion = !giftRefund && parent.plan.item.sale_type === 'gift' && current.plan.item.sale_type === 'sale' &&
@@ -274,7 +275,7 @@ class SalesGoodsReturnService {
         fact.fact.gift_refund_cents !== Number(link.quantity) * moneyCents(parent.plan.item.gift_return_unit_price) ||
         fact.fact.gift_refund_cents !== fact.settlement.base_refund_cents :
         !freeGiftConversion && (parent.plan.item.sale_type !== current.plan.item.sale_type ||
-          parent.plan.item.gift_return_unit_price !== current.plan.item.gift_return_unit_price)) {
+          moneyCents(parentSnapshot.gift_return_unit_price) !== moneyCents(snapshot.gift_return_unit_price))) {
         reject('替换商品用途或原赠品实际扣款凭据不一致', 'CHECKOUT_RETURN_CONFLICT', 409)
       }
       if (exchange.replacement_item_id !== itemId || exchange.replacement_order_id !== Number(current.order.id) ||

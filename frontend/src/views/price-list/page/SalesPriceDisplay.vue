@@ -9,6 +9,7 @@
           v-model="searchKeyword"
           placeholder="搜索品牌、型号、颜色或内存..."
           :loading="loading"
+          :show-loading="false"
           @search="handleSearch"
           @clear="handleClear"
         />
@@ -267,7 +268,7 @@ const globalNotifications = useNotification()
 
 const IMAGE_CAPTURE_WIDTH = 430
 // 状态
-const { loading } = useLoadingState()
+const { loading } = useLoadingState(true)
 const siteSettingsStore = useSiteSettingsStore()
 const {
   showIOSImageModal, iosImageUrl, isSharingImage,
@@ -512,9 +513,7 @@ const handlePublicPriceSettingsStorage = (event: StorageEvent) => {
 
 onMounted(async () => {
   // 进入公开报价页时强制读取数据库，确保联系人、站点名称和水印使用最新值。
-  await refreshPublicPriceSettings()
-  // 默认加载所有数据
-  await loadAllData()
+  await Promise.allSettled([refreshPublicPriceSettings(), loadAllData()])
   document.addEventListener('visibilitychange', handlePublicPriceVisibility)
   window.addEventListener('storage', handlePublicPriceSettingsStorage)
 })

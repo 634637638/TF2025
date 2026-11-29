@@ -46,6 +46,12 @@ const queryPhone={id:11,phone_id:11,brand:'苹果',model:'查询手机甲',model
   sale_id:81,invoice_number:'PHONE-ORIGINAL-81',has_checkout_order:false,remarks:'查询手机完整备注',
   inventory_time:'2026-11-13 09:00:00',sale_time:'2026-11-14 10:00:00'};
 const saleRead=window.mockRead,salePost=window.mockPost;
+window.mockPut=async(url,data)=>{
+  if(scenario!=='phone-query'||url!=='/phones/11'||Object.keys(data).join()!=='remarks')throw Error('未登记的手机编辑隔离写入');
+  window.fixture.phoneUpdate=JSON.parse(JSON.stringify(data));
+  queryPhone.remarks=data.remarks;
+  return {success:true,data:{id:11}};
+};
 window.mockPost=async(url,data)=>{
   if(scenario!=='goods-sale')throw Error('只读商品查询不得提交交易');
   const result=await salePost(url.replace('/query/goods/checkout','/sales/checkout'),data);
@@ -57,7 +63,10 @@ window.mockPost=async(url,data)=>{
 };
 window.mockRead=async(url,config={})=>{
   if(url==='/query/goods/checkout/customer-summary')return saleRead('/sales/checkout/customer-summary',config);
-  if(url==='/query/comprehensive')return {success:true,data:scenario==='phone-query'?[queryPhone]:[],pagination:{total:scenario==='phone-query'?1:0}};
+  if(url==='/query/comprehensive'){
+    if(scenario==='phone-query')window.fixture.reads.push({url,useCache:config.useCache,remarks:queryPhone.remarks});
+    return {success:true,data:scenario==='phone-query'?[queryPhone]:[],pagination:{total:scenario==='phone-query'?1:0}};
+  }
   if(url==='/query/statistics')return {success:true,data:{
     total_phones:68,in_stock_count:12,in_stock_new_count:8,in_stock_used_count:4,sold_count:9,
     peer_transfer_count:42,supplier_proxy_count:7,new_count:6,used_count:3
@@ -65,7 +74,7 @@ window.mockRead=async(url,config={})=>{
   if(scenario==='phone-query'){
     window.fixture.reads.push({url,params:JSON.parse(JSON.stringify(config.params||{}))});
     if(url==='/phones/11/images'||url==='/query/sales/81/accessories')return {success:true,data:[]};
-    if(url==='/query/phone/11')return {success:true,data:queryPhone};
+    if(url==='/query/phone/11')return {success:true,data:{...queryPhone,has_checkout_order:true}};
     if(url==='/query/customers/9/film-services')return {success:true,data:{customer_id:9,eligible_for_free:true,
       device:{phone_id:11,model_id:1,model_name:'查询手机甲'},device_service_count:0,device_film_quantity:0,service_count:0,film_quantity:0,
       data:[],pagination:{page:1,page_size:20,total:0}}};
@@ -207,7 +216,27 @@ export async function verifyQueryPhone(page, capture = async () => {}) {
   assert.equal(await page.$eval('.query-detail-dialog', element => element.checkVisibility()), true, '贴膜沿用当前设备详情')
   await checkBoundaries(page)
   await closeTop()
-  await closeTop()
+  await clickButton(page, '编辑')
+  await page.waitForSelector('.query-edit-dialog textarea')
+  await input(page, '备注', '共同订单备注已核对')
+  await checkBoundaries(page)
+  await clickButton(page, '保存更改')
+  await page.waitForFunction(() => !document.querySelector('.query-edit-dialog textarea') &&
+    window.fixture.phoneUpdate?.remarks === '共同订单备注已核对').catch(async error => {
+    const state = await page.evaluate(() => ({
+      update: window.fixture.phoneUpdate,
+      open: !!document.querySelector('.query-edit-dialog textarea'),
+      value: document.querySelector('.query-edit-dialog textarea')?.value,
+      notices: [...document.querySelectorAll('.el-message')].map(element => element.textContent)
+    }))
+    throw new Error(`共同结算备注保存失败：${JSON.stringify(state)}`, { cause: error })
+  })
+  assert.deepEqual(await page.evaluate(() => JSON.parse(JSON.stringify(window.fixture.phoneUpdate))), { remarks: '共同订单备注已核对' })
+  await page.waitForFunction(() => window.fixture.reads.some(read => read.url === '/query/comprehensive' &&
+    read.useCache === false && read.remarks === '共同订单备注已核对'))
+  if (page.viewport().width > 1024) {
+    assert.equal(await (await cell('备注')).$eval('.remark-cell', element => element.textContent.trim()), '共同订单备注已核对')
+  }
   if (page.viewport().width > 1024) {
     await clickVisible(await cell('IMEI'), { count: 2 })
     await page.waitForSelector('.query-detail-dialog .query-detail-content')

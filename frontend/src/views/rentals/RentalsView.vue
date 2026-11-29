@@ -20,7 +20,7 @@
           <el-button
             class="tf-button--refresh"
             type="info"
-            :loading="loading"
+            :disabled="loading"
             @click="loadRentals"
           >
             <i class="fas fa-sync-alt" /><span>刷新</span>
@@ -74,6 +74,7 @@
           v-if="showSearchPanel"
           v-model:expanded="searchExpanded"
           :loading="loading"
+          :show-loading="false"
           @search="handleSearch"
           @reset="resetSearch"
         >
@@ -1198,7 +1199,7 @@ interface RentalPaymentScheduleResponse { schedule?: ScheduleItem[] }
 const { canView, canCreate, canEdit, hasFullPermission, handleNoPermission } = usePagePermissions('rentals')
 const canEditRental = (row: Rental) => canEdit.value && (row.status === 'active' || hasFullPermission('rentals:edit-history'))
 const customerPermissions = usePagePermissions('customers')
-const { loading } = useLoadingState()
+const { loading } = useLoadingState(true)
 const { isMobile } = useMobile()
 const rentals = ref<Rental[]>([])
 const searchExpanded = ref(false)
@@ -1509,7 +1510,14 @@ td{border:1px solid var(--tf-color-gray-500-solid);padding:8px}
   win.document.write(html)
   win.document.close()
 }
-onMounted(async()=>{await fieldPermissions.init();await loadRentals()})
+onMounted(async () => {
+  await fieldPermissions.init()
+  if (!canView.value) {
+    loading.value = false
+    return
+  }
+  await loadRentals()
+})
 
 const { doubleTapOptions: mobileDetailTapOptions, handleRowDoubleClick: mobileDetailDoubleClick } = useMobileTableDetail<Rental>({
   enabled: () => isMobile.value && (canView.value), rows: rentals, getKey: row => row.id, onOpen: openDetail

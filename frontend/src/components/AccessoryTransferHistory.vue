@@ -10,7 +10,6 @@
       <div class="tf-dialog-toolbar">
         <el-button
           class="tf-button--refresh"
-          :loading="loading"
           :disabled="loading"
           @click="load"
         >

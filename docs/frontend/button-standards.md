@@ -28,6 +28,8 @@ H5 手机端操作按钮和筛选语义的规格由公共令牌控制：主操�
 
 多行导航及可切换内容选项使用 `el-button.tf-button--content`：公共入口按内容自适应高度，允许换行，清除相邻按钮的附加左边距，内边距、圆角和文字读取公共令牌；通过 `aria-pressed="true"` 使用 `--tf-button-content-selected-*` 的浅紫底、紫色边框和文字，悬停及聚焦保留选中配色。页面只维护内部内容排列和列表布局。权限管理的页面模块、子页面 / 分组、角色库、本次分配和绑定门店使用此入口；多选项再次点击取消，保存期间禁用。不能通过给内部卡片另设边框、渐变或选中背景覆盖公共按钮外壳。
 
+紧凑内容选项组合使用 `tf-button--content tf-button--compact`，内边距由公共入口缩小，选中态继续由 `aria-pressed` 表达。商城容量规格使用此组合。
+
 页面权限中的菜单与动作按钮不声明 `size`，使用公共默认紧凑规格，关闭为 `tf-button--neutral`，开启为 `tf-button--permission`，以 `aria-pressed` 表达状态；仅显示小图标及文字，不使用多行内容按钮的四周留白或另加滑块。模块导航、角色库等内容选项继续使用上面的 `tf-button--content`，完整规则见[页面权限按钮](permission-capability-standards.md#页面权限按钮)。
 
 表格业务字段中的可点击文字（例如待办“事项”标题）统一使用 `el-button.table-inline-action`，沿用 PC 28px、手机 32px 的公共操作高度，左右内边距分别为 7px、8px，字号为公共表格操作字号（PC 13px，手机跟随公共表格字号及窄屏档位）。不得使用多行内容选项 `tf-button--content`，避免 12px 的四周留白撑高数据行。单元格留白由公共表格入口自动识别并计算，宽度使用公共文本列宽工具按当前数据扩展，长标题保持单行完整展示，由表格内部横向滚动。查看详情类文字按钮在此基础上添加 `table-action--view`，复用公共浅青蓝背景、深青蓝文字及悬停/聚焦配色，页面不得自行设置背景色。普通徽章仍使用 20px 高度。`check:buttons` 检查表格内的规格误用，媒体缩略图继续使用已登记的媒体专用语义。
@@ -94,7 +96,7 @@ PC 默认值：
 
 ```vue
 <div class="batch-actions-buttons">
-  <el-button class="tf-button--neutral">清空选择</el-button>
+  <el-button class="tf-button--neutral">清空</el-button>
   <el-button class="table-action--finance">批量打款</el-button>
 </div>
 ```
@@ -144,7 +146,7 @@ PC 顶部登录时间使用 `--tf-type-scale-13`（13px），保证时间信息�
 | 入库、出库、调货 | `tf-button--transfer` | 库存紫色 |
 | 导出、下载、同步、刷新 | `tf-button--export`、`tf-button--download`、`tf-button--sync`、`tf-button--refresh` | 工具蓝色 |
 
-所有刷新按钮接入 `tf-button--refresh` 公共类并使用 Element Plus `:loading` 表达刷新状态。加载期间公共样式隐藏按钮自动插入的前置 spinner，让按钮原有刷新图标在原位旋转；刷新完成后原图标继续显示并停止动画。刷新按钮不得按页面自行制作 spinner、动画、图标切换或私有加载样式。保存、提交、上传等其他更新按钮继续使用 Element Plus 原生 `:loading` 状态。
+刷新按钮接入 `tf-button--refresh` 公共类。由按钮承载刷新反馈时使用 Element Plus `:loading`，公共样式让原有刷新图标原位旋转。结果区已经显示等待时，刷新按钮保留原图标和禁用状态。
 
 公共检索面板的搜索按钮使用 `tf-button--search`，加载期间隐藏原搜索图标并显示一个旋转加载图标；结束后恢复原搜索图标。重置按钮使用 `tf-button--reset`，查询进行中统一禁用。完整筛选区复用 `UnifiedSearchPanel`，弹窗或局部异步检索按钮复用 `SearchActionButton`。自定义 `actions` 插槽也必须传递这两个语义类，避免重复图标或私有加载动画。页面不得在搜索区自行插入 `InlineLoading`、spinner 或重复的搜索/刷新图标。
 | 取消编辑、关闭、返回、重置 | 默认按钮、`tf-button--neutral` | 中性白灰色 |

@@ -22,7 +22,6 @@
           <el-button
             class="tf-button--refresh"
             type="info"
-            :loading="refreshing"
             :disabled="refreshing"
             @click="refreshData"
           >
@@ -118,6 +117,7 @@
           v-if="showRepairSearchPanel"
           v-model:expanded="searchExpanded"
           :loading="loading"
+          :show-loading="false"
           @search="handleSearch"
           @reset="handleReset"
         >
@@ -1021,7 +1021,7 @@ const customerPermissions = usePagePermissions('customers')
 const repairsApiAvailable = true
 const { success, error: notifyError, info, confirm } = useNotification()
 const { isMobile } = useMobile()
-const { loading } = useLoadingState()
+const { loading } = useLoadingState(true)
 
 const repairs = ref<RepairOrder[]>([])
 const customers = ref<CustomerOption[]>([])
@@ -1751,7 +1751,10 @@ const getCustomerOptionLabel = (customer: CustomerOption) => (
 )
 
 onMounted(async () => {
-  if (!canView.value) return
+  if (!canView.value) {
+    loading.value = false
+    return
+  }
   await fieldPermissions.init()
   await Promise.all([loadRepairs(), loadOptions()])
 })

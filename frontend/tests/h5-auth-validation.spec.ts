@@ -16,7 +16,7 @@ vi.mock('vue-router', () => ({ useRouter: () => ({ push: mocks.push, currentRout
 
 const wrappers: ReturnType<typeof mount>[] = []
 const render = async (view: typeof LoginView) => {
-  const wrapper = mount(view, { global: { components: { ElButton, ElCheckbox, ElForm, ElFormItem, ElInput }, stubs: { RouterLink: defineComponent({ setup: (_, { slots }) => () => h('a', slots.default?.()) }), SectionLoading: true, DataEmptyState: true }, directives: { 'tf-loading': {} } } })
+  const wrapper = mount(view, { attachTo: document.body, global: { components: { ElButton, ElCheckbox, ElForm, ElFormItem, ElInput }, stubs: { RouterLink: defineComponent({ setup: (_, { slots }) => () => h('a', slots.default?.()) }), SectionLoading: true, DataEmptyState: true }, directives: { 'tf-loading': {} } } })
   wrappers.push(wrapper)
   await flushPromises()
   return wrapper

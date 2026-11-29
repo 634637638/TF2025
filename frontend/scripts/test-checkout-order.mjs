@@ -24,7 +24,8 @@ const viewportArgument = process.argv.find(value => value.startsWith('--viewport
 const viewportWidths = viewportArgument ? viewportArgument.split(',').map(Number) : [360, 390, 430, 768, 1440]
 assert.ok(viewportWidths.length > 0 && viewportWidths.length <= 10 && viewportWidths.every(width => Number.isSafeInteger(width) && width >= 320 && width <= 3840), '视口参数无效')
 const scenarioFilter = process.argv.find(value => value.startsWith('--scenario='))?.split('=')[1]
-const salesOnly = process.argv.includes('--sales-only')
+const cashierLoadingOnly = process.argv.includes('--cashier-loading-only')
+const salesOnly = cashierLoadingOnly || process.argv.includes('--sales-only')
 const salesPage = process.argv.includes('--sales-page-only')
 const quickSale = process.argv.includes('--quick-sale-only')
 const phoneReturn = process.argv.includes('--phone-return-only')
@@ -307,7 +308,7 @@ try {
   const origin = `http://127.0.0.1:${server.httpServer.address().port}`
   browser = await puppeteer.launch({ executablePath: process.env.CHROME_BIN || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: true, userDataDir: join(temporary, 'chrome') })
   const modes = purchaseReturn ? ['purchase-return'] : filmService ? ['film-service'] : goodsPage ? phoneQueryOnly ? ['phone-query'] : goodsSaleOnly ? ['goods-sale'] : ['goods-query', 'goods-sale'] : goodsExchange ? ['exchange-up', 'exchange-down', 'exchange-gift'] : phoneReturn ? ['phone-refund', 'phone-collection'] : quickSale ? ['quick'] : salesPage ? ['single', 'batch'] : salesMode ? ['single', 'batch', 'goods'] : process.argv.includes('--customer-pages-only') ? ['history', 'film'] : process.argv.includes('--receipt-only') ? ['receipt'] : process.argv.includes('--documents-only') ? ['order', 'receipt'] : ['order', 'history', 'film', 'receipt']
-  const selectedModes = phoneDetailOnly ? ['phone-detail'] : scenarioFilter ? modes.filter(mode => mode === scenarioFilter) : modes
+  const selectedModes = phoneDetailOnly ? ['phone-detail'] : cashierLoadingOnly ? ['goods'] : scenarioFilter ? modes.filter(mode => mode === scenarioFilter) : modes
   assert.ok(selectedModes.length, '没有匹配的验收场景')
   for (const mode of selectedModes) for (const width of viewportWidths) for (const dark of [false, true]) {
     const history = mode === 'history', film = mode === 'film', receipt = mode === 'receipt'
@@ -367,6 +368,13 @@ try {
     }
     if (salesMode) {
       await page.evaluate(dark => { document.documentElement.classList.toggle('dark', dark); document.documentElement.dataset.theme = dark ? 'dark' : 'light' }, dark)
+      if (cashierLoadingOnly) {
+        await verifySalesCheckout(page, mode, capture, { loadingOnly: true })
+        assert.deepEqual(errors, []); assert.deepEqual(blocked, [])
+        await metrics.detach(); await page.close()
+        console.log(`商品收银 ${width}px ${dark ? '暗' : '明'}：慢请求期间只显示一处等待，完成后恢复检索`)
+        continue
+      }
       await (purchaseReturn ? verifyPurchaseReturn(page, capture) : filmService ? verifyFilmService(page, capture) : phoneQueryOnly ? verifyQueryPhone(page, capture) : goodsPage ? mode === 'goods-sale' ? verifyQueryGoodsSale(page, capture) : verifyQueryGoods(page, capture) : goodsExchange ? verifyGoodsExchange(page, mode) : phoneReturn ? verifyPhoneReturn(page, mode, capture) : quickSale ? verifyQuickSale(page, capture) : salesPage ? verifySalesPage(page, mode, capture) : verifySalesCheckout(page, mode, capture)).catch(error => { throw new Error(`${mode}/${width}/${dark}: ${error.message}: ${errors.join(' | ')}`, { cause: error }) })
       assert.deepEqual(errors, []); assert.deepEqual(blocked, [])
       await metrics?.detach()

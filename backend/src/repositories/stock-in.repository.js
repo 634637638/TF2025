@@ -245,7 +245,7 @@ class StockInRepository {
               UPDATE phones SET is_preordered = 1
               WHERE id = ? AND COALESCE(is_preordered, 0) = 0
             `, values) }
-  lockPhone(connection, values) { return connection.execute('SELECT id, store_id FROM phones WHERE id = ? FOR UPDATE', values) }
+  lockPhone(connection, values) { return connection.execute('SELECT id, store_id, inventory_time FROM phones WHERE id = ? FOR UPDATE', values) }
   updateRecord(connection, id, storeScope, updateFields, values) {
     const scopeConditions = ['id = ?']
     const scopeParams = [id]

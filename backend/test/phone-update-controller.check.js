@@ -3,6 +3,7 @@
 const test = require('node:test')
 const assert = require('node:assert/strict')
 const PhoneUpdateController = require('../src/controllers/phone-update.controller')
+const PhoneUpdateService = require('../src/services/phone-update.service')
 
 const createResponse = () => ({
   status(code) {
@@ -62,7 +63,6 @@ test('phone update controller maps validation and database errors separately', a
 })
 
 test('库存编辑使用库存字段与动作，不能借综合查询授权改写只读字段；无效模块在读取前拒绝', async () => {
-  const PhoneUpdateService = require('../src/services/phone-update.service')
   const PhoneMutationAccess = require('../src/services/phone-mutation-access.service')
   const FieldAccess = require('../src/services/field-access.service')
   let reads = 0
@@ -89,4 +89,108 @@ test('库存编辑使用库存字段与动作，不能借综合查询授权改�
   const previous = reads
   await assert.rejects(service.update({ params: { id: '11' }, query: { field_module: 'unknown' }, body: {}, user }), { status: 400 })
   assert.equal(reads, previous)
+})
+
+test('旧编辑请求回写客户占位符时只保存设备和现存销售记录', async () => {
+  for (const sale of [null, { id: 17, customer_id: null, invoice_number: '202611290001XS' }]) {
+    const events = []
+    const connection = {
+      async beginTransaction() { events.push('开始') },
+      async rollback() { events.push('回滚') },
+      async commit() { events.push('提交') },
+      async execute(sql) {
+        if (sql.includes('information_schema.COLUMNS')) return [[{ '1': 1 }]]
+        if (sql.includes('FROM sales') && sql.includes('FOR UPDATE')) return [[sale]]
+        if (sql.includes('UPDATE sales') || sql.includes('CREATE TABLE IF NOT EXISTS invoice_sequences')) return [[]]
+        assert.fail(`未预期的 SQL ${sql}`)
+      }
+    }
+    const service = new PhoneUpdateService({
+      access: { async authorize() {} },
+      customerAccess: { async require() { assert.fail('空客户资料不触发档案写入权限') } },
+      repository: {
+        withConnection: run => run(connection),
+        async getPhoneForUpdate() { return { id: 11, status: 'sold', brand_id: 1, model_id: 2, color_id: 3, memory_id: 4,
+          store_id: 5, imei: 'TESTSERIAL', serial_number: 'TESTSERIAL', is_new: 1 } },
+        async findDuplicateImei() { return [] },
+        async lockPhoneStatus() { return { status: 'sold' } },
+        async updatePhone(_connection, fields, values) {
+          assert.equal(values[fields.indexOf('remarks = ?')], '已核对设备')
+          events.push('保存设备')
+        },
+        async findLatestSaleByPhone() { return sale },
+        async createCustomer() { assert.fail('不能给空资料创建客户') },
+        async createSale() { assert.fail('不能为占位符创建销售记录') },
+        async updateSale(_connection, fields, values, saleId) {
+          assert.equal(saleId, sale.id)
+          assert.ok(!fields.includes('customer_id = ?'))
+          assert.equal(values[fields.indexOf('remarks = ?')], '已核对设备')
+          events.push('保存销售')
+          return { affectedRows: 1 }
+        },
+        async linkPhoneSale() {},
+        async getUpdatedPhone() { return { id: 11 } }
+      }
+    })
+    const result = await service.update({ params: { id: 11 }, body: {
+      customer_id: null, customer_name: '-', customer_phone: '-', apple_id: '-', remarks: '已核对设备'
+    } })
+    assert.equal(result.id, 11)
+    assert.deepEqual(events, sale ? ['开始', '保存设备', '保存销售', '提交'] : ['开始', '保存设备', '提交'])
+  }
+})
+
+test('共同单按字段更正设备资料和备注，校验权限并原子保存设备与销售备注', async () => {
+  const events = []
+  const phone = { id: 11, status: 'sold', checkout_order_id: 71, store_id: 5, remarks: '原备注' }
+  const sale = { id: 33 }
+  const connection = {
+    async beginTransaction() { events.push('开始') },
+    async commit() { events.push('提交') },
+    async rollback() { events.push('回滚') }
+  }
+  const user = { id: 7 }
+  let deny = false
+  let failWrite = false
+  let orderId = 71
+  const service = new PhoneUpdateService({
+    access: { async authorize(actor, current, action, changes) {
+      assert.equal(actor, user)
+      assert.equal(action, 'edit')
+      assert.equal(current.store_id, 5)
+      if (deny && Object.hasOwn(changes, 'remarks')) throw Object.assign(new Error('备注只读'), { status: 403 })
+    } },
+    repository: {
+      withConnection: run => run(connection),
+      async getPhoneForUpdate() { return phone },
+      async lockPhoneStatus() { return { status: phone.status, checkout_order_id: orderId } },
+      async findLatestSaleByPhone() { return sale },
+      async updateSale(_connection, fields, values, id) {
+        events.push(['销售', fields, values, id])
+      },
+      async updatePhone(_connection, fields, values, id) {
+        if (failWrite) throw new Error('模拟设备写入失败')
+        events.push(['设备', fields, values, id])
+      }
+    }
+  })
+  const save = body => service.update({ params: { id: 11 }, user, body })
+  assert.deepEqual(await save({ remarks: '已核对贴膜', color_id: 4 }), { id: 11 })
+  assert.deepEqual(events.splice(0), [
+    '开始', ['销售', ['remarks = ?', 'updated_at = NOW()'], ['已核对贴膜'], sale.id],
+    ['设备', ['color_id = ?', 'remarks = ?'], [4, '已核对贴膜'], phone.id], '提交'
+  ])
+  await assert.rejects(save({ remarks: '改备注', sale_price: 5 }), { status: 409 })
+  assert.deepEqual(events.splice(0), ['开始', '回滚'])
+  deny = true
+  await assert.rejects(save({ remarks: '' }), { status: 403 })
+  assert.deepEqual(events.splice(0), [])
+  deny = false
+  orderId = 75
+  await assert.rejects(save({ remarks: '' }), { status: 409 })
+  assert.deepEqual(events.splice(0), ['开始', '回滚'])
+  orderId = 71
+  failWrite = true
+  await assert.rejects(save({ remarks: '' }), /模拟设备写入失败/)
+  assert.deepEqual(events, ['开始', ['销售', ['remarks = ?', 'updated_at = NOW()'], [''], sale.id], '回滚'])
 })

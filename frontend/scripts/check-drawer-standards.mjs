@@ -4,9 +4,7 @@ import path from 'node:path'
 const frontendRoot = path.resolve(import.meta.dirname, '..')
 const sourceRoot = path.join(frontendRoot, 'src')
 const drawerStylesPath = path.join(sourceRoot, 'styles/components/_drawer.scss')
-const expectedConsumers = new Map([
-  ['views/H5-mobile/page/ProductList.vue', 1]
-])
+const expectedConsumers = new Map()
 const findings = []
 const actualConsumers = new Map()
 
@@ -42,7 +40,7 @@ const globalStyles = fs.readFileSync(drawerStylesPath, 'utf8')
 for (const fragment of ['.tf-drawer.el-drawer', '.el-drawer__header', '.el-drawer__body', '--tf-drawer-max-width']) {
   if (!globalStyles.includes(fragment)) findings.push(`公共 Drawer 样式缺少 ${fragment}`)
 }
-if (!fs.readFileSync(path.join(sourceRoot, 'styles.scss'), 'utf8').includes("components/_drawer.scss")) {
+if (!fs.readFileSync(path.join(sourceRoot, 'styles.scss'), 'utf8').includes('components/_drawer.scss')) {
   findings.push('styles.scss 未全局加载 Drawer 公共样式')
 }
 

@@ -1,6 +1,28 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
 import UnifiedSearchPanel from '@/components/search/UnifiedSearchPanel.vue'
+import { ElButton } from 'element-plus'
+
+it('结果区承载查询反馈时，搜索和重置仍禁用，搜索按钮保持原图标', async () => {
+  const wrapper = mount(UnifiedSearchPanel, {
+    props: { loading: true, showLoading: false },
+    global: { components: { ElButton } }
+  })
+  try {
+    const search = wrapper.get('.tf-button--search')
+    expect(search.attributes('disabled')).toBeDefined()
+    expect(search.attributes('aria-busy')).toBe('true')
+    expect(search.classes()).not.toContain('is-loading')
+    expect(wrapper.get('.tf-button--reset').attributes('disabled')).toBeDefined()
+    await wrapper.setProps({ showLoading: true })
+    expect(search.classes()).toContain('is-loading')
+    await wrapper.setProps({ loading: false })
+    expect(search.attributes('disabled')).toBeUndefined()
+    expect(wrapper.get('.tf-button--reset').attributes('disabled')).toBeUndefined()
+  } finally {
+    wrapper.unmount()
+  }
+})
 
 const SearchActionButtonStub = {
   template: '<button :disabled="disabled || loading"><slot /></button>',

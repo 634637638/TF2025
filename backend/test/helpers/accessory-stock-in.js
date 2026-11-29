@@ -12,3 +12,23 @@ module.exports = function stockInRequestsFixture(repository, entries) {
   }
   return repository
 }
+
+module.exports.createSequenceExecutor = function createSequenceExecutor() {
+  const sequences = new Map()
+  return async (sql, params = []) => {
+    if (sql.includes('CREATE TABLE IF NOT EXISTS invoice_sequences')) return [[]]
+    if (sql.includes('INSERT IGNORE INTO invoice_sequences')) {
+      const key = params.join(':')
+      if (!sequences.has(key)) sequences.set(key, 0)
+      return [{ affectedRows: 1 }]
+    }
+    if (sql.includes('SELECT current_sequence')) {
+      return [[{ current_sequence: sequences.get(params.join(':')) }]]
+    }
+    if (sql.includes('UPDATE invoice_sequences')) {
+      sequences.set(params.slice(1).join(':'), params[0])
+      return [{ affectedRows: 1 }]
+    }
+    throw new Error('测试未实现的单据序列语句')
+  }
+}

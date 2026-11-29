@@ -424,7 +424,7 @@ import MobileDialog from '@/components/MobileDialog.vue'
 import { unifiedApi } from '@/utils/unified-api'
 import { normalizeIdCard, normalizePersonName, normalizePhoneDigits } from '@/utils/security'
 import { getSubsidyInputError } from '../subsidy-input'
-import { TIME_FORMATS } from '@/utils/time'
+import { TIME_FORMATS, TimeUtil } from '@/utils/time'
 import { buildSubsidyRemarks } from '../subsidy-calculations'
 import { logger } from '@/utils/logger'
 import { useBrandModels } from '@/composables/useBrandModels'
@@ -508,7 +508,7 @@ const fillEditForm = (item: NationalSubsidyRecord | null) => {
   editForm.value = {
     customer_name: normalizePersonName(item.customer_name || '', 20),
     customer_phone: normalizePhoneDigits(item.customer_phone || ''),
-    sale_time: item.sale_time || '',
+    sale_time: TimeUtil.toDateInputValue(item.sale_time) || '',
     customer_idcard: normalizeIdCard(item.customer_idcard || ''),
     serial_number: item.serial_number || '',
     phone_brand: item.phone_brand || '',
@@ -519,8 +519,8 @@ const fillEditForm = (item: NationalSubsidyRecord | null) => {
     store_id: item.store_id || null,
     imei1: item.imei1 || '',
     imei2: item.imei2 || '',
-    apply_time: item.apply_time || '',
-    arrival_time: item.arrival_time || '',
+    apply_time: TimeUtil.toDateInputValue(item.apply_time) || '',
+    arrival_time: TimeUtil.toDateInputValue(item.arrival_time) || '',
     remarks: buildSubsidyRemarks(item),
     has_different_handler: Boolean(item.has_different_handler),
     handler_name: normalizePersonName(item.handler_info?.handler_name || '', 20),

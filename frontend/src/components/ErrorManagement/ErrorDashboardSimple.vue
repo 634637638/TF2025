@@ -274,7 +274,6 @@
             <el-button
               class="tf-button--refresh"
               type="primary"
-              :loading="loading"
               :disabled="loading"
               @click="refreshLogs"
             >

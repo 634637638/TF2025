@@ -36,7 +36,7 @@ test('stock-in and return-goods mutations share the canonical store scope guard'
   assert.match(stockIn, /router\.delete\('\/:id', unifiedAuth, requirePermission\('stock-in:delete'\), stockInController\.remove\.bind\(stockInController\)\)/)
   assert.match(stockInService, /resolveStoreScope\(actor, store_id\)/)
   assert.match(stockInService, /assertStoreInScope\(storeScope, existingRecords\[0\]\.store_id\)/)
-  assert.match(stockInRepository, /SELECT id, store_id FROM phones WHERE id = \? FOR UPDATE/)
+  assert.match(stockInRepository, /SELECT [^\n]*\bstore_id\b[^\n]* FROM phones WHERE id = \? FOR UPDATE/)
   assert.match(stockInRepository, /UPDATE phones[\s\S]{0,180}WHERE \$\{scopeConditions\.join\(' AND '\)\}/)
   assert.match(stockInRepository, /DELETE FROM phones WHERE \$\{scopeConditions\.join\(' AND '\)\}/)
   assert.match(stockInRepository, /appendStoreScopeCondition\(storeScope, 'store_id', scopeConditions, scopeParams\)/)

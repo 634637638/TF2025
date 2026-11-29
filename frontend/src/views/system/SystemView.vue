@@ -25,12 +25,12 @@
             v-if="showOperations"
             class="tf-button--refresh"
             type="info"
-            :loading="refreshing"
+            :loading="refreshing && !isSiteSettingsLoading && activeTab !== 'returngoods'"
             :disabled="refreshing"
             @click="refreshSystemStatus"
           >
             <i class="fas fa-sync-alt" />
-            <span>{{ refreshing ? '刷新中...' : '刷新' }}</span>
+            <span>刷新</span>
           </el-button>
         </template>
       </PageHeader>
@@ -1200,7 +1200,8 @@ const refreshSystemStatus = async () => {
 
 // 使用全局站点设置store
 const siteSettings = computed(() => siteSettingsStore.settings)
-const isSiteSettingsLoading = computed(() => siteSettingsStore.isLoading)
+const initialSiteSettingsLoading = ref(canView.value)
+const isSiteSettingsLoading = computed(() => initialSiteSettingsLoading.value || siteSettingsStore.isLoading)
 
 const getSiteSettingValue = (key: keyof SiteSettingsValues): string => siteSettings.value[key]
 const setSiteSettingValue = (key: keyof SiteSettingsValues, value: unknown): void => {
@@ -1487,7 +1488,7 @@ interface InventoryPasswordRecord {
   is_active: boolean | number
 }
 const inventoryPasswords = ref<InventoryPasswordRecord[]>([])
-const loadingPasswords = ref(false)
+const loadingPasswords = ref(canView.value && canManageInventoryPasswords.value)
 const passwordDialogVisible = ref(false)
 const passwordDialogMode = ref<'add' | 'edit'>('add')
 const passwordFormRef = ref<FormInstance>()
@@ -1860,7 +1861,12 @@ onMounted(async () => {
       syncPriceContactsEditor()
     } catch (err) {
       logger.error('系统管理页面初始化失败:', err)
+    } finally {
+      initialSiteSettingsLoading.value = false
     }
+  } else {
+    initialSiteSettingsLoading.value = false
+    loadingPasswords.value = false
   }
 
   // 添加键盘事件监听

@@ -84,6 +84,7 @@
             v-if="viewMode === 'grid'"
             :phones="sortedForGridView"
             :loading="loading || refreshing"
+            :load-failed="listLoadFailed"
             :has-active-filters="hasActiveFilters"
             :can-view-field="canViewSaleField"
             :can-view-price="canViewPrice"
@@ -96,6 +97,7 @@
             @edit="editPhone"
             @delete="deletePhone"
             @reset-filters="resetFilters"
+            @retry="loadAvailablePhones(true)"
           />
         </div>
 
@@ -113,6 +115,7 @@
           :phones="sortedAvailablePhones"
           :selected-phones="selectedPhones"
           :loading="loading || refreshing"
+          :load-failed="listLoadFailed"
           :has-active-filters="hasActiveFilters"
           :batch-mode="batchMode"
           :operation-mode="operationMode"
@@ -123,6 +126,7 @@
           :can-sell="canSell"
           :can-edit="canEdit"
           :can-delete="canDelete"
+          @retry="loadAvailablePhones(true)"
           @update:select-all="selectAll = $event"
           @toggle-select-all="toggleSelectAll"
           @toggle-phone="togglePhoneSelection"
@@ -569,7 +573,8 @@ const { isMobile, isTablet, isIOS } = useMobile()
 useMobileForm()
 
 // 响应式数据
-const { loading } = useLoadingState()
+const { loading } = useLoadingState(true)
+const listLoadFailed = ref(false)
 const submitting = ref(false)
 
 // 搜索相关状态
@@ -1369,6 +1374,7 @@ const loadAvailablePhones = async (_bustCache = false, silentError = false, show
   }
 
   const requestVersion = ++availablePhonesRequestVersion
+  listLoadFailed.value = false
   const requestedPage = pagination.page
 
   if (showLoadingState) {
@@ -1442,11 +1448,13 @@ const loadAvailablePhones = async (_bustCache = false, silentError = false, show
       }
     } else {
       showError(response.message || '加载数据失败')
+      listLoadFailed.value = true
       availablePhones.value = []
       setTotal(0)
     }
   } catch (error) {
     if (requestVersion !== availablePhonesRequestVersion) return
+    listLoadFailed.value = true
     logger.error('加载手机列表失败:', error)
     if (!silentError) {
       showError('加载数据失败')
@@ -1454,7 +1462,7 @@ const loadAvailablePhones = async (_bustCache = false, silentError = false, show
     availablePhones.value = []
     setTotal(0)
   } finally {
-    if (showLoadingState && requestVersion === availablePhonesRequestVersion) {
+    if (requestVersion === availablePhonesRequestVersion) {
       loading.value = false
     }
   }
@@ -1923,8 +1931,8 @@ onMounted(async () => {
 
   // 权限检查：验证用户是否有销售页面访问权限
   if (!canView.value) {
+    loading.value = false
     showError('您没有访问此页面的权限')
-    // 可以选择重定向到无权限页面或首页
     return
   }
 

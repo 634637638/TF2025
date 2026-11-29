@@ -292,5 +292,5 @@ if (process.argv.includes('--json')) {
   }, null, 2))
 } else {
   console.log(`Loading 页面台账审计通过：逐项扫描页面/功能单元 ${pageFileCount} 个、公共组件 ${componentFileCount} 个、应用入口 ${appFileCount} 个；异步请求文件 ${asyncRequestFileCount} 个，表格/列表文件 ${tableMarkupFileCount} 个，使用局部 Loading 的文件 ${localLoadingFileCount} 个；统一 API 默认覆盖未显式关闭的首次请求；GlobalLoading=1；v-tf-loading=${tableDirectiveCount}；TableLoadingRow=${tableLoadingRowCount}；SectionLoading=${sectionLoadingCount}；InlineLoading=${inlineLoadingCount}；v-loading 例外=${loadingDirectiveCount}；全局长操作例外=${globalLoadingTriggerExceptions.size} 个。`)
-  console.log('Loading 使用分层：首次 API 请求使用 GlobalLoading（切页仅显式启用的路由）；表格刷新使用 v-tf-loading；空表兜底使用 TableLoadingRow；区块使用 SectionLoading；Element Plus 按钮使用内置 :loading；短区域和无内置 Loading 的控件使用 InlineLoading；同一次操作不得叠加可见 Loading。')
+  console.log('首屏结果区使用 TableLoadingRow 或 SectionLoading，已有内容刷新使用 v-tf-loading。统一 API 保留延迟全局反馈，区域等待优先。按钮及短操作复用内置 Loading 或 InlineLoading。')
 }

@@ -24,12 +24,11 @@
             <el-button
               class="tf-button--refresh"
               type="info"
-              :loading="pageRefreshing"
               :disabled="pageRefreshing"
               @click="businessMode === 'phones' ? refreshData() : accessoryPurchases?.refresh()"
             >
               <i class="fas fa-sync-alt" />
-              <span>{{ pageRefreshing ? '刷新中...' : '刷新' }}</span>
+              <span>刷新</span>
             </el-button>
           </template>
         </PageHeader>
@@ -153,6 +152,7 @@
             <UnifiedSearchPanel
               v-model:expanded="searchExpanded"
               :loading="loading"
+              :show-loading="false"
               @search="handleFilterChange"
               @reset="resetFilters"
             >
@@ -312,7 +312,7 @@
                     class="tf-button--neutral"
                     @click.stop="clearSelection"
                   >
-                    <i class="fas fa-times" /> 清空选择
+                    <i class="fas fa-times" /> 清空
                   </el-button>
                   <el-button
                     v-if="canCreatePayment"
@@ -698,7 +698,7 @@
             <!-- 批量打款对话框 - 使用和批次详情相同的布局 -->
             <MobileDialog
               v-model="showBatchPaymentDialog"
-              title="确认批量打款"
+              title="批量打款"
               width="95%"
               dialog-class="supplier-phone-payments-dialog supplier-phone-payments-batch-dialog"
               :show-default-footer="false"
@@ -709,53 +709,15 @@
                 ref="batchPaymentTableForCapture"
                 class="payment-details"
               >
-                <!-- 手机信息摘要 -->
-                <div
-                  class="details-info payment-summary-cards payment-summary-cards-four"
-                  style="grid-template-columns: repeat(4, 1fr);"
-                >
-                  <div
-                    v-if="canViewPaymentField('supplier_name')"
-                    class="info-row"
-                  >
-                    <label>供应商:</label>
-                    <span>{{ selectedPhoneObjects[0]?.supplier_name || '-' }}</span>
-                  </div>
-                  <div class="info-row">
-                    <label>数量:</label>
-                    <span class="highlight">{{ selectedPhones.length }} 台</span>
-                  </div>
-                  <div
-                    v-if="canViewPaymentField('purchase_cost')"
-                    class="info-row"
-                  >
-                    <label>手机货款:</label>
-                    <span class="amount">¥{{ formatAmount(selectedTotalAmount) }}</span>
-                  </div>
-                  <div
-                    v-if="batchAccessories.length && canViewPaymentField('purchase_cost')"
-                    class="info-row"
-                  >
-                    <label>商品货款:</label>
-                    <span class="amount">¥{{ formatAmount(batchAccessoryAmount) }}</span>
-                  </div>
-                  <div
-                    v-if="batchAccessories.length && canViewPaymentField('purchase_cost')"
-                    class="info-row"
-                  >
-                    <label>应付合计:</label>
-                    <span class="amount">¥{{ formatAmount(batchExpectedAmount) }}</span>
-                  </div>
-                  <div
-                    v-if="canViewPaymentField('profit')"
-                    class="info-row hide-in-capture"
-                  >
-                    <label>利润:</label>
-                    <span :class="['amount', selectedTotalProfit >= 0 ? 'profit-positive' : 'profit-negative']">
-                      ¥{{ formatAmount(selectedTotalProfit) }}
-                    </span>
-                  </div>
-                </div>
+                <SettlementSummary
+                  :items="[
+                    { label: '供应商', value: selectedPhoneObjects[0]?.supplier_name || '-', visible: canViewPaymentField('supplier_name'), tone: 'reference' },
+                    { label: '数量', value: selectedPhones.length + ' 台', tone: 'count' },
+                    { label: '手机货款', value: '¥' + formatAmount(selectedTotalAmount), visible: canViewPaymentField('purchase_cost'), tone: 'amount' },
+                    { label: '商品货款', value: '¥' + formatAmount(batchAccessoryAmount), visible: batchSelectedAccessoryIds.length > 0 && canViewPaymentField('purchase_cost'), tone: 'amount' },
+                    { label: '利润', value: '¥' + formatAmount(selectedTotalProfit), visible: canViewPaymentField('profit'), internal: true, tone: selectedTotalProfit >= 0 ? 'success' : 'danger' }
+                  ]"
+                />
 
                 <!-- 手机明细表格 - 显示所有待打款手机的完整信息 -->
                 <div class="batch-details-table">
@@ -923,45 +885,13 @@
                   </div>
                 </div>
 
-                <div class="batch-accessory-toolbar hide-in-capture">
-                  <div>
-                    <strong>附带商品货款</strong>
-                    <span
-                      v-if="batchAccessories.length"
-                      class="batch-accessory-selection-summary"
-                    >
-                      已选择 {{ batchSelectedAccessoryIds.length }} 单，¥{{ formatAmount(batchAccessoryAmount) }}
-                    </span>
-                  </div>
-                  <div class="tf-dialog-actions">
-                    <el-button
-                      v-if="batchAccessories.length"
-                      type="info"
-                      link
-                      @click="clearBatchAccessories"
-                    >
-                      移除商品
-                    </el-button>
-                    <el-button
-                      type="primary"
-                      plain
-                      :loading="batchAccessoriesLoading"
-                      @click="loadBatchAccessories"
-                    >
-                      <i class="fas fa-boxes-stacked" />
-                      <span>{{ batchAccessories.length ? '重新选择商品' : '添加商品' }}</span>
-                    </el-button>
-                  </div>
-                </div>
-
                 <section
                   v-if="batchAccessories.length"
-                  class="batch-accessory-selection hide-in-capture"
-                  aria-label="附带商品货款"
+                  class="payment-accessory-details hide-in-capture"
+                  aria-label="商品货款明细"
                 >
-                  <div class="batch-accessory-selection-heading">
+                  <div class="payment-accessory-details-heading">
                     <strong>商品货款明细</strong>
-                    <span>仅显示该供应商未打款采购单</span>
                   </div>
                   <div class="table-responsive payment-dialog-table-container">
                     <el-table
@@ -1029,17 +959,28 @@
                 </section>
 
                 <!-- 打款信息卡片 -->
-                <div class="details-info payment-form-cards mt-5 hide-in-capture">
+                <div class="details-info payment-form-cards tf-form-layout tf-form-grid mt-5 hide-in-capture">
                   <div class="payment-form-heading">
                     <span class="payment-form-heading-icon"><i class="fas fa-pen-to-square" /></span>
-                    <span>
-                      <strong>打款信息</strong>
-                      <small>确认本次付款记录</small>
-                    </span>
+                    <strong>打款信息</strong>
+                    <el-button
+                      class="batch-payment-accessory-button tf-button--compact"
+                      type="primary"
+                      plain
+                      :loading="batchAccessoriesLoading"
+                      @click="loadBatchAccessories"
+                    >
+                      <i
+                        v-if="!batchAccessoriesLoading"
+                        class="fas fa-boxes-stacked"
+                        aria-hidden="true"
+                      />
+                      <span>商品货款</span>
+                    </el-button>
                   </div>
                   <div
                     v-if="canViewPaymentField('payment_method')"
-                    class="info-row payment-method-row"
+                    class="info-row form-group payment-method-row"
                   >
                     <label><i class="fas fa-credit-card" />打款方式</label>
                     <PaymentMethodSelect
@@ -1052,11 +993,12 @@
                   </div>
                   <div
                     v-if="canViewPaymentField('payment_time')"
-                    class="info-row payment-time-row"
+                    class="info-row form-group payment-time-row"
                   >
                     <label><i class="fas fa-calendar-day" />打款时间</label>
                     <el-date-picker
                       v-model="paymentForm.payment_time"
+                      v-bind="isMobile ? mobileFormDatePickerProps : {}"
                       type="date"
                       placeholder="选择打款时间"
                       :format="TIME_FORMATS.DATE"
@@ -1067,7 +1009,7 @@
                   </div>
                   <div
                     v-if="canViewPaymentField('remarks')"
-                    class="info-row payment-remarks-row"
+                    class="info-row form-group payment-remarks-row tf-form-field--wide"
                   >
                     <label><i class="fas fa-note-sticky" />备注</label>
                     <el-input
@@ -1078,18 +1020,6 @@
                       placeholder="填写本次打款备注（可选）"
                       class="form-control payment-remarks-input tf-textarea"
                       :disabled="!canEditPaymentField('remarks')"
-                    />
-                  </div>
-                  <div
-                    v-if="canViewPaymentField('payment_operator')"
-                    class="info-row payment-operator-row"
-                  >
-                    <label><i class="fas fa-user-check" />打款人</label>
-                    <el-input
-                      v-model="paymentForm.payment_operator"
-                      placeholder="打款人"
-                      class="form-control el-input-form-control w-36"
-                      readonly
                     />
                   </div>
                 </div>
@@ -1139,39 +1069,14 @@
                 ref="singlePaymentForCapture"
                 class="payment-details"
               >
-                <!-- 手机信息摘要 -->
-                <div
-                  class="details-info payment-summary-cards payment-summary-cards-four"
-                  style="grid-template-columns: repeat(4, 1fr);"
-                >
-                  <div
-                    v-if="canViewPaymentField('supplier_name')"
-                    class="info-row"
-                  >
-                    <label>供应商:</label>
-                    <span>{{ currentPhone?.supplier_name || '-' }}</span>
-                  </div>
-                  <div class="info-row">
-                    <label>数量:</label>
-                    <span class="highlight">1 台</span>
-                  </div>
-                  <div
-                    v-if="canViewPaymentField('purchase_cost')"
-                    class="info-row"
-                  >
-                    <label>价格:</label>
-                    <span class="amount">¥{{ formatAmount(currentPhone?.purchase_cost) }}</span>
-                  </div>
-                  <div
-                    v-if="canViewPaymentField('profit')"
-                    class="info-row hide-in-capture"
-                  >
-                    <label>利润:</label>
-                    <span :class="['amount', getPhoneProfit(currentPhone) >= 0 ? 'profit-positive' : 'profit-negative']">
-                      ¥{{ formatAmount(getPhoneProfit(currentPhone)) }}
-                    </span>
-                  </div>
-                </div>
+                <SettlementSummary
+                  :items="[
+                    { label: '供应商', value: currentPhone?.supplier_name || '-', visible: canViewPaymentField('supplier_name'), tone: 'reference' },
+                    { label: '数量', value: '1 台', tone: 'count' },
+                    { label: '价格', value: '¥' + formatAmount(currentPhone?.purchase_cost), visible: canViewPaymentField('purchase_cost'), tone: 'amount' },
+                    { label: '利润', value: '¥' + formatAmount(getPhoneProfit(currentPhone)), visible: canViewPaymentField('profit'), internal: true, tone: getPhoneProfit(currentPhone) >= 0 ? 'success' : 'danger' }
+                  ]"
+                />
 
                 <!-- 手机明细表格 - 显示单个手机的完整信息 -->
                 <div class="batch-details-table">
@@ -1340,17 +1245,14 @@
                 </div>
 
                 <!-- 打款信息卡片 -->
-                <div class="details-info payment-form-cards mt-5 hide-in-capture">
+                <div class="details-info payment-form-cards tf-form-layout tf-form-grid mt-5 hide-in-capture">
                   <div class="payment-form-heading">
                     <span class="payment-form-heading-icon"><i class="fas fa-pen-to-square" /></span>
-                    <span>
-                      <strong>打款信息</strong>
-                      <small>确认本次付款记录</small>
-                    </span>
+                    <strong>打款信息</strong>
                   </div>
                   <div
                     v-if="canViewPaymentField('payment_method')"
-                    class="info-row payment-method-row"
+                    class="info-row form-group payment-method-row"
                   >
                     <label><i class="fas fa-credit-card" />打款方式</label>
                     <PaymentMethodSelect
@@ -1363,11 +1265,12 @@
                   </div>
                   <div
                     v-if="canViewPaymentField('payment_time')"
-                    class="info-row payment-time-row"
+                    class="info-row form-group payment-time-row"
                   >
                     <label><i class="fas fa-calendar-day" />打款时间</label>
                     <el-date-picker
                       v-model="paymentForm.payment_time"
+                      v-bind="isMobile ? mobileFormDatePickerProps : {}"
                       type="date"
                       placeholder="选择打款时间"
                       :format="TIME_FORMATS.DATE"
@@ -1378,7 +1281,7 @@
                   </div>
                   <div
                     v-if="canViewPaymentField('remarks')"
-                    class="info-row payment-remarks-row"
+                    class="info-row form-group payment-remarks-row tf-form-field--wide"
                   >
                     <label><i class="fas fa-note-sticky" />备注</label>
                     <el-input
@@ -1389,18 +1292,6 @@
                       placeholder="填写本次打款备注（可选）"
                       class="form-control payment-remarks-input tf-textarea"
                       :disabled="!canEditPaymentField('remarks')"
-                    />
-                  </div>
-                  <div
-                    v-if="canViewPaymentField('payment_operator')"
-                    class="info-row payment-operator-row"
-                  >
-                    <label><i class="fas fa-user-check" />打款人</label>
-                    <el-input
-                      v-model="paymentForm.payment_operator"
-                      placeholder="打款人"
-                      class="form-control el-input-form-control w-36"
-                      readonly
                     />
                   </div>
                 </div>
@@ -1449,101 +1340,26 @@
                 ref="paymentDetailsForCapture"
                 class="payment-details"
               >
-                <!-- 批次信息 -->
-                <div
-                  class="details-info payment-summary-cards payment-batch-summary-cards"
-                >
-                  <div
-                    v-if="canViewPaymentField('supplier_name')"
-                    class="info-row batch-summary-supplier"
-                  >
-                    <label><i class="fas fa-truck-loading" />供应商</label>
-                    <span>{{ paymentDetails.supplier_name }}</span>
-                  </div>
-                  <div
-                    v-if="canViewPaymentField('payment_time')"
-                    class="info-row batch-summary-time"
-                  >
-                    <label><i class="fas fa-clock" />打款时间</label>
-                    <el-tooltip
-                      :content="`完整时间：${formatDateTimeBeijing(paymentDetails.payment_time)}`"
-                      placement="top"
-                      :disabled="!paymentDetails.payment_time"
-                    >
-                      <span class="payment-summary-time">
-                        {{ formatDateBeijing(paymentDetails.payment_time) }}
-                      </span>
-                    </el-tooltip>
-                  </div>
-                  <div
-                    v-if="canViewPaymentField('remarks')"
-                    class="info-row batch-summary-remarks"
-                  >
-                    <label><i class="fas fa-note-sticky" />备注</label>
-                    <span>{{ paymentDetails.payment_remarks || '-' }}</span>
-                  </div>
-                  <div
-                    v-if="canViewPaymentField('payment_method')"
-                    class="info-row batch-summary-method"
-                  >
-                    <label><i class="fas fa-credit-card" />支付方式</label>
-                    <span class="highlight">{{ getPaymentMethodLabel(paymentDetails.payment_method) }}</span>
-                  </div>
-                  <div
-                    v-if="canViewPaymentField('payment_operator')"
-                    class="info-row batch-summary-operator"
-                  >
-                    <label><i class="fas fa-user-check" />打款人</label>
-                    <span class="highlight">{{ paymentDetails.payment_operator || '-' }}</span>
-                  </div>
-                  <div
-                    v-if="paymentDetails.phones.length"
-                    class="info-row batch-summary-count"
-                  >
-                    <label><i class="fas fa-mobile-alt" />手机数量</label>
-                    <span class="highlight">{{ paymentDetails.phones?.length || 0 }} 台</span>
-                  </div>
-                  <div
-                    v-if="paymentDetails.phones.length && canViewPaymentField('purchase_cost')"
-                    class="info-row batch-summary-cost"
-                  >
-                    <label><i class="fas fa-coins" />总成本</label>
-                    <span class="amount">¥{{ formatAmount(paymentDetails.total_cost) }}</span>
-                  </div>
-                  <div
-                    v-if="paymentDetails.accessories.length"
-                    class="info-row batch-summary-accessory-count"
-                  >
-                    <label><i class="fas fa-boxes-stacked" />商品采购单</label>
-                    <span class="highlight">{{ paymentDetails.accessories.length }} 单</span>
-                  </div>
-                  <div
-                    v-if="paymentDetails.accessories.length && canViewPaymentField('purchase_cost')"
-                    class="info-row batch-summary-accessory-cost"
-                  >
-                    <label><i class="fas fa-coins" />商品货款</label>
-                    <span class="amount">¥{{ formatAmount(paymentDetails.total_accessory_cost) }}</span>
-                  </div>
-                  <div
-                    v-if="canViewPaymentField('sale_price')"
-                    class="info-row batch-summary-sales hide-in-capture"
-                  >
-                    <label><i class="fas fa-tags" />总销售</label>
-                    <span class="amount">¥{{ formatAmount(paymentDetails.total_sale) }}</span>
-                  </div>
-                  <div
-                    v-if="canViewPaymentField('profit')"
-                    :class="[
-                      'info-row batch-summary-profit hide-in-capture',
-                      paymentDetails.total_profit >= 0 ? 'is-positive' : 'is-negative'
-                    ]"
-                  >
-                    <label><i class="fas fa-chart-line" />总利润</label>
-                    <span :class="['amount', 'profit-value', paymentDetails.total_profit >= 0 ? 'profit-positive' : 'profit-negative']">
-                      ¥{{ formatAmount(paymentDetails.total_profit) }}
-                    </span>
-                  </div>
-                </div>
+                <SettlementSummary
+                  :items="[
+                    { label: '供应商', value: paymentDetails.supplier_name || '-', visible: canViewPaymentField('supplier_name'), tone: 'reference' },
+                    {
+                      label: '打款时间',
+                      value: formatDateBeijing(paymentDetails.payment_time),
+                      visible: canViewPaymentField('payment_time'),
+                      title: paymentDetails.payment_time ? `完整时间：${formatDateTimeBeijing(paymentDetails.payment_time)}` : undefined
+                    },
+                    { label: '支付方式', value: getPaymentMethodLabel(paymentDetails.payment_method), visible: canViewPaymentField('payment_method') },
+                    { label: '打款人', value: paymentDetails.payment_operator || '-', visible: canViewPaymentField('payment_operator') },
+                    { label: '手机数量', value: paymentDetails.phones.length + ' 台', visible: paymentDetails.phones.length > 0, tone: 'count' },
+                    { label: '总成本', value: '¥' + formatAmount(paymentDetails.total_cost), visible: paymentDetails.phones.length > 0 && canViewPaymentField('purchase_cost'), tone: 'amount' },
+                    { label: '商品采购单', value: paymentDetails.accessories.length + ' 单', visible: paymentDetails.accessories.length > 0, tone: 'count' },
+                    { label: '商品货款', value: '¥' + formatAmount(paymentDetails.total_accessory_cost), visible: paymentDetails.accessories.length > 0 && canViewPaymentField('purchase_cost'), tone: 'amount' },
+                    { label: '总销售', value: '¥' + formatAmount(paymentDetails.total_sale), visible: canViewPaymentField('sale_price'), internal: true, tone: 'amount' },
+                    { label: '总利润', value: '¥' + formatAmount(paymentDetails.total_profit), visible: canViewPaymentField('profit'), internal: true, tone: paymentDetails.total_profit >= 0 ? 'success' : 'danger' }
+                  ]"
+                  :remarks="canViewPaymentField('remarks') ? paymentDetails.payment_remarks || '-' : undefined"
+                />
 
                 <!-- 手机明细表格 -->
                 <div
@@ -1716,10 +1532,10 @@
 
                 <section
                   v-if="paymentDetails.accessories.length"
-                  class="unified-accessory-detail-card"
+                  class="payment-accessory-details"
                   aria-label="商品货款明细"
                 >
-                  <div class="unified-accessory-detail-heading">
+                  <div class="payment-accessory-details-heading">
                     <strong>商品货款明细</strong>
                     <span v-if="canViewPaymentField('purchase_cost')">¥{{ formatAmount(paymentDetails.total_accessory_cost) }}</span>
                   </div>
@@ -1847,30 +1663,13 @@
               :close-on-click-modal="false"
             >
               <div class="edit-payment-dialog">
-                <!-- 手机信息 - 统一使用和批次详情一样的卡片样式 -->
-                <div class="details-info payment-summary-cards payment-summary-cards-edit">
-                  <div
-                    v-if="canViewPaymentField('imei')"
-                    class="info-row summary-item summary-item-imei"
-                  >
-                    <label>IMEI:</label>
-                    <span class="imei-number">{{ editingPhone?.imei || '-' }}</span>
-                  </div>
-                  <div
-                    v-if="canViewPaymentField('model_name')"
-                    class="info-row summary-item summary-item-model"
-                  >
-                    <label>型号:</label>
-                    <span>{{ editingPhone?.full_model_name || editingPhone?.model_name || '-' }}</span>
-                  </div>
-                  <div
-                    v-if="canViewPaymentField('purchase_cost')"
-                    class="info-row summary-item summary-item-cost"
-                  >
-                    <label>进价:</label>
-                    <span class="amount">¥{{ formatAmount(editingPhone?.purchase_cost) }}</span>
-                  </div>
-                </div>
+                <SettlementSummary
+                  :items="[
+                    { label: 'IMEI', value: editingPhone?.imei || '-', visible: canViewPaymentField('imei'), tone: 'reference' },
+                    { label: '型号', value: editingPhone?.full_model_name || editingPhone?.model_name || '-', visible: canViewPaymentField('model_name') },
+                    { label: '进价', value: '¥' + formatAmount(editingPhone?.purchase_cost), visible: canViewPaymentField('purchase_cost'), tone: 'amount' }
+                  ]"
+                />
 
                 <el-form
                   class="tf-form-layout tf-form-grid"
@@ -1897,6 +1696,7 @@
                   >
                     <el-date-picker
                       v-model="editPaymentForm.payment_time"
+                      v-bind="isMobile ? mobileFormDatePickerProps : {}"
                       type="datetime"
                       placeholder="选择打款时间"
                       :format="TIME_FORMATS.DATETIME"
@@ -1980,13 +1780,13 @@ import { useImportExport } from '@/composables/useImportExport'
 import { usePagePermissions } from '@/composables/usePagePermissions'
 import { fieldPermissions, shouldShowActionColumn } from '@/composables/useFieldPermissions'
 import { useMobile } from '@/composables/mobile'
+import { mobileFormDatePickerProps } from '@/utils/element-plus-defaults'
 import { useLoadingState } from '@/composables'
-import { useAuthStore } from '@/stores/auth'
 import Pagination from '@/components/Pagination.vue'
 import DateRangePicker from '@/components/DateRangePicker.vue'
 import UnifiedSearchPanel from '@/components/search/UnifiedSearchPanel.vue'
 import ImportExportActions from '@/components/business/ImportExportActions.vue'
-import { PaymentMethodSelect } from '@/components/payment'
+import { PaymentMethodSelect, SettlementSummary } from '@/components/payment'
 import TableLoadingRow from '@/components/TableLoadingRow.vue'
 import { PageHeader, PermissionGate } from '@/components/base'
 import { TimeUtil, TIME_FORMATS } from '@/utils/time'
@@ -2004,7 +1804,6 @@ const _router = useRouter()
 const { success, error, warning, info } = useNotification()
 const refreshing = ref(false)
 const pageRefreshing = computed(() => businessMode.value === 'phones' ? refreshing.value : !!accessoryPurchases.value?.loading)
-const authStore = useAuthStore()
 const { isMobile } = useMobile()
 const { exportFile, saveBlobFile, buildDateFilename } = useImportExport()
 const { init: initFieldPermissions } = fieldPermissions
@@ -2358,7 +2157,7 @@ const getErrorMessage = (err: unknown, fallback: string): string => {
   return fallback
 }
 
-const { loading } = useLoadingState()
+const { loading } = useLoadingState(true)
 const { loading: submitting } = useLoadingState()
 const removingPayment = ref(false)
 const savingImage = ref(false)
@@ -2634,18 +2433,9 @@ const newRequestKey = () => [...crypto.getRandomValues(new Uint8Array(16))]
   .map(value => value.toString(16).padStart(2, '0'))
   .join('')
 
-// 获取当前用户显示名称（工号对应的姓名）
-const getCurrentUserDisplayName = () => {
-  const user = authStore.user
-  if (!user) return ''
-  // 优先使用name（工号对应的姓名），如果没有则使用username（工号）
-  return user.name || user.username || ''
-}
-
 const paymentForm = reactive({
   payment_method: 'bank_transfer',
   payment_time: getCurrentBeijingDate(),
-  payment_operator: getCurrentUserDisplayName(),
   payment_remarks: ''
 })
 
@@ -2815,13 +2605,11 @@ watch(selectedPhoneSupplierIds, supplierIds => {
   if (batchAccessories.value.length && batchAccessorySupplierId.value !== supplierIds[0]) clearBatchAccessories()
 })
 
-const loadStatistics = async (showLoadingState = true) => {
+const loadStatistics = async () => {
   try {
-    if (showLoadingState) {
-      loading.value = true
-    }
     // 总是获取所有供应商的统计数据（不传 supplier_id），用于下拉框和卡片数据
     const response = await unifiedApi.get('/supplier-payments/statistics', {
+      showLoading: false,
       params: {
         sale_status: canViewPaymentField('sale_status') ? filters.sale_status : 'all'
       }
@@ -2837,10 +2625,6 @@ const loadStatistics = async (showLoadingState = true) => {
     }
     logger.error('加载统计数据失败:', err)
     error('加载统计数据失败')
-  } finally {
-    if (showLoadingState) {
-      loading.value = false
-    }
   }
 }
 
@@ -3130,8 +2914,7 @@ const handleSinglePaymentSubmit = async () => {
 
     const response = await unifiedApi.post(`/supplier-payments/${phone.id}/payment`, {
       ...paymentForm,
-      payment_time: normalizePaymentDateTime(paymentForm.payment_time),
-      payment_remarks: paymentForm.payment_remarks
+      payment_time: normalizePaymentDateTime(paymentForm.payment_time)
     }) as SupplierPaymentApiResponse<unknown>
 
     if (response.success) {
@@ -3468,8 +3251,7 @@ const handleBatchPayment = async () => {
       response = await unifiedApi.post('/supplier-payments/batch-payment', {
         phone_ids: selectedPhones.value,
         ...paymentForm,
-        payment_time: paymentTime,
-        payment_remarks: paymentForm.payment_remarks
+        payment_time: paymentTime
       })
     }
 
@@ -3568,7 +3350,7 @@ const refreshData = async (options: { showSuccess?: boolean } = {}) => {
     unifiedApi.clearCache('/payments')
     await Promise.all([
       loadSummaryStatistics(),
-      loadStatistics(false),
+      loadStatistics(),
       loadPhones(false)
     ])
     if (showSuccess) {
@@ -3676,6 +3458,7 @@ const getPaymentTimeStyle = (phone: SupplierPaymentPhone): Record<string, string
 
 onMounted(async () => {
   if (!canView.value) {
+    loading.value = false
     return
   }
 
@@ -3733,70 +3516,23 @@ usePageShortcuts('/payments', {
   }
 }
 
-.payment-summary-time {
-  cursor: help;
-  text-decoration: underline dotted;
-  text-underline-offset: 3px;
+.batch-payment-accessory-button.el-button {
+  flex: none;
+  margin-inline-start: auto;
 }
 
-.supplier-phone-payments-detail-dialog .payment-details .details-info.payment-summary-cards.payment-batch-summary-cards {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-}
-
-.supplier-phone-payments-detail-dialog .payment-details .details-info.payment-summary-cards.payment-batch-summary-cards > .info-row:first-child {
-  grid-column: auto;
-}
-
-.supplier-phone-payments-detail-dialog .payment-details .details-info.payment-summary-cards.payment-batch-summary-cards > .batch-summary-remarks {
-  grid-column: 1 / -1;
-  order: 9;
-}
-
-.batch-accessory-toolbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--tf-space-3);
-  padding: var(--tf-space-3);
-  border: 1px solid var(--tf-color-border-element);
-  border-radius: var(--tf-radius-compact);
-  background: var(--tf-color-slate-50);
-}
-
-.batch-accessory-selection-summary {
-  margin-left: var(--tf-space-2);
-  color: var(--tf-color-slate-500);
-}
-
-.batch-accessory-selection {
+.payment-details > .payment-accessory-details {
   min-width: 0;
   padding: var(--tf-space-3);
   border: 1px solid var(--tf-color-border-element);
   border-radius: var(--tf-radius-compact);
 }
 
-.batch-accessory-selection-heading {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--tf-space-2);
-  margin-bottom: var(--tf-space-3);
+.payment-details > .batch-details-table + .payment-accessory-details {
+  margin-block-start: var(--tf-space-4);
 }
 
-.batch-accessory-selection-heading span {
-  color: var(--tf-color-slate-500);
-  font-size: var(--tf-font-caption);
-}
-
-.supplier-phone-payments-detail-dialog .unified-accessory-detail-card {
-  margin-top: var(--tf-space-4);
-  padding: var(--tf-space-3);
-  border: 1px solid var(--tf-color-border-element);
-  border-radius: var(--tf-radius-compact);
-}
-
-.supplier-phone-payments-detail-dialog .unified-accessory-detail-heading {
+.payment-accessory-details-heading {
   display: flex;
   justify-content: space-between;
   gap: var(--tf-space-2);
@@ -3805,22 +3541,10 @@ usePageShortcuts('/payments', {
 }
 
 @media (max-width: 767px) {
-  .batch-accessory-toolbar,
-  .batch-accessory-selection-heading {
-    align-items: flex-start;
-    flex-direction: column;
+  .payment-details .payment-form-heading {
+    gap: var(--tf-space-2);
   }
 
-  .supplier-phone-payments-detail-dialog .payment-details .details-info.payment-summary-cards.payment-batch-summary-cards {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-}
-
-@media (min-width: 481px) and (max-width: 767px) {
-  .supplier-phone-payments-detail-dialog .payment-details .details-info.payment-summary-cards.payment-batch-summary-cards {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-  }
 }
 
 </style>

@@ -14,6 +14,7 @@
           <UnifiedSearchPanel
             :expanded="searchExpanded"
             :loading="isLoading"
+            :show-loading="false"
             @update:expanded="searchExpanded = $event"
             @search="handleSearch"
             @reset="clearFilters"

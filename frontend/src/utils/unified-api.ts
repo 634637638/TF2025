@@ -9,10 +9,10 @@ import { getPermissionActionMeta } from '@/config/permission-actions'
 import { PermissionMapper } from './permissionMapper'
 import { globalErrorLogger } from './error-logger'
 import { ErrorLevel, ErrorType } from './error-boundary'
-import { clearPersistedAuthData, setBackendDisconnectedState } from './auth-session'
+import { clearPersistedAuthData, H5_SESSION_EXPIRED_EVENT, setBackendDisconnectedState } from './auth-session'
 import { showElementError, showElementNotification, showElementSuccess, showElementWarning } from './element-feedback'
 import { storage } from '@/services/storage'
-import { AUTH_STORAGE_KEYS, CACHE_STORAGE_KEYS, ROUTER_STORAGE_KEYS, SECURITY_STORAGE_KEYS } from '@/constants/storage'
+import { AUTH_STORAGE_KEYS, CACHE_STORAGE_KEYS, H5_STORAGE_KEYS, ROUTER_STORAGE_KEYS, SECURITY_STORAGE_KEYS } from '@/constants/storage'
 import type { ApiResponse } from '@/types'
 import logger from '@/utils/logger'
 import { clearCache as clearPageCache } from '@/composables/usePageCache'
@@ -317,11 +317,10 @@ class UnifiedApiManager {
       throw error
     }
 
-    const isInvalidInventoryQueryPassword =
-      error.response?.status === 401 &&
-      this.normalizeApiPath(requestConfig?.url || '') === '/screen-lock/verify-inventory-query'
-
-    if (isInvalidInventoryQueryPassword) {
+    const path = this.normalizeApiPath(requestConfig?.url || '')
+    if (error.response?.status === 401 && (
+      path === '/screen-lock/verify-inventory-query' || this.handleH5SessionExpired(path, requestConfig)
+    )) {
       if (metadata) {
         this.recordPerformance(metadata, Date.now() - metadata.startTime, error.response?.status || 0)
       }
@@ -373,6 +372,22 @@ class UnifiedApiManager {
     }
 
     return Promise.reject(error)
+  }
+
+  private handleH5SessionExpired(path: string, config?: RequestConfig): boolean {
+    if (!path.startsWith('/public/auth/') || /\/(?:login|register|logout)\/?$/.test(path)) return false
+
+    const authorization = AxiosHeaders.from(config?.headers as RawAxiosHeaders | AxiosHeaders | undefined).get('Authorization')
+    const currentToken = storage.getH5AuthToken()
+    // 并发的旧 401 不清理新会话，也不重复触发登录跳转。
+    const matchesSession = currentToken
+      ? authorization === `Bearer ${currentToken}`
+      : !authorization && storage.has(H5_STORAGE_KEYS.AUTH_USER, 'session')
+    if (matchesSession) {
+      storage.clearH5Auth()
+      window.dispatchEvent(new Event(H5_SESSION_EXPIRED_EVENT))
+    }
+    return true
   }
 
   /**
@@ -432,7 +447,8 @@ class UnifiedApiManager {
     const isRefreshRequest = requestUrl.includes('/auth/refresh')
     const isAuthRequest = requestUrl.includes('/auth/login') || requestUrl.includes('/auth/logout')
 
-    if (status !== 401 || requestConfig._retry || isRefreshRequest || isAuthRequest) {
+    if (status !== 401 || requestConfig._retry || isRefreshRequest || isAuthRequest ||
+      this.normalizeApiPath(requestUrl).startsWith('/public/auth/')) {
       return null
     }
 
@@ -671,7 +687,7 @@ class UnifiedApiManager {
   private addAuthHeaders(config: RequestConfig): void {
     const headers = AxiosHeaders.from(config.headers as RawAxiosHeaders | AxiosHeaders | undefined)
     config.headers = headers
-    const urlPath = config.url || ''
+    const urlPath = this.normalizeApiPath(config.url || '')
     const isH5AuthApi = urlPath.startsWith('/public/auth/')
     const isH5AuthAnonymousApi = isH5AuthApi && (
       urlPath.endsWith('/login') ||

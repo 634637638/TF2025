@@ -55,8 +55,7 @@
       </el-button>
       <el-button
         class="tf-button--refresh"
-        :loading="loading"
-        :disabled="busy"
+        :disabled="loading || busy"
         @click="load()"
       >
         <i class="fas fa-sync-alt" />
@@ -200,6 +199,11 @@
             :description="emptyDescription"
             size="compact"
           />
+          <TableLoadingRow
+            v-else
+            mode="block"
+            text="正在读取云盘文件列表..."
+          />
         </template>
       </el-table>
       <RecordDetailDialog
@@ -263,8 +267,7 @@
     >
       <el-button
         class="tf-button--neutral"
-        :loading="loading"
-        :disabled="busy"
+        :disabled="loading || busy"
         @click="load(true)"
       >
         加载更多
@@ -324,6 +327,7 @@
 
 <script setup lang="ts">
 import { useMobile } from '@/composables/mobile'
+import TableLoadingRow from '@/components/TableLoadingRow.vue'
 import { useMobileTableDetail } from '@/composables/useMobileTableDetail'
 import type { RecordDetailField } from '@/types/component'
 import { computed, onMounted, ref, watch } from 'vue'

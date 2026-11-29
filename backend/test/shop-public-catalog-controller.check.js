@@ -4,7 +4,9 @@ const test = require('node:test')
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const path = require('node:path')
+const { DatabaseSync } = require('node:sqlite')
 const ShopPublicCatalogController = require('../src/controllers/shop-public-catalog.controller')
+const ShopPublicService = require('../src/services/shop-public.service')
 
 const response = () => ({
   status(code) { this.statusCode = code; return this },
@@ -155,6 +157,43 @@ test('public shop catalog controller preserves include_empty and brand_id query 
   ])
 })
 
+test('商城公开品牌仅展示启用的手机品牌，首页包含无库存品牌', async t => {
+  const database = new DatabaseSync(':memory:')
+  t.after(() => database.close())
+  database.exec(`
+    CREATE TABLE brands (id INTEGER PRIMARY KEY, name TEXT, sort_order INTEGER, status INTEGER, business_scope TEXT);
+    CREATE TABLE phones (id INTEGER PRIMARY KEY, brand_id INTEGER, status TEXT);
+    INSERT INTO brands VALUES
+      (1, '启用手机品牌', 2, 1, 'phone'),
+      (2, '启用无库存品牌', 1, 1, 'both'),
+      (3, '停用有库存品牌', 3, 0, 'phone'),
+      (4, '停用无库存品牌', 4, 0, 'both'),
+      (5, '配件专属品牌', 5, 1, 'accessory'),
+      (6, '未标记启用品牌', 6, NULL, 'phone');
+    INSERT INTO phones VALUES (1, 1, 'in_stock'), (2, 2, 'sold'), (3, 3, 'in_stock'), (4, 5, 'in_stock');
+  `)
+  const service = new ShopPublicService({
+    database: {
+      getDatabase: () => ({ query: async sql => [database.prepare(sql).all()] })
+    }
+  })
+  const controller = new ShopPublicCatalogController({ service })
+
+  const readBrands = async query => {
+    const res = response()
+    await controller.getBrands({ query }, res)
+    assert.equal(res.statusCode, 200)
+    return res.body.data.map(brand => [brand.id, brand.product_count])
+  }
+
+  assert.deepEqual(await readBrands({ include_empty: 'true' }), [[2, 0], [1, 1]])
+  assert.deepEqual(await readBrands({}), [[1, 1]])
+
+  database.exec('UPDATE brands SET status = 0 WHERE id = 1; UPDATE brands SET status = 1 WHERE id = 3;')
+  assert.deepEqual(await readBrands({ include_empty: 'true' }), [[2, 0], [3, 1]])
+  assert.deepEqual(await readBrands({}), [[3, 1]])
+})
+
 test('public shop product controllers preserve detail, image and template list contracts', async () => {
   const calls = []
   const controller = new ShopPublicCatalogController({
@@ -217,7 +256,7 @@ test('public product list controllers preserve filters, pagination and response 
     is_new: '1', search: 'phone', sort: 'price', order: 'ASC'
   } }, products)
   await controller.getAggregatedProducts({ query: {
-    page: '2', page_size: '10', brand_id: '3', model_id: '4', color_id: '5', is_new: 'true', search: 'phone'
+    page: '2', page_size: '10', brand_id: '3', model_id: '4', color_id: '5', memory_id: '6', is_new: 'true', search: 'phone'
   } }, aggregate)
   await controller.searchProducts({ params: { keyword: 'iphone' }, query: { page: '2', page_size: '10' } }, search)
 
@@ -227,7 +266,7 @@ test('public product list controllers preserve filters, pagination and response 
       is_new: true, search: 'phone', sort: 'price', order: 'ASC'
     }],
     ['aggregate', {
-      page: 2, page_size: 10, brand_id: 3, model_id: 4, color_id: 5, is_new: true, search: 'phone'
+      page: 2, page_size: 10, brand_id: 3, model_id: 4, color_id: 5, memory_id: 6, is_new: true, search: 'phone'
     }],
     ['search', 'iphone', { page: 2, page_size: 10 }]
   ])
@@ -240,6 +279,78 @@ test('public product list controllers preserve filters, pagination and response 
     })
     assert.ok(Number.isFinite(Date.parse(res.body.timestamp)))
   }
+})
+
+test('聚合商品按容量筛选全新模板和二手机，并在分页前过滤', async t => {
+  const database = new DatabaseSync(':memory:')
+  t.after(() => database.close())
+  database.function('JSON_LENGTH', value => value === null ? null : JSON.parse(value).length)
+  database.function('JSON_CONTAINS', (document, value) => document === null ? null : Number(JSON.parse(document).includes(JSON.parse(value))))
+  database.exec(`
+    CREATE TABLE brands (id, name);
+    CREATE TABLE models (id, name);
+    CREATE TABLE colors (id, name);
+    CREATE TABLE memories (id, size);
+    CREATE TABLE H5_product (phone_id, is_published, sale_price);
+    CREATE TABLE H5_newimages (template_id, is_primary, image_url);
+    CREATE TABLE h5_images (phone_id, is_primary, image_url);
+    CREATE TABLE H5_newtemplates (id, brand_id, model_id, color_id, is_active, is_published, memory_ids, price_markup, price_markup_type);
+    CREATE TABLE price_list (brand_id, model_id, color_id, memory_id, wholesale_price);
+    CREATE TABLE phones (id, brand_id, model_id, color_id, memory_id, is_new, status, sale_price);
+    INSERT INTO brands VALUES (1, '品牌');
+    INSERT INTO colors VALUES (1, '黑色');
+    INSERT INTO memories VALUES (7, '512GB'), (8, '256GB');
+    INSERT INTO models VALUES (1, 'A'), (2, 'B'), (3, 'C'), (4, 'D'), (5, 'E'), (6, 'F'), (7, 'G'), (8, 'H');
+    INSERT INTO H5_newtemplates VALUES
+      (101, 1, 1, 1, 1, 1, '[7]', 0, NULL),
+      (102, 1, 2, 1, 1, 1, '[8]', 0, NULL),
+      (103, 1, 3, 1, 1, 1, NULL, 0, NULL),
+      (104, 1, 4, 1, 1, 1, '[]', 0, NULL),
+      (105, 1, 5, 1, 1, 1, NULL, 0, NULL),
+      (106, 1, 6, 1, 1, 0, '[7]', 0, NULL),
+      (107, 1, 7, 1, 1, 1, '["7"]', 0, NULL),
+      (108, 1, 8, 1, 1, 1, NULL, 0, NULL);
+    INSERT INTO price_list VALUES (1, 2, 1, 7, 1000), (1, 3, 1, 7, 1000);
+    INSERT INTO phones VALUES
+      (201, 1, 1, 1, 7, 0, 'in_stock', 500),
+      (202, 1, 2, 1, 8, 0, 'in_stock', 500),
+      (203, 1, 4, 1, 7, 1, 'in_stock', 1000),
+      (204, 1, 5, 1, 7, 1, 'sold', 1000),
+      (205, 1, 3, 1, 7, 0, 'in_stock', 500),
+      (206, 1, 8, 1, 7, 1, 'in_stock', 1000);
+    INSERT INTO H5_product VALUES (205, 0, 500), (206, 0, 1000);
+  `)
+  const connection = {
+    async query(sql, params = []) {
+      if (sql.includes('as total_new') || sql.includes("b.name LIKE '%iPhone%'")) return [[]]
+      // SQLite 的复合查询需要外层 SELECT 才能按表达式排序。
+      if (sql.includes('UNION ALL')) {
+        const order = sql.lastIndexOf('ORDER BY')
+        sql = `SELECT * FROM (${sql.slice(0, order)}) AS products ${sql.slice(order)}`
+      }
+      return [database.prepare(sql.replaceAll('"in_stock"', "'in_stock'")).all(...params)]
+    }
+  }
+  const service = new ShopPublicService({ database: { getDatabase: () => connection } })
+  const controller = new ShopPublicCatalogController({ service })
+  const list = async query => {
+    const res = response()
+    await controller.getAggregatedProducts({ query }, res)
+    assert.equal(res.statusCode, 200)
+    return res.body
+  }
+  const ids = body => body.data.map(product => product.template_id ?? product.phone_id).sort((a, b) => a - b)
+
+  assert.deepEqual(ids(await list({ memory_id: '7' })), [101, 103, 104, 107, 201])
+  assert.deepEqual(ids(await list({ memory_id: '7', is_new: 'true' })), [101, 103, 104, 107])
+  assert.deepEqual(ids(await list({ memory_id: '7', is_new: 'false' })), [201])
+  assert.deepEqual(ids(await list({ memory_id: '8' })), [102, 202])
+  assert.deepEqual(ids(await list({})), [101, 102, 103, 104, 105, 107, 108, 201, 202])
+  assert.equal((await list({ memory_id: '7', page_size: '1' })).pagination.total, 5)
+
+  const invalid = response()
+  await controller.getAggregatedProducts({ query: { memory_id: '7GB' } }, invalid)
+  assert.equal(invalid.statusCode, 400)
 })
 
 test('public stock distribution validates required filters and preserves its response', async () => {

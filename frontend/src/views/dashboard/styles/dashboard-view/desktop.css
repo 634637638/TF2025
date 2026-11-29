@@ -229,7 +229,8 @@
   color: var(--tf-color-blue-material-500);
 }
 
-.activity-icon.preorder {
+.activity-icon.preorder,
+.activity-icon.attendance {
   background: var(--tf-color-purple-50);
   color: var(--tf-color-purple-material);
 }

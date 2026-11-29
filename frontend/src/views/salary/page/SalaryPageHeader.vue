@@ -24,12 +24,11 @@
       <el-button
         class="tf-button--refresh"
         type="info"
-        :loading="refreshing"
         :disabled="refreshing"
         @click="emit('refresh')"
       >
         <i class="fas fa-sync-alt" />
-        <span>{{ refreshing ? '刷新中...' : '刷新' }}</span>
+        <span>刷新</span>
       </el-button>
     </template>
   </PageHeader>

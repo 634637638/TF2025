@@ -7,6 +7,7 @@ export interface TableImageOptions {
   contextClass?: string
   omitSelector?: string
   prepareClone?: (capture: HTMLElement) => void
+  widthReferenceSelector?: string
 }
 
 /** 只调整导出副本，按可见内容收紧列宽，保留页面字段权限与公共表格视觉。 */
@@ -50,6 +51,7 @@ export const createTableImage = async (source: HTMLElement, options: TableImageO
     })
     tables.forEach(table => {
       table.querySelectorAll('colgroup').forEach(group => group.remove())
+      table.style.borderSpacing = '0'
       table.style.setProperty('width', 'max-content', 'important')
       table.style.tableLayout = 'auto'
     })
@@ -63,16 +65,24 @@ export const createTableImage = async (source: HTMLElement, options: TableImageO
     const contentWidth = columnWidths.reduce((total, width) => total + width, 0)
     if (!contentWidth) throw new Error('无法读取表格尺寸')
 
-    // 独立表头、表体使用相同列宽，避免按视口拉伸或横向滚动裁切。
+    const widthReference = options.widthReferenceSelector
+      ? capture.querySelector(options.widthReferenceSelector)?.getBoundingClientRect().width ?? 0
+      : 0
+    const tableWidth = Math.max(contentWidth, Math.ceil(widthReference) - 2)
+    const extraWidth = tableWidth - contentWidth
+    const extraPerColumn = Math.floor(extraWidth / columnWidths.length)
+    const remainder = extraWidth % columnWidths.length
+
+    // 表头和表体使用相同列宽，摘要较宽时将多出的空间分给现有列。
     tables.forEach(table => {
       const group = document.createElement('colgroup')
-      columnWidths.forEach(width => {
+      columnWidths.forEach((width, index) => {
         const column = document.createElement('col')
-        column.width = String(width)
+        column.width = String(width + extraPerColumn + (index < remainder ? 1 : 0))
         group.append(column)
       })
       table.prepend(group)
-      table.style.setProperty('width', `${contentWidth}px`, 'important')
+      table.style.setProperty('width', `${tableWidth}px`, 'important')
       table.style.tableLayout = 'fixed'
     })
     cells.forEach(cell => cell.style.setProperty('width', 'auto', 'important'))
@@ -80,7 +90,7 @@ export const createTableImage = async (source: HTMLElement, options: TableImageO
     const outerWidth = ['padding-left', 'padding-right', 'border-left-width', 'border-right-width']
       .reduce((total, property) => total + (Number.parseFloat(captureStyle.getPropertyValue(property)) || 0), 0)
     capture.style.boxSizing = 'border-box'
-    capture.style.width = `${contentWidth + 2 + Math.ceil(outerWidth)}px`
+    capture.style.width = `${Math.ceil(tableWidth + 2 + outerWidth)}px`
     capture.querySelectorAll<HTMLElement>('.table-responsive').forEach(container => {
       container.style.setProperty('width', '100%', 'important')
       container.style.setProperty('max-width', 'none', 'important')

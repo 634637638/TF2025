@@ -19,7 +19,6 @@
               v-if="shouldShowActionColumn(canViewAnalyticsField('system_info.operations'), [])"
               class="tf-button--refresh"
               type="info"
-              :loading="refreshing"
               :disabled="refreshing"
               @click="refreshData"
             >

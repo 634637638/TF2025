@@ -1,4 +1,4 @@
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { flushPromises, shallowMount, type VueWrapper } from '@vue/test-utils'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import ElementPlus from 'element-plus'
@@ -13,7 +13,7 @@ import type { HomeSectionProduct, SearchProduct } from '@/api/home-sections'
 
 const mocks = vi.hoisted(() => ({
   edit: true, mobile: true, hidden: [] as string[], confirm: vi.fn(), notice: vi.fn(),
-  sections: vi.fn(), products: vi.fn(), search: vi.fn(), add: vi.fn(), remove: vi.fn(), sort: vi.fn(),
+  fields: vi.fn(), sections: vi.fn(), products: vi.fn(), search: vi.fn(), add: vi.fn(), remove: vi.fn(), sort: vi.fn(),
   dataCheck: { getStatistics: vi.fn(), checkAll: vi.fn(), deleteData: vi.fn(), mergeDuplicates: vi.fn() }
 }))
 vi.mock('@/api/home-sections', () => ({
@@ -23,13 +23,13 @@ vi.mock('@/api/home-sections', () => ({
 }))
 vi.mock('@/api/data-optimization', () => ({ dataCheckApi: mocks.dataCheck }))
 vi.mock('@/composables/mobile', () => ({ useMobile: () => ({ isMobile: computed(() => mocks.mobile) }) }))
-vi.mock('@/composables', () => ({ useLoadingState: () => ({ loading: computed({ get: () => false, set: () => {} }) }) }))
+vi.mock('@/composables', () => ({ useLoadingState: (initial = false) => ({ loading: ref(initial) }) }))
 vi.mock('@/composables/usePagePermissions', () => ({ usePagePermissions: () => ({
   canView: computed(() => true), canEdit: computed(() => mocks.edit), canDelete: computed(() => mocks.edit),
   canCreate: computed(() => mocks.edit), handleNoPermission: mocks.notice
 }) }))
 vi.mock('@/composables/useFieldPermissions', () => ({ fieldPermissions: {
-  init: async () => {}, isFieldVisible: (_module: string, field: string) => !mocks.hidden.includes(field)
+  init: mocks.fields, isFieldVisible: (_module: string, field: string) => !mocks.hidden.includes(field)
 }, shouldShowActionColumn: (_field: boolean, actions: boolean[]) => actions.some(Boolean) }))
 vi.mock('@/composables/useNotification', () => ({ useNotification: () => ({
   success: mocks.notice, error: mocks.notice, warning: mocks.notice, info: mocks.notice, confirm: mocks.confirm
@@ -46,7 +46,7 @@ const globals = () => ({ plugins: [ElementPlus], components: { RecordDetailDialo
   stubs: { RecordDetailDialog: false, MobileDialog: dialog, ElButton: button, PermissionGate: slot,
     UnifiedSearchPanel: slot, ElForm: slot, ElFormItem: slot, ElSelect: slot, ElOptionGroup: slot,
     Draggable: draggable, draggable, PageHeader: true, IconRenderer: true, Pagination: true,
-    SectionLoading: true, TableLoadingRow: true, DataEmptyState: true, ElAutocomplete: true },
+    SectionLoading: true, TableLoadingRow: true, DataEmptyState: true, ElAutocomplete: true, Image: true },
   mocks: { $getNumberColumnWidth: () => 70 }
 })
 const findButton = (wrapper: VueWrapper, label: string) => {
@@ -59,6 +59,7 @@ const product: HomeSectionProduct = { id: 7, template_id: 1, brand_id: 1, brand_
 const available: SearchProduct = { ...product, template_id: 2, price: 12, display_text: '候选商品' }
 beforeEach(() => {
   vi.clearAllMocks(); mocks.edit = true; mocks.mobile = true; mocks.hidden = []
+  mocks.fields.mockResolvedValue(undefined)
   mocks.sections.mockResolvedValue({ data: [{ id: 5, section_name: '区域', section_key: 'test', product_limit: 10, is_enabled: true }] })
   mocks.products.mockResolvedValue({ data: [{ ...product }] }); mocks.search.mockResolvedValue({ data: [{ ...available }] })
   mocks.confirm.mockResolvedValue(true); mocks.add.mockResolvedValue({ success: true }); mocks.remove.mockResolvedValue({ success: true })
@@ -67,6 +68,37 @@ beforeEach(() => {
     duplicates: [{ key: '演示品牌', primary: { id: 1, name: '演示品牌' }, duplicates: [{ id: 2, name: '演示品牌' }], count: 2 }] } } } })
 })
 afterEach(() => wrappers.splice(0).forEach(wrapper => wrapper.unmount()))
+
+it('首次进入首页推荐时，等待字段和列表期间只显示加载，失败后可重试到正常空状态', async () => {
+  let finishFields!: () => void
+  let failSections!: (_error: Error) => void
+  mocks.fields.mockReturnValueOnce(new Promise<void>(resolve => { finishFields = resolve }))
+  mocks.sections.mockReturnValueOnce(new Promise((_, reject) => { failSections = reject }))
+  const wrapper = shallowMount(HomeSections, { global: globals() })
+  wrappers.push(wrapper)
+
+  expect(wrapper.findAllComponents({ name: 'SectionLoading' })).toHaveLength(1)
+  expect(wrapper.findComponent({ name: 'DataEmptyState' }).exists()).toBe(false)
+  expect(mocks.sections).not.toHaveBeenCalled()
+
+  finishFields()
+  await flushPromises()
+  expect(mocks.sections).toHaveBeenCalledOnce()
+  expect(wrapper.findAllComponents({ name: 'SectionLoading' })).toHaveLength(1)
+  expect(wrapper.findComponent({ name: 'DataEmptyState' }).exists()).toBe(false)
+
+  failSections(new Error('隔离请求失败'))
+  await flushPromises()
+  expect(wrapper.findComponent({ name: 'SectionLoading' }).exists()).toBe(false)
+  const errorState = wrapper.getComponent({ name: 'DataEmptyState' })
+  expect(errorState.attributes('state')).toBe('error')
+  expect(errorState.attributes('action-text')).toBe('重试')
+
+  mocks.sections.mockResolvedValueOnce({ success: true, data: [] })
+  errorState.vm.$emit('action')
+  await flushPromises()
+  expect(wrapper.getComponent({ name: 'DataEmptyState' }).attributes('state')).toBe('empty')
+})
 
 const home = async () => {
   const wrapper = shallowMount(HomeSections, { global: globals(), attachTo: document.body }); wrappers.push(wrapper)

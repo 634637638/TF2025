@@ -141,9 +141,23 @@
     background: linear-gradient(135deg, var(--tf-color-amber-surface) 0%, var(--color-bg-white) 100%);
     border-left-color: var(--tf-color-orange-material-500);
 
+    .price-label {
+      flex: none;
+    }
+
+    .price-values {
+      flex-wrap: wrap;
+      gap: var(--tf-space-1) var(--tf-space-2);
+    }
+
     .price-value.inquire {
       font-size: var(--tf-type-scale-24);
       color: var(--tf-color-orange-material-500);
+    }
+
+    .inquiry-phone {
+      text-decoration: none;
+      white-space: nowrap;
     }
   }
 }

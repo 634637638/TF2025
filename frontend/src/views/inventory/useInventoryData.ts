@@ -79,7 +79,8 @@ export const useInventoryData = ({
 }: UseInventoryDataOptions) => {
   let statsRequestId = 0
   // 列表刷新只锁定库存表格，不能使用全局 LoadingStore 遮罩整个页面。
-  const tableLoading = ref(false)
+  const tableLoading = ref(true)
+  const listLoadFailed = ref(false)
 
   const clearStats = () => {
     // Invalidate an in-flight request so stale statistics cannot overwrite a
@@ -150,6 +151,7 @@ export const useInventoryData = ({
   ) => {
     const { showLoadingState = true, useCache = true } = options
     if (showLoadingState) tableLoading.value = true
+    listLoadFailed.value = false
 
     try {
       const params: Record<string, unknown> = {
@@ -188,6 +190,7 @@ export const useInventoryData = ({
 
       const response = await api.get('/inventory/list', { params, useCache })
       if (!response.success) {
+        listLoadFailed.value = true
         onError(response.message || '获取库存数据失败')
         inventory.value = []
         pagination.total = 0
@@ -241,6 +244,7 @@ export const useInventoryData = ({
       void updateStats(params)
     } catch (error) {
       logger.error('获取库存数据失败:', error)
+      listLoadFailed.value = true
       const status = readErrorStatus(error)
       if (status === 403) onError('权限不足，无法访问库存数据')
       else if (status === 401) onError('登录已过期，请重新登录')
@@ -263,6 +267,7 @@ export const useInventoryData = ({
     clearStats,
     loadInventory,
     loadInventoryData,
+    listLoadFailed,
     tableLoading,
     updateStats
   }

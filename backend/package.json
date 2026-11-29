@@ -8,6 +8,7 @@
     "start": "node server.js",
     "start:production": "node start-production.js",
     "check:runtime-assets": "node scripts/check-runtime-assets.js",
+    "migrate:subsidy-created-at": "node scripts/migrate-subsidy-created-at.js",
     "check:error-alerts": "node scripts/check-error-alerts.js",
     "check:accessory-release-schema": "node scripts/check-accessory-release-schema.js",
     "migrate:sale-payment-methods": "node scripts/migrate-sale-payment-methods.js",

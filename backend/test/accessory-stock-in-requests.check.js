@@ -7,6 +7,7 @@ const os = require('node:os')
 const path = require('node:path')
 const Service = require('../src/services/accessory.service')
 const Repository = require('../src/repositories/accessory.repository')
+const { createSequenceExecutor } = require('./helpers/accessory-stock-in')
 const { migrate } = require('../scripts/migrate-accessory-stock-in-requests')
 const actor = { id: 7, name: '入库员', store_ids: [1, 2] }
 const input = extra => ({ request_key: 'a'.repeat(32), accessory_id: 5, store_id: 1, supplier_id: 8,
@@ -16,6 +17,7 @@ const input = extra => ({ request_key: 'a'.repeat(32), accessory_id: 5, store_id
 function fixture({ race = false, failReceive = false, loseCommitResponse = false } = {}) {
   const state = { entries: [], quantity: 0, serials: [], events: [] }
   const transactions = [], reservations = new Map()
+  const execute = createSequenceExecutor()
   let ready = true, reads = 0, nextId = 1, openBarrier
   const barrier = new Promise(resolve => { openBarrier = resolve })
   const repository = {
@@ -23,6 +25,7 @@ function fixture({ race = false, failReceive = false, loseCommitResponse = false
       let release
       const db = { row: null, rows: [], quantity: 0, serials: [], events: [], committed: false,
         finished: new Promise(resolve => { release = resolve }),
+        execute,
         async beginTransaction() { transactions.push('begin') },
         async commit() {
           state.entries.push(...db.rows); state.quantity += db.quantity; state.serials.push(...db.serials); state.events.push(...db.events)

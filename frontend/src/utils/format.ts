@@ -234,9 +234,10 @@ export const formatFileSize = (bytes: number, decimals: number = 2): string => {
 /**
  * 格式化手机号码
  * @param phone 手机号码
+ * @param separator 号码分段分隔符
  * @returns 格式化后的手机号码
  */
-export const formatPhone = (phone: string): string => {
+export const formatPhone = (phone: string, separator = ' '): string => {
   if (!phone) {
     return '-'
   }
@@ -246,7 +247,7 @@ export const formatPhone = (phone: string): string => {
 
   // 中国大陆手机号码格式
   if (cleaned.length === 11) {
-    return `${cleaned.slice(0, 3)} ${cleaned.slice(3, 7)} ${cleaned.slice(7)}`
+    return [cleaned.slice(0, 3), cleaned.slice(3, 7), cleaned.slice(7)].join(separator)
   }
 
   return phone

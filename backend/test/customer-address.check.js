@@ -44,6 +44,16 @@ test('变更上级自动清除未提交的下级，旧备份不覆盖且读响�
   assert.equal(Object.hasOwn(visible, 'legacy_address'), false)
 })
 
+test('商城变更省市时校验父子链并保存规范地区，沿用已经读取的结构能力', async () => {
+  const service = new CustomerAddressService({ repository: { async getCustomerColumns() { assert.fail('事务内不应另租连接查询结构') } } })
+  const options = { structured: true, ready: true }
+  const previous = { ...selection, address: '原门牌' }
+  const changed = await service.prepare({ province: '44', city: '深圳市' }, previous, options)
+  assert.deepEqual(changed, { province: '44', city: '深圳市', district: null, town: null, village: null,
+    region_version: '2023-06-30', legacy_address: '原门牌' })
+  await assert.rejects(service.prepare({ province: '44', city: '北京市' }, previous, options), { statusCode: 400 })
+})
+
 test('公共字段中间件拒绝隐藏地址写入、递归脱敏，权限失败不放行业务', async () => {
   const masking = { getUserFieldPermissions: async (_id, _module, options) => {
     assert.equal(options.strict, true)

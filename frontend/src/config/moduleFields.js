@@ -4552,6 +4552,14 @@ export const MODULE_FIELDS = {
         description: '员工姓名'
       },
       {
+        id: 'attendance.created_at',
+        name: '提交时间',
+        group: '时间信息',
+        type: FIELD_TYPES.DATETIME,
+        sensitivity: SENSITIVITY_LEVELS.INTERNAL,
+        description: '考勤申请或登记的实际提交时刻'
+      },
+      {
         id: 'attendance.record_date',
         name: '日期',
         group: '时间信息',
@@ -4872,6 +4880,14 @@ export const MODULE_FIELDS = {
         type: FIELD_TYPES.DATETIME,
         sensitivity: SENSITIVITY_LEVELS.INTERNAL,
         description: '设备销售时间'
+      },
+      {
+        id: 'time_info.created_at',
+        name: '新增时间',
+        group: '时间信息',
+        type: FIELD_TYPES.DATETIME,
+        sensitivity: SENSITIVITY_LEVELS.INTERNAL,
+        description: '国补资料新增的实际保存时刻'
       },
       {
         id: 'time_info.apply_time',

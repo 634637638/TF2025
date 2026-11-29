@@ -16,13 +16,16 @@ class PhoneUpdateRepository {
     return withConnection(this.database, operation)
   }
 
-  async getPhoneForUpdate(connection, id) {
+  async getPhoneForUpdate(connection, id, { lock = false } = {}) {
     const [rows] = await connection.execute(`
       SELECT id, status, brand_id, model_id, color_id, memory_id, store_id,
              imei, serial_number, purchase_cost, sale_price, is_new,
              supplier_id, inventory_operator_id, sale_operator_id,
-             inventory_time, sale_time, remarks
-      FROM phones WHERE id = ?
+             inventory_time, sale_time, remarks,
+             (SELECT i.order_id FROM sales_order_items i
+               WHERE i.sale_id = (${getLatestActiveSaleIdSql('p', 'current_sale')})
+               ORDER BY i.id DESC LIMIT 1) AS checkout_order_id
+      FROM phones p WHERE id = ?${lock ? ' FOR UPDATE' : ''}
     `, [id])
     return rows[0] || null
   }
@@ -71,25 +74,10 @@ class PhoneUpdateRepository {
     return rows[0] || null
   }
 
-  async findActiveCustomerByPhone(connection, phone) {
-    const [rows] = await connection.execute(
-      'SELECT id, name, apple_id FROM customers WHERE phone = ? AND status = 1',
-      [phone]
-    )
-    return rows[0] || null
-  }
-
   async updateCustomer(connection, fields, values, customerId) {
     await connection.execute(
       `UPDATE customers SET ${fields.join(', ')}, updated_at = NOW() WHERE id = ?`,
       [...values, customerId]
-    )
-  }
-
-  async updateCustomerName(connection, name, customerId) {
-    await connection.execute(
-      'UPDATE customers SET name = ?, updated_at = NOW() WHERE id = ?',
-      [name, customerId]
     )
   }
 

@@ -18,11 +18,11 @@ test('subsidy record deletion route preserves authentication, delete permission 
 })
 
 test('subsidy photo route preserves upload permission and controller delegation', () => {
-  assert.match(routeSource, /router\.get\('\/:id\/photos', unifiedAuth, requireSubsidyUpload, subsidyPhotosController\.getPhotos\.bind\(subsidyPhotosController\)\)/)
+  assert.match(routeSource, /router\.get\('\/:id\/photos', unifiedAuth, requireAnyPermission\(\['subsidy:photo-upload', 'subsidy:photo-delete'\]\), subsidyPhotosController\.getPhotos\.bind\(subsidyPhotosController\)\)/)
 })
 
 test('subsidy photo update route preserves upload permission and delegates to controller', () => {
-  assert.match(routeSource, /router\.put\('\/:id\/photos', unifiedAuth, requireSubsidyUpload, subsidyPhotosController\.updatePhotos\.bind\(subsidyPhotosController\)\)/)
+  assert.match(routeSource, /router\.put\('\/:id\/photos', unifiedAuth, requireAnyPermission\(\['subsidy:photo-upload', 'subsidy:photo-delete'\]\), requireSubsidyPhotoDeleteWhenPhotosRemoved, subsidyPhotosController\.updatePhotos\.bind\(subsidyPhotosController\)\)/)
 })
 
 test('subsidy photo update controller preserves validation, missing-record, success and failure responses', async () => {
@@ -95,7 +95,8 @@ test('subsidy photo update service locks and commits before removing obsolete fi
       rmdirSync(directory) { events.push(['rmdir', directory]) }
     },
     invalidateCache(route) { events.push(['cache', route]) },
-    logger: { error() {}, warn() {} }
+    logger: { error() {}, warn() {} },
+    permissionCheck: async (_actor, permission) => permission === 'subsidy:photo-delete'
   })
 
   assert.deepEqual(await service.updatePhotos('12', [], [], 7, scopedActor), { status: 200 })
@@ -137,6 +138,52 @@ test('subsidy photo update service rejects a removed-file list that does not bel
     message: '待删除照片不属于当前记录或仍在使用'
   })
   assert.deepEqual(events, ['begin', 'rollback', 'release'])
+})
+
+test('subsidy photo update requires separate upload and delete permissions for actual changes', async () => {
+  const makeService = permissionCheck => {
+    const events = []
+    const service = new Service({
+      repository: {
+        async withConnection(operation) {
+          const connection = {
+            async beginTransaction() { events.push('begin') },
+            async commit() { events.push('commit') },
+            async rollback() { events.push('rollback') },
+            release() { events.push('release') }
+          }
+          try {
+            return await operation(connection)
+          } finally {
+            connection.release()
+          }
+        },
+        async getPhotosForUpdate() {
+          return { store_id: 1, subsidy_photos: JSON.stringify(['/uploads/subsidy/old.jpg']) }
+        },
+        async updatePhotos() { events.push('update') }
+      },
+      uploadsRoot: () => '/uploads',
+      subsidyRoot: () => '/uploads/subsidy',
+      logger: { error() {}, warn() {} },
+      permissionCheck
+    })
+    return { service, events }
+  }
+
+  const uploadOnly = makeService(async (_actor, permission) => permission === 'subsidy:photo-upload')
+  assert.deepEqual(await uploadOnly.service.updatePhotos('12', [], undefined, 7, scopedActor), {
+    status: 403,
+    message: '您没有删除图权限'
+  })
+  assert.deepEqual(uploadOnly.events, ['begin', 'rollback', 'release'])
+
+  const deleteOnly = makeService(async (_actor, permission) => permission === 'subsidy:photo-delete')
+  assert.deepEqual(await deleteOnly.service.updatePhotos('12', ['/uploads/subsidy/new.jpg'], undefined, 7, scopedActor), {
+    status: 403,
+    message: '您没有上传图权限'
+  })
+  assert.deepEqual(deleteOnly.events, ['begin', 'rollback', 'release'])
 })
 
 test('subsidy record deletion controller preserves missing, success and error responses', async () => {
@@ -226,8 +273,8 @@ test('subsidy record deletion keeps the database deletion when photo metadata or
   assert.equal(errors.length, 1)
 })
 
-test('temporary photo cleanup route preserves authentication, upload permission and controller delegation', () => {
-  assert.match(routeSource, /router\.post\('\/delete-temp-photos', unifiedAuth, requirePermission\('subsidy:upload'\), subsidyPhotosController\.deleteTemporaryPhotos\.bind\(subsidyPhotosController\)\)/)
+test('temporary photo cleanup route requires authentication without a photo action permission', () => {
+  assert.match(routeSource, /router\.post\('\/delete-temp-photos', unifiedAuth, subsidyPhotosController\.deleteTemporaryPhotos\.bind\(subsidyPhotosController\)\)/)
 })
 
 test('temporary photo cleanup controller preserves empty, success and failure responses', async () => {

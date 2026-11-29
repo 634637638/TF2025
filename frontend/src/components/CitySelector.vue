@@ -15,6 +15,7 @@
         class="form-control"
         placeholder="搜索或选择省份"
         filterable
+        :clearable="regionScope === 'shop'"
         :disabled="disabled || provinceDisabled || cityDisabled || (showDistrict && districtDisabled) || (showTown && townDisabled) || (showVillage && villageDisabled)"
         @change="handleProvinceChange"
       >
@@ -47,6 +48,7 @@
         class="form-control"
         placeholder="搜索或选择城市"
         filterable
+        :clearable="regionScope === 'shop'"
         :disabled="disabled || cityDisabled || (showDistrict && districtDisabled) || (showTown && townDisabled) || (showVillage && villageDisabled) || !selection.province"
         @change="handleCityChange"
       >
@@ -186,6 +188,7 @@ interface Props {
   showDistrict?: boolean
   showTown?: boolean
   showVillage?: boolean
+  regionScope?: 'admin' | 'shop'
   error?: boolean
 }
 
@@ -203,6 +206,7 @@ const props = withDefaults(defineProps<Props>(), {
   showDistrict: false,
   showTown: false,
   showVillage: false,
+  regionScope: 'admin',
   error: false
 })
 
@@ -217,13 +221,17 @@ const remote = reactive<Record<keyof RegionSelection, RegionOption[]>>({ provinc
 const loading = ref(false)
 const regionNotice = ref('')
 const { nextRequest, cancelLatest, isCanceledError } = useLatestRequest()
-const availableProvinces = computed(() => remote.province.length
-  ? [...remote.province, ...provinces.filter(option => !remote.province.some(item => item.code === option.code))]
-  : provinces)
+const availableProvinces = computed(() => {
+  if (!remote.province.length) return props.regionScope === 'shop' && props.showTown ? [] : provinces
+  const legacy = provinces.filter(option => !remote.province.some(item => item.code === option.code) && (
+    props.regionScope === 'admin' || option.code === selection.value.province
+  ))
+  return [...remote.province, ...legacy]
+})
 const cities = computed(() => remote.city.length ? remote.city : getCities(selection.value.province))
 const districts = computed(() => remote.district.length ? remote.district : getDistricts(selection.value.province, selection.value.city))
 
-watch(() => [props.showTown, selection.value.province, selection.value.city, selection.value.district, selection.value.town], async () => {
+watch(() => [props.showTown, props.regionScope, selection.value.province, selection.value.city, selection.value.district, selection.value.town], async () => {
   cancelLatest()
   for (const field of ['province', 'city', 'district', 'town', 'village'] as const) remote[field] = []
   if (!props.showTown) { loading.value = false; return }
@@ -232,7 +240,7 @@ watch(() => [props.showTown, selection.value.province, selection.value.city, sel
   let parent = ''
   try {
     for (const field of ['province', 'city', 'district', 'town', 'village'] as const) {
-      const data = await loadRegionChildren(parent, request.signal)
+      const data = await loadRegionChildren(parent, request.signal, props.regionScope)
       if (!request.isLatest()) return
       // 存量直辖市 city 可能保存“北京市”，新目录称“市辖区”；保留旧值而继续下钻。
       const municipalityAlias = field === 'city' && ['11', '12', '31', '50'].includes(selection.value.province) &&

@@ -16,8 +16,7 @@
           text
           aria-label="刷新快捷方式"
           title="刷新"
-          :loading="store.loadingAdmin"
-          :disabled="store.saving"
+          :disabled="store.loadingAdmin || store.saving"
           @click="load"
         >
           <i

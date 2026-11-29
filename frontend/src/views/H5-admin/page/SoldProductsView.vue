@@ -21,7 +21,7 @@
         <el-button
           class="tf-button--refresh"
           type="primary"
-          :loading="loading"
+          :disabled="loading"
           @click="loadSoldProducts"
         >
           <i class="fas fa-sync-alt mr-1" />刷新

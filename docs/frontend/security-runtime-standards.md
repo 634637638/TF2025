@@ -69,3 +69,5 @@ npm run check:release
 ## 退出会话
 
 `stores/auth.ts` 的主动退出复用 `unifiedApi.post('/auth/logout')`，不能只清前端存储。统一 API 等待已发出的令牌刷新完成再发送注销，避免刷新响应重新设置 HttpOnly Cookie；注销期间禁止新刷新。后端注销沿用访问/刷新令牌撤销和同路径 Cookie 清理；前端最后清理本地身份，并使旧身份查询、登录、刷新响应失效。网络或服务器故障时提示注销未确认，不能把本地清除当作服务器撤销成功。隔离回归为 `auth-permission-state.spec.ts`、`api-loading.spec.ts` 和后端 `auth-session-controller.check.js`；真实浏览器 Cookie 及多窗口行为需单独验收。
+
+商城受保护的 `/public/auth/*` 请求收到当前会话的 401 时，由 `unifiedApi` 清理商城会话和本地个人资料。商城布局提示重新登录，并用当前页面地址作为登录后返回地址。并发旧请求的 401 保留新商城会话。商城登录、注册和主动退出继续处理各自的响应。回归入口为 `frontend/tests/api-loading.spec.ts`。

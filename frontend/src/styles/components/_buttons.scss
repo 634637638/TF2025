@@ -551,6 +551,10 @@ body .el-button.el-button.tf-button--topbar .el-icon {
   white-space: normal;
 }
 
+.el-button.tf-button--content.tf-button--compact {
+  padding: var(--tf-space-2) var(--tf-space-1);
+}
+
 .el-button.tf-button--content + .el-button.tf-button--content {
   margin-left: 0;
 }

@@ -25,6 +25,7 @@
     "shop-public.js|GET|/products/stock/distribution": "商城公开库存分布",
     "shop-public.js|GET|/products/:id": "商城公开商品详情",
     "shop-public.js|GET|/products/:id/images": "商城公开商品图片",
+    "shop-public.js|GET|/products/:id/images/:imageId/file": "商城公开二手机原图，按在库状态、上架状态和图片归属校验，限制手机媒体目录并检查图片签名，复用公开读取限流",
     "shop-public.js|GET|/products/search/:keyword": "商城公开商品搜索",
     "shop-public.js|GET|/orders/phone/:customer_phone": "业务方于 2026-09-30 确认暂保留手机号+下单姓名校验；该低保证方案会签发可操作订单的 24 小时凭证，已追加 IP 与 IP+手机号双层限流。此项是明确接受的临时风险，不代表强身份认证；详见 docs/security/ORDER_LOOKUP_RISK.md。",
     "shop-public.js|GET|/templates/:id/phones": "商城公开模板商品",
@@ -63,6 +64,7 @@
     "shop-public.js|GET|/auth/orders": ["this.requireCustomerSession", "this.service.getOrdersByPhone"],
     "shop-public.js|GET|/auth/sales": ["this.requireCustomerSession", "this.service.getSalesByCustomerId"],
     "shop-public.js|GET|/auth/profile": ["this.requireCustomerSession", "this.service.getCustomerProfile"],
+    "shop-public.js|GET|/auth/regions": ["this.requireCustomerSession", "this.regionController.children"],
     "shop-public.js|PUT|/auth/profile": ["this.requireCustomerSession", "this.service.updateCustomerProfile"],
     "shop-public.js|POST|/auth/logout": ["extractBearerToken", "hashCustomerToken"]
   }

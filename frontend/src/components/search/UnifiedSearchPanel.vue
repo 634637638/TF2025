@@ -25,6 +25,7 @@
           <SearchActionButton
             type="primary"
             :loading="loading"
+            :show-loading="showLoading"
             :disabled="searchDisabled"
             class="unified-search-panel__search-button"
             @click="handleSearch"
@@ -59,6 +60,7 @@ import { requestPaginationReset } from '@/utils/search-pagination'
 interface Props {
   expanded?: boolean
   loading?: boolean
+  showLoading?: boolean
   searchDisabled?: boolean
   searchLabel?: string
   showReset?: boolean
@@ -68,6 +70,7 @@ interface Props {
 const props = withDefaults(defineProps<Props>(), {
   expanded: false,
   loading: false,
+  showLoading: true,
   searchDisabled: false,
   searchLabel: '搜索',
   showReset: true,

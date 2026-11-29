@@ -32,13 +32,14 @@ const options: QueryOperationOptions = {
   suppliers: [], stores: [{ id: 5, name: '测试门店' }], users: []
 }
 const wrappers: ReturnType<typeof mount>[] = []
-const render = async (method: string, channel: string | null, status = 'sold') => {
+const render = async (method: string, channel: string | null, status = 'sold', customerInfo = {}, hasCheckoutOrder = false) => {
   vi.mocked(unifiedApi.get).mockResolvedValue({ success: true, data: {
     basic_info: { phone_id: 11, brand_id: 1, brand: '测试品牌', model_id: 2, model: '测试型号',
       color_id: 3, color: '黑色', memory_id: 4, memory: '128GB', serial_number: 'TESTSERIAL', imei: 'TESTSERIAL', is_new: 1, status_code: status },
     price_info: { purchase_cost: 100, sale_price: 200 },
     time_info: { inventory_time: '2026-11-12', sale_time: '2026-11-12' },
-    store_info: { store_id: 5 }, sale_info: { payment_method: method, payment_channel: channel }
+    store_info: { store_id: 5 }, sale_info: { payment_method: method, payment_channel: channel, has_checkout_order: hasCheckoutOrder },
+    customer_info: customerInfo
   } })
   const wrapper = mount(QueryEditModal, {
     props: { modelValue: false, phoneId: 11, sharedOptions: options },
@@ -61,6 +62,48 @@ const save = async (wrapper: ReturnType<typeof mount>) => {
 }
 afterEach(() => wrappers.splice(0).forEach(wrapper => wrapper.unmount()))
 
+describe('综合查询编辑客户资料', () => {
+  it.each([
+    { customer_id: null, customer_name: '-', customer_phone: '-', apple_id: '-' },
+    { customer_id: 9, customer_name: '-', customer_phone: 'TEMP_1234567890000', apple_id: '-' }
+  ])('只改设备备注时不回写历史客户字段 %j', async customerInfo => {
+    const wrapper = await render('cash', null, 'sold', customerInfo)
+    const model = wrapper.getComponent(ElForm).props('model')
+    if (!model) throw new Error('编辑表单缺少数据模型')
+    expect(model.customer_name).toBe('')
+    expect(model.apple_id).toBe('')
+    if (customerInfo.customer_id === null) expect(model.customer_phone).toBe('')
+    model.remarks = '已核对设备'
+    await save(wrapper)
+    expect(unifiedApi.put).toHaveBeenCalledExactlyOnceWith('/phones/11', expect.objectContaining({ remarks: '已核对设备' }), { showError: false })
+    const payload = vi.mocked(unifiedApi.put).mock.calls[0]?.[1]
+    for (const field of ['customer_id', 'customer_name', 'customer_phone', 'apple_id']) {
+      expect(payload).not.toHaveProperty(field)
+    }
+  })
+})
+
+describe('共同结算设备编辑', () => {
+  it('旧单支付方式缺失时也能单独保存备注', async () => {
+    const wrapper = await render('-', '-', 'sold', {}, true)
+    await wrapper.get('textarea').setValue('已核对贴膜')
+    await save(wrapper)
+    expect(unifiedApi.put).toHaveBeenCalledExactlyOnceWith('/phones/11', { remarks: '已核对贴膜' }, { showError: false })
+    expect(wrapper.emitted('success')).toHaveLength(1)
+  })
+
+  it('无IMEI设备更正序列号时同步设备编码', async () => {
+    const wrapper = await render('cash', null, 'sold', {}, true)
+    const model = wrapper.getComponent(ElForm).props('model')
+    if (!model) throw new Error('编辑表单缺少数据模型')
+    model.serial_number = 'CORRECTEDSN'
+    await save(wrapper)
+    expect(unifiedApi.put).toHaveBeenCalledExactlyOnceWith('/phones/11', {
+      imei: 'CORRECTEDSN', serial_number: 'CORRECTEDSN'
+    }, { showError: false })
+  })
+})
+
 describe('综合查询编辑支付记录', () => {
   it.each([
     { serial_number: 'ABCD中文' }, { serial_number: 'ABCD_123' }, { serial_number: 'A'.repeat(51) },
@@ -82,13 +125,13 @@ describe('综合查询编辑支付记录', () => {
     const serial = '0001/AB-' + 'A'.repeat(42)
     Object.assign(model, { serial_number: serial, imei: serial, isNoIMEIMode: true })
     await save(wrapper)
-    expect(unifiedApi.put).toHaveBeenCalledWith('/phones/11', expect.objectContaining({ serial_number: serial, imei: serial }))
+    expect(unifiedApi.put).toHaveBeenCalledWith('/phones/11', expect.objectContaining({ serial_number: serial, imei: serial }), { showError: false })
   })
 
   it.each(['-', null, ''])('现金无渠道 %s 直接保存为 null，不提交显示占位符', async channel => {
     const wrapper = await render('cash', channel)
     await save(wrapper)
-    expect(unifiedApi.put).toHaveBeenCalledWith('/phones/11', expect.objectContaining({ payment_method: 'cash', payment_channel: null }))
+    expect(unifiedApi.put).toHaveBeenCalledWith('/phones/11', expect.objectContaining({ payment_method: 'cash', payment_channel: null }), { showError: false })
     expect(useNotification().error).not.toHaveBeenCalled()
   })
 
@@ -101,7 +144,7 @@ describe('综合查询编辑支付记录', () => {
     wrapper.findComponent(PaymentChannelSelect).vm.$emit('update:modelValue', 'wechat')
     await flushPromises()
     await save(wrapper)
-    expect(unifiedApi.put).toHaveBeenCalledWith('/phones/11', expect.objectContaining({ payment_method: 'mobile', payment_channel: 'wechat' }))
+    expect(unifiedApi.put).toHaveBeenCalledWith('/phones/11', expect.objectContaining({ payment_method: 'mobile', payment_channel: 'wechat' }), { showError: false })
   })
 
   it('拒绝错配渠道，切换现金后清空旧渠道并保存', async () => {
@@ -115,7 +158,7 @@ describe('综合查询编辑支付记录', () => {
     method.vm.$emit('change', 'cash')
     await flushPromises()
     await save(wrapper)
-    expect(unifiedApi.put).toHaveBeenCalledWith('/phones/11', expect.objectContaining({ payment_method: 'cash', payment_channel: null }))
+    expect(unifiedApi.put).toHaveBeenCalledWith('/phones/11', expect.objectContaining({ payment_method: 'cash', payment_channel: null }), { showError: false })
   })
 
   it('支付方式占位符必须重新选择，不提交无效编码', async () => {
@@ -129,6 +172,6 @@ describe('综合查询编辑支付记录', () => {
   it.each([['mobile', 'alipay'], ['bank_card', 'bank_transfer'], ['subsidy_card', 'subsidy_card']])('合法 %s / %s 原样保存', async (method, channel) => {
     const wrapper = await render(method, channel)
     await save(wrapper)
-    expect(unifiedApi.put).toHaveBeenCalledWith('/phones/11', expect.objectContaining({ payment_method: method, payment_channel: channel }))
+    expect(unifiedApi.put).toHaveBeenCalledWith('/phones/11', expect.objectContaining({ payment_method: method, payment_channel: channel }), { showError: false })
   })
 })

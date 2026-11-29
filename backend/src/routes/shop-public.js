@@ -59,7 +59,7 @@ router.get('/products', shopPublicCatalogController.getProducts.bind(shopPublicC
 /**
  * 获取聚合商品列表
  * GET /api/public/products/aggregate
- * 参数：page, page_size, brand_id, model_id, is_new, color_id
+ * 参数：page, page_size, brand_id, model_id, is_new, color_id, memory_id
  * 说明：返回按品牌+型号+颜色聚合的商品，每个商品包含可选的内存规格
  */
 router.get('/products/aggregate', shopPublicCatalogController.getAggregatedProducts.bind(shopPublicCatalogController))
@@ -87,6 +87,7 @@ router.get('/products/:id', shopPublicCatalogController.getProductDetail.bind(sh
  * GET /api/public/products/:id/images
  */
 router.get('/products/:id/images', shopPublicCatalogController.getProductImages.bind(shopPublicCatalogController))
+router.get('/products/:id/images/:imageId/file', publicLookupRateLimit, shopPublicCatalogController.downloadUsedProductImage.bind(shopPublicCatalogController))
 
 /**
  * 获取聚合商品的库存分布
@@ -274,6 +275,7 @@ router.get('/auth/sales', shopPublicAuthController.getSales.bind(shopPublicAuthC
  * GET /api/public/auth/profile
  */
 router.get('/auth/profile', shopPublicAuthController.getProfile.bind(shopPublicAuthController))
+router.get('/auth/regions', shopPublicAuthController.getProfileRegions.bind(shopPublicAuthController))
 
 /**
  * 更新用户资料

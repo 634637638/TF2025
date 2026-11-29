@@ -29,7 +29,8 @@ test('subsidy detail service formats values, signs photos, builds handler data a
     repository: { async findById() {
       return {
         store_id: 1, sale_price: '10.50', subsidy_amount: '2.25', subsidy_rate: '0.2',
-        sale_time_formatted: '2026-11-08', subsidy_photos: '["/uploads/subsidy/a.jpg"]',
+        sale_time: '2026-11-08 15:30:47', created_at: '2026-11-28 15:35:45',
+        subsidy_photos: '["/uploads/subsidy/a.jpg"]',
         has_different_handler: 1, handler_name: 'A', handler_phone: '123', handler_idcard: 'ID'
       }
     } },
@@ -45,8 +46,8 @@ test('subsidy detail service formats values, signs photos, builds handler data a
   assert.equal(detail.sale_price, 10.5)
   assert.equal(detail.subsidy_amount, 2.25)
   assert.equal(detail.subsidy_rate, 0.2)
-  assert.equal(detail.sale_time, '2026-11-08')
-  assert.equal('sale_time_formatted' in detail, false)
+  assert.equal(detail.sale_time, '2026-11-08 15:30:47')
+  assert.equal(detail.created_at, '2026-11-28 15:35:45')
   assert.deepEqual(detail.subsidy_photos, ['/signed'])
   assert.deepEqual(detail.handler_info, { handler_name: 'A', handler_phone: '123', handler_idcard: 'ID' })
   assert.deepEqual(photoCalls, [{ photos: ['/uploads/subsidy/a.jpg'], userId: 9 }])

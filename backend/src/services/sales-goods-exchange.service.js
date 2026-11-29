@@ -92,12 +92,11 @@ class SalesGoodsExchangeService extends SalesGoodsReturnService {
     const config = await this.checkout.getPointsConfig(connection)
     const pointsSnapshot = input.replacement.redeem_points ? await this.pointsLedger.snapshot(connection, Number(order.customer_id), { preserveSources: true }) : null
     const original = await this.returnGoods(connection, input, actor, loaded, `gx:${input.request_key}`)
-    const replacement = { ...input.replacement, ...(replacementType === 'gift' && plan.item.gift_return_unit_price !== null ? { gift_return_unit_price: plan.item.gift_return_unit_price } : {}) }
     const orderId = await repo.createOrder(connection, { order_no: await this.checkout.createOrderNo(connection, input.time),
       request_key: createHash('sha256').update(`goods_exchange:${input.request_key}`).digest('hex').slice(0, 32), request_hash: hash,
       customer_id: Number(order.customer_id), customer_name: order.customer_name, customer_phone: order.customer_phone,
       store_id: input.store_id, operator_id: input.operator_id, created_by: input.actor_id, time: input.time, remarks: input.remarks, config })
-    const goods = await this.checkout.issueGoods(connection, { ...input, customer: { name: order.customer_name, phone: order.customer_phone }, accessories: [replacement, ...input.additional_goods] }, actor,
+    const goods = await this.checkout.issueGoods(connection, { ...input, customer: { name: order.customer_name, phone: order.customer_phone }, accessories: [input.replacement, ...input.additional_goods] }, actor,
       { orderId, customerId: Number(order.customer_id), seller, config, pointsSnapshot, linkedSales: new Map([['replacement', Number(row.linked_phone_sale_id) || null]]),
         exchangeSource: { original_order_id: input.order_id, original_item_id: input.item_id, ...root } })
     await this.checkout.creditPoints(connection, Number(order.customer_id), goods.goodsPoints, { sources: goods.goodsPointSources })
@@ -108,8 +107,8 @@ class SalesGoodsExchangeService extends SalesGoodsReturnService {
         recovery_cents: original.recovery, compensation_cents: original.compensation, gift_charge_cents: 0, replacement_cents: replacementCents,
         additional_cents: additionalCents, points_delta: original.delta - goods.used + goods.goodsPoints }], { version: 4 }), total = allocation.totals
     const result = { order_id: input.order_id, item_id: input.item_id, store_id: input.store_id, operator_id: input.operator_id, quantity: input.quantity,
-      serial_numbers: input.serial_numbers, remaining_quantity: plan.remaining_quantity, replacement_accessory_id: replacement.accessory_id,
-      replacement_serial_numbers: replacement.serial_numbers, replacement_amount: replacementCents / 100, additional_amount: additionalCents / 100,
+      serial_numbers: input.serial_numbers, remaining_quantity: plan.remaining_quantity, replacement_accessory_id: input.replacement.accessory_id,
+      replacement_serial_numbers: input.replacement.serial_numbers, replacement_amount: replacementCents / 100, additional_amount: additionalCents / 100,
       additional_goods: goods.items.filter(item => item.key !== 'replacement').map(item => ({ accessory_id: input.additional_goods.find(row => row.key === item.key)?.accessory_id,
         quantity: input.additional_goods.find(row => row.key === item.key)?.quantity, amount: Number(item.payable_cents || 0) / 100,
         sale_type: input.additional_goods.find(row => row.key === item.key)?.sale_type,

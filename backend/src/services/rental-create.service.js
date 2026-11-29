@@ -9,6 +9,7 @@ const { positiveMoney, getPrincipalAmount } = require('../utils/rental-calculati
 const RentalCreateRepository = require('../repositories/rental-create.repository')
 const { reconcileCustomerPointsForSale } = require('./customer-points.service')
 const { parseRentalInput } = require('../utils/rental-input')
+const { getBeijingTimeString, normalizeBusinessDateTime } = require('../utils/time')
 
 const PAYMENT_METHODS = new Set(['cash', 'mobile', 'bank_card', 'subsidy_card', 'transfer', 'other'])
 const invalid = message => Object.assign(new Error(message), { statusCode: 400 })
@@ -24,7 +25,8 @@ class RentalCreateService {
     isValidIdCard: validateIdCard = isValidIdCard,
     prepareInvoiceTransaction = prepareInvoiceNumberTransaction,
     generateInvoice = generateInvoiceNumber,
-    reconcilePoints = reconcileCustomerPointsForSale
+    reconcilePoints = reconcileCustomerPointsForSale,
+    now = getBeijingTimeString
   } = {}) {
     this.repository = repository
     this.ensureSchema = ensureSchema
@@ -32,6 +34,7 @@ class RentalCreateService {
     this.prepareInvoiceTransaction = prepareInvoiceTransaction
     this.generateInvoice = generateInvoice
     this.reconcilePoints = reconcilePoints
+    this.now = now
   }
 
   async create({ body = {}, operatorId, actor }) {
@@ -67,6 +70,8 @@ class RentalCreateService {
     }
     if (buyout && (!saleOperatorId || !saleStoreId)) throw invalid('请选择销售员和销售店铺')
     if (buyout && !PAYMENT_METHODS.has(salePaymentMethod)) throw invalid('请选择有效的支付方式')
+    const saleDate = buyout ? normalizeBusinessDateTime(startDate, this.now) : null
+    if (buyout && !saleDate) throw invalid('请选择有效的销售日期')
 
     return this.repository.withConnection(async connection => {
       try {
@@ -99,7 +104,6 @@ class RentalCreateService {
 
         if (buyout) {
           const totalPrice = Number(salePrice.toFixed(2))
-          const saleDate = `${startDate} 00:00:00`
           const invoiceNumber = await this.generateInvoice('retail', connection, saleDate)
           const saleId = await this.repository.createSale(connection, {
             phoneId, customerId, operatorId: saleOperatorId, storeId: saleStoreId || phone.store_id || null,

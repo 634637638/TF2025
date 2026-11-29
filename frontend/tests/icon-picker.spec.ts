@@ -37,6 +37,32 @@ async function openPicker(candidates: IconRecord[] = [candidate]) {
 }
 afterEach(() => { vi.useRealTimers(); vi.resetAllMocks() })
 
+it('本地图标没有旧结果时，防抖和请求期间均只显示一处检索提示', async () => {
+  vi.useFakeTimers()
+  const empty = { success: true, message: '', data: [] }
+  let finish = () => {}
+  vi.mocked(iconService.list).mockResolvedValueOnce(empty).mockImplementationOnce(
+    () => new Promise(resolve => { finish = () => resolve(empty) })
+  )
+  vi.mocked(iconService.categories).mockResolvedValue({ ...empty, data: ['menu'] })
+  const wrapper = mount(IconPicker, { props: { defaultCollapsed: false }, global: { stubs, directives: { 'tf-loading': {} } } })
+  try {
+    await flushPromises()
+    await wrapper.get('input').setValue('不存在的图标')
+    expect(wrapper.findAll('section-loading-stub')).toHaveLength(1)
+    await vi.advanceTimersByTimeAsync(500)
+    expect(wrapper.findAll('section-loading-stub')).toHaveLength(1)
+    expect(wrapper.get('section-loading-stub').attributes('text')).toBe('正在检索图标...')
+    expect(wrapper.find('inline-loading-stub').exists()).toBe(false)
+    finish()
+    await flushPromises()
+    expect(wrapper.find('section-loading-stub').exists()).toBe(false)
+    expect(wrapper.find('data-empty-state-stub').exists()).toBe(true)
+  } finally {
+    wrapper.unmount()
+  }
+})
+
 describe('在线图标选择保存边界', () => {
   it('在线预览走站内批量接口，在线翻页保留结果且不加载本地库', async () => {
     const candidates = Array.from({ length: 30 }, (_, index) => ({ ...candidate, id: `online-${index}`, class: `iconify lucide:phone-${index}` }))

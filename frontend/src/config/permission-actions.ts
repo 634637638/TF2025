@@ -7,7 +7,7 @@ const icons: Record<string, string> = {
   'proxy-transfer': 'exchange-alt', edit: 'edit', delete: 'trash', match: 'link', deliver: 'check-circle',
   'edit-history': 'history', cancel: 'ban', approve: 'check-circle', pay: 'money-bill-wave', 'return-check': 'clipboard-check',
   'goods-warning': 'exclamation-triangle', arrival: 'hand-holding-usd', upload: 'cloud-upload-alt',
-  manage: 'user-shield', export: 'file-export', import: 'file-import', sync: 'sync-alt', menu_view: 'bars'
+  'photo-upload': 'cloud-upload-alt', 'photo-delete': 'trash-alt', manage: 'user-shield', export: 'file-export', import: 'file-import', sync: 'sync-alt', menu_view: 'bars'
 }
 
 /** 权限开关、日志与无权提示共用能力清单中的中文名和说明。 */

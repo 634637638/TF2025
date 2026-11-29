@@ -74,7 +74,7 @@
       :show-default-footer="false"
     >
       <el-table
-        v-tf-loading="{ active: loading, text: '正在刷新库存分析...' }"
+        v-tf-loading="{ active: loading && showLowStockDialog, text: '正在刷新库存分析...' }"
         v-table-double-tap="warningDetailTapOptions"
         class="data-table"
         :data="filteredLowStockItems"
@@ -85,7 +85,7 @@
       >
         <template #empty>
           <TableLoadingRow
-            v-if="loading"
+            v-if="loading && showLowStockDialog"
             mode="block"
             text="正在读取库存分析..."
           />
@@ -183,7 +183,7 @@
       </div>
       <el-table
         v-table-double-tap="soldDetailTapOptions"
-        v-tf-loading="{ active: loading, text: '正在刷新库存分析...' }"
+        v-tf-loading="{ active: loading && !showLowStockDialog, text: '正在刷新库存分析...' }"
         class="data-table"
         :data="recentSoldModels"
         stripe
@@ -193,7 +193,7 @@
       >
         <template #empty>
           <TableLoadingRow
-            v-if="loading"
+            v-if="loading && !showLowStockDialog"
             mode="block"
             text="正在读取库存分析..."
           />
@@ -410,7 +410,7 @@
 
           <el-table
             v-table-double-tap="stockDetailTapOptions"
-            v-tf-loading="{ active: loading, text: '正在刷新库存分析...' }"
+            v-tf-loading="{ active: lowStockTableLoading, text: '正在刷新库存分析...' }"
             class="data-table"
             :data="filteredLowStockItems"
             stripe
@@ -420,7 +420,7 @@
           >
             <template #empty>
               <TableLoadingRow
-                v-if="loading"
+                v-if="lowStockTableLoading"
                 mode="block"
                 text="正在读取库存分析..."
               />
@@ -696,7 +696,7 @@ const inventoryData = ref<InventoryAnalytics>({
 const showInventoryChartsRow = computed(() => canViewAnyInventoryField(['category_distribution_chart', 'turnover_trend_chart']))
 const showInventoryTableRow = computed(() => canViewAnyInventoryField(['low_stock_table', 'supplier_count']))
 
-const { loading } = useLoadingState()
+const { loading } = useLoadingState(true)
 const categoryChartType = ref<'bar' | 'pie'>('bar')
 const supplierChartType = ref<'bar' | 'radar'>('bar')
 const turnoverPeriod = ref<'30d' | '90d' | '180d'>('30d')
@@ -708,6 +708,7 @@ const turnoverTrendData = ref<InventoryTurnoverPoint[]>([])
 
 // 弹窗控制
 const showLowStockDialog = ref(false)
+const lowStockTableLoading = computed(() => loading.value && !showLowStockDialog.value && !canViewInventoryField('recent_sales_table'))
 
 // 供应商数量
 const supplierCount = ref(0)

@@ -88,13 +88,19 @@ describe('货款结算核对图片', () => {
     const rows = mode === '批量打款' ? 2 : 1
     const labels = ['型号', '序列号', 'IMEI', '入库价格', '利润']
     const values = ['iPhone 17 Pro Max', 'SERIAL123456789', '123456789012345', '¥6,800.00', '内部利润500']
-    const summaryHtml = mode === '批次详情'
-      ? '<div class="payment-summary-cards payment-batch-summary-cards"><div class="info-row">核对供应商</div><div class="info-row">打款时间：2026-11-10</div><div class="info-row batch-summary-remarks">备注：核对备注</div><div class="info-row">支付方式：银行转账</div><div class="info-row">打款人：测试人员</div><div class="info-row">手机数量：1台</div><div class="info-row">总成本：6800</div><div class="info-row hide-in-capture">总销售：7300</div><div class="info-row hide-in-capture">内部总利润：500</div></div>'
-      : '<div class="payment-summary-cards"><div class="info-row" style="grid-column: 1 / -1; width: 25%">核对供应商</div><div class="info-row">数量</div><div class="info-row">价格</div><div class="hide-in-capture">内部利润摘要</div></div>'
+    const commonFields = mode === '批次详情'
+      ? ['核对供应商', '打款时间：2026-11-10', '支付方式：银行转账', '打款人：测试人员', '手机数量：1台', '总成本：6800']
+      : ['核对供应商', '数量：2台', '手机货款：6800']
+    const summaryFields = mode === '批量打款' ? [...commonFields, '商品货款：5262'] : commonFields
+    const summaryHtml = `<section class="settlement-summary"><div class="settlement-summary__fields" style="width: 900px">
+      ${summaryFields.map(field => `<span class="settlement-summary__badge">${field}</span>`).join('')}
+      <span class="hide-in-capture">内部利润摘要</span>
+      ${mode === '批次详情' ? '<span class="hide-in-capture">总销售：7300</span>' : ''}
+    </div>${mode === '批次详情' ? '<dl class="settlement-summary__remarks"><dt>备注</dt><dd>核对备注</dd></dl>' : ''}</section>`
     source.innerHTML = `${summaryHtml}
       <div class="table-responsive"><div class="el-table">
         <table><thead><tr>${labels.map((label, index) => `<th${index === 4 ? ' class="hide-in-capture"' : ''}><div class="cell">${label}</div></th>`).join('')}</tr></thead></table>
-        <table><tbody>${Array.from({ length: rows }, () => `<tr>${values.map((value, index) => `<td${index === 4 ? ' class="hide-in-capture"' : ''}><div class="cell">${value}</div></td>`).join('')}</tr>`).join('')}</tbody></table>
+        <table><tbody>${Array.from({ length: rows }, () => `<tr class="admin-row--peer-transfer is-admin-table-row-hover hover-row row-selected current-row">${values.map((value, index) => `<td${index === 4 ? ' class="hide-in-capture"' : ''}><div class="cell">${value}</div></td>`).join('')}</tr>`).join('')}</tbody></table>
       </div></div>
       ${mode !== '批次详情' ? '<div class="payment-form-cards hide-in-capture">打款方式 打款时间 打款人 备注<input value="内部打款人"><textarea>内部备注</textarea></div>' : ''}`
     const before = source.outerHTML
@@ -102,30 +108,28 @@ describe('货款结算核对图片', () => {
     await createSettlementImage(source)
 
     const [capture] = render.mock.calls[0]
+    expect(capture.style.padding).toBe('var(--tf-space-2)')
     expect(capture.querySelector('.payment-form-cards')).toBeNull()
     expect(capture.querySelector('input, textarea')).toBeNull()
     expect(capture.textContent).not.toContain('内部')
     values.slice(0, 4).forEach(value => expect(capture.textContent).toContain(value))
     expect(capture.querySelectorAll('th')).toHaveLength(4)
     expect(capture.querySelectorAll('tbody tr')).toHaveLength(rows)
+    expect(capture.querySelectorAll('tbody tr.admin-row--peer-transfer')).toHaveLength(rows)
+    expect(capture.querySelector('tr:is(.is-admin-table-row-hover, .hover-row, .row-selected, .current-row)')).toBeNull()
+    expect(Array.from(capture.querySelectorAll<HTMLElement>('tbody td:first-child'), cell => cell.style.boxShadow)).toEqual(Array(rows).fill('none'))
     expect(Array.from(capture.querySelectorAll('colgroup')).map(group => group.children.length)).toEqual([4, 4])
-    const summary = capture.querySelector<HTMLElement>('.payment-summary-cards')
-    if (!summary) throw new Error('缺少结算摘要')
+    const summary = capture.querySelector('.settlement-summary--image')
+    expect(summary).not.toBeNull()
+    expect(Array.from(summary?.querySelectorAll('.settlement-summary__badge') ?? [], badge => badge.textContent)).toEqual(summaryFields)
+    const tables = Array.from(capture.querySelectorAll('table'))
+    const columnWidths = (table: HTMLTableElement) => Array.from(table.querySelectorAll('col'), column => Number(column.width))
+    expect(columnWidths(tables[0])).toEqual(columnWidths(tables[1]))
+    expect(columnWidths(tables[0]).reduce((sum, width) => sum + width, 0)).toBe(898)
+    expect(tables.map(table => table.style.width)).toEqual(['898px', '898px'])
     if (mode === '批次详情') {
-      expect(summary.children).toHaveLength(7)
-      expect(summary.style.gridTemplateColumns).toBe('repeat(3, minmax(0, 1fr))')
-      expect(summary.querySelector<HTMLElement>('.batch-summary-remarks')?.style.gridColumn).toBe('1 / -1')
-      expect(summary.textContent).not.toContain('总销售')
-      for (const field of ['核对供应商', '打款时间：2026-11-10', '备注：核对备注', '支付方式：银行转账', '打款人：测试人员', '手机数量：1台', '总成本：6800']) {
-        expect(summary.textContent).toContain(field)
-      }
-    } else {
-      expect(summary.children).toHaveLength(3)
-      expect(summary.style.gridTemplateColumns).toBe('repeat(3, minmax(0, 1fr))')
-      summary.querySelectorAll<HTMLElement>(':scope > .info-row').forEach(card => {
-        expect(card.style.width).toBe('auto')
-        expect(card.style.gridColumn).toBe('auto')
-      })
+      expect(summary?.querySelector('.settlement-summary__remarks')?.textContent).toBe('备注核对备注')
+      expect(summary?.textContent).not.toContain('总销售')
     }
     expect(source.outerHTML).toBe(before)
     expect(document.querySelector('[aria-hidden="true"]')).toBeNull()

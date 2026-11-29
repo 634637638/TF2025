@@ -75,13 +75,8 @@
             <i class="fas fa-sitemap" />
             字段分组
           </div>
-          <SectionLoading
-            v-if="loadingGroups"
-            text="正在读取字段分组..."
-            size="compact"
-          />
           <div
-            v-else-if="fieldGroups.length > 0"
+            v-if="!loadingGroups && fieldGroups.length > 0"
             class="group-nav-list"
           >
             <el-button
@@ -105,7 +100,7 @@
             </el-button>
           </div>
           <div
-            v-else
+            v-else-if="!loadingGroups"
             class="no-fields no-fields--inline"
           >
             <i class="fas fa-exclamation-triangle" />

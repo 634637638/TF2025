@@ -265,8 +265,7 @@
               <el-button
                 v-permission="'backup:create'"
                 class="tf-button--manage"
-                :loading="connecting"
-                :disabled="saving || testing || !form.accountId"
+                :disabled="connecting || saving || testing || !form.accountId"
                 @click="browse"
               >
                 浏览云盘 / 选择目录

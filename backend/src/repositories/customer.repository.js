@@ -3,6 +3,8 @@ const BaseRepository = require('./base.repository')
 const log = require('../utils/log')
 const { COLUMNS: ADDRESS_COLUMNS } = require('../config/customer-address')
 
+const SHOP_PROFILE_FIELDS = ['name', 'gender', 'id_card', 'apple_id', 'wechat', 'qq', 'province', 'city', 'address']
+
 const CUSTOMER_SELECT_FIELDS = `
   id, name, phone, email, customer_type, vip_level, gender, birthday,
   id_card, address, city, province, balance, points, wechat, qq, apple_id,
@@ -58,6 +60,25 @@ class CustomerRepository extends BaseRepository {
   async getCustomerAddressFields(ids) {
     if (!ids.length || ids.some(id => !Number.isSafeInteger(Number(id)) || Number(id) <= 0)) return []
     return this.executeQuery(`SELECT id, ${Object.keys(ADDRESS_COLUMNS).join(', ')} FROM customers WHERE id IN (${ids.map(() => '?').join(', ')})`, ids.map(Number))
+  }
+
+  async getShopProfile(executor, customerId, { includeLevels, lock = false }) {
+    const fields = ['id', 'phone', 'avatar', 'member_number', ...SHOP_PROFILE_FIELDS]
+    if (includeLevels) fields.push(...Object.keys(ADDRESS_COLUMNS))
+    const [rows] = await executor.query(
+      `SELECT ${fields.join(', ')} FROM customers WHERE id = ?${lock ? ' FOR UPDATE' : ''}`,
+      [customerId]
+    )
+    return rows[0] || null
+  }
+
+  async updateShopProfile(executor, customerId, profile) {
+    const fields = [...SHOP_PROFILE_FIELDS, ...Object.keys(ADDRESS_COLUMNS)].filter(field => Object.hasOwn(profile, field))
+    if (!fields.length) return
+    await executor.query(
+      `UPDATE customers SET ${fields.map(field => `${field} = ?`).join(', ')} WHERE id = ?`,
+      [...fields.map(field => profile[field]), customerId]
+    )
   }
 
   /**

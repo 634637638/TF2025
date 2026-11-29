@@ -4,7 +4,10 @@ import { flushPromises, mount } from '@vue/test-utils'
 import DashboardView from '@/views/dashboard/DashboardView.vue'
 import { useRemindersStore } from '@/stores/reminders'
 
-const hidden = vi.hoisted(() => new Set<string>())
+const { hidden, activities } = vi.hoisted(() => ({
+  hidden: new Set<string>(),
+  activities: [] as Array<{ id: string; type: string; icon: string; description: string; detail: string; occurred_at: string }>
+}))
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ user: { name: '合成员工', username: 'synthetic-user' } }) }))
 vi.mock('@/stores/siteSettings', () => ({ useSiteSettingsStore: () => ({ displayName: '合成站点' }) }))
 vi.mock('@/composables/usePagePermissions', async () => {
@@ -29,7 +32,7 @@ vi.mock('@/composables', async () => {
 vi.mock('@/composables/usePageCache', () => ({
   useCachedRequest: (_key: string, load: () => Promise<unknown>) => load(), DEFAULT_CACHE_TTL: { STATIC: 0 }
 }))
-vi.mock('@/utils/unified-api', () => ({ unifiedApi: { get: vi.fn().mockImplementation((url: string) => Promise.resolve({ success: true, data: url === '/dashboard' ? { stats: {} } : [] })) } }))
+vi.mock('@/utils/unified-api', () => ({ unifiedApi: { get: vi.fn().mockImplementation((url: string) => Promise.resolve({ success: true, data: url === '/dashboard' ? { stats: {} } : url === '/dashboard/activities' ? activities : [] })) } }))
 vi.mock('@/api/announcements', () => ({ announcementsApi: { listPublished: vi.fn().mockResolvedValue({ success: true, data: [] }) } }))
 
 const item = {
@@ -40,6 +43,7 @@ const item = {
 let wrapper: ReturnType<typeof mount>
 beforeEach(() => {
   hidden.clear()
+  activities.length = 0
   vi.useFakeTimers()
   setActivePinia(createPinia())
 })
@@ -85,5 +89,20 @@ describe('首页个人待办公告', () => {
     useRemindersStore().active = []
     await flushPromises()
     expect(view.find('.dashboard-announcements').exists()).toBe(false)
+  })
+})
+
+describe('首页考勤活动', () => {
+  it('使用申请时间展示休假和加班摘要，并保留秒级时间', async () => {
+    vi.setSystemTime(new Date('2026-11-28T10:00:00+08:00'))
+    activities.push(
+      { id: 'attendance-1', type: 'attendance', icon: 'fas fa-calendar-check', description: '合成员工申请休假', detail: '', occurred_at: '2026-11-28 09:35:45' },
+      { id: 'attendance-2', type: 'attendance', icon: 'fas fa-calendar-check', description: '合成员工申请加班 2.5 小时', detail: '', occurred_at: '2026-11-26 09:30:17' }
+    )
+    const view = await render()
+    const rows = view.findAll('.activity-item')
+    expect(rows.map(row => row.find('p').text())).toEqual(['合成员工申请休假', '合成员工申请加班 2.5 小时'])
+    expect(rows[0].find('time').text()).toBe('今天 09:35:45')
+    expect(rows[1].find('time').attributes('title')).toBe('2026-11-26 09:30:17')
   })
 })

@@ -11,6 +11,7 @@ class SubsidyDetailRepository {
     const [rows] = await this.getDb().execute(`
       SELECT
         id,
+        created_at,
         customer_id,
         phone_id,
         customer_name,
@@ -38,7 +39,7 @@ class SubsidyDetailRepository {
         handler_name,
         handler_phone,
         handler_idcard,
-        DATE_FORMAT(sale_time, '%Y-%m-%d') as sale_time_formatted
+        sale_time
       FROM national_subsidies
       WHERE id = ?
     `, [id])

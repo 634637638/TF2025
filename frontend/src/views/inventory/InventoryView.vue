@@ -28,12 +28,11 @@
           <el-button
             class="tf-button--refresh"
             type="info"
-            :loading="refreshing"
             :disabled="refreshing"
             @click="handleRefresh"
           >
             <i class="fas fa-sync-alt" />
-            <span>{{ refreshing ? '刷新中...' : '刷新' }}</span>
+            <span>刷新</span>
           </el-button>
         </template>
       </PageHeader>
@@ -80,12 +79,14 @@
           :get-sale-status-label="getSaleStatusLabel"
           :inventory="inventory"
           :loading="tableLoading || refreshing"
+          :load-failed="listLoadFailed"
           :pagination="pagination"
           @delete="deleteItem"
           @edit="editItem"
           @open-config="openProductConfig"
           @pagination-change="handlePaginationChange"
           @quick-sale="quickSaleItem"
+          @retry="loadInventoryData()"
           @view="viewDetails"
         />
 
@@ -819,6 +820,7 @@ const { fetchBasicData, handleBrandChange, searchOperatorsRemote } = useInventor
 const {
   loadInventory,
   loadInventoryData,
+  listLoadFailed,
   tableLoading
 } = useInventoryData({
   inventory,
@@ -1479,6 +1481,7 @@ onMounted(async () => {
 
   // 检查是否有页面访问权限
   if (!canView.value) {
+    tableLoading.value = false
     return
   }
 

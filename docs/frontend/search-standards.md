@@ -116,7 +116,7 @@
 ## 行为要求
 
 - 输入框回车、点击搜索按钮、选择或清除筛选条件，都必须重置到第 1 页后查询。
-- 搜索按钮的加载状态统一由 `UnifiedSearchPanel` 的 `loading` 属性控制。
+- `UnifiedSearchPanel` 的 `loading` 控制搜索和重置按钮的等待状态。结果区已有等待反馈时，传入 `:show-loading="false"`，保留按钮禁用和 `aria-busy`。独立的 `SearchActionButton` 和 `PublicSearchBox` 使用同一参数。
 - 弹窗或局部表单中的异步检索按钮统一使用 `SearchActionButton`，由公共入口提供搜索图标、加载旋转、禁用和 `aria-busy` 状态；业务只传入加载状态、权限和业务文案。
 - 自动检索后再次点击搜索按钮仍应重新发起查询。
 - 重置必须清空页面维护的所有筛选值、日期范围和级联选项，并回到第 1 页。

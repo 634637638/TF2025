@@ -28,7 +28,6 @@
           <el-button
             class="tf-button--refresh"
             type="info"
-            :loading="refreshing"
             :disabled="refreshing"
             @click="handleRefresh"
           >
@@ -116,6 +115,7 @@
         <UnifiedSearchPanel
           v-model:expanded="searchExpanded"
           :loading="loading"
+          :show-loading="false"
           @search="handleSearch"
           @reset="resetFilters"
         >
@@ -187,7 +187,8 @@
                 />
                 <DataEmptyState
                   v-else
-                  description="暂无员工数据"
+                  :state="employeeListFailed ? 'error' : 'empty'"
+                  :description="employeeListFailed ? '员工列表加载失败' : '暂无员工数据'"
                 >
                   <el-button
                     type="info"
@@ -1080,8 +1081,8 @@ const { isMobile } = useMobile()
 const employees = ref<Employee[]>([])
 const employeeTotal = ref(0)
 const employeeStats = ref({ total: 0, active: 0, inactive: 0, withPhone: 0 })
-const { loading } = useLoadingState()
-loading.value = true
+const { loading } = useLoadingState(true)
+const employeeListFailed = ref(false)
 const { loading: submitting } = useLoadingState()
 const { loading: exporting } = useLoadingState()
 const { exportFile, buildDateFilename, sanitizeParams } = useImportExport()
@@ -1276,6 +1277,7 @@ const loadEmployeeStats = async () => {
 }
 
 const loadEmployees = async (bustCache: boolean = false, silentError: boolean = false, showLoadingState: boolean = true) => {
+  employeeListFailed.value = false
   if (!canView.value) {
     employees.value = []
     loading.value = false
@@ -1299,7 +1301,9 @@ const loadEmployees = async (bustCache: boolean = false, silentError: boolean = 
       page.value = Number(apiPagination.page) || page.value
       page_size.value = Number(apiPagination.page_size) || page_size.value
       employeeTotal.value = Number(apiPagination.total) || 0
-      await loadEmployeeStats()
+      void loadEmployeeStats()
+    } else {
+      employeeListFailed.value = true
     }
   } catch (error: unknown) {
     logger.error('加载员工列表失败:', error)
@@ -1314,6 +1318,7 @@ const loadEmployees = async (bustCache: boolean = false, silentError: boolean = 
     if (!silentError) {
       handleApiError(error, '获取员工列表失败')
     }
+    employeeListFailed.value = true
   } finally {
     if (showLoadingState) {
       loading.value = false

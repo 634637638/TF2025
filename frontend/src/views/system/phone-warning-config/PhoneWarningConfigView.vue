@@ -9,6 +9,7 @@
       <UnifiedSearchPanel
         :expanded="true"
         :loading="loading"
+        :show-loading="false"
         @search="handleSearch"
         @reset="resetSearch"
       >
@@ -958,7 +959,7 @@ const showOperations = computed(() => shouldShowActionColumn(
   [canEditWarningConfig.value]
 ))
 
-const { loading } = useLoadingState()
+const { loading } = useLoadingState(true)
 const configList = ref<PhoneWarningConfigRow[]>([])
 const dialogVisible = ref(false)
 const dialogMode = ref<'add' | 'edit'>('add')
@@ -1537,6 +1538,7 @@ watch(
 onMounted(() => {
   void fieldPermissions.init()
   if (!canViewWarningConfig.value) {
+    loading.value = false
     return
   }
 

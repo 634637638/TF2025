@@ -6,6 +6,7 @@ const fs = require('node:fs')
 const path = require('node:path')
 const log = require('../utils/log')
 const { validateSubsidyInput } = require('../utils/subsidy-input')
+const { normalizeBusinessDateTime } = require('../utils/time')
 const { clearCache } = require('../middleware/cache')
 const { getUploadsRoot, getUploadSubdir } = require('../utils/upload-paths')
 const { getSubsidyPhotoNaming, encodeSubsidyPhotoUrl } = require('../utils/subsidy-photo-storage')
@@ -60,9 +61,18 @@ class SubsidyUpdateService {
     assertStoreInScope(scope, existing.store_id)
     if (input.store_id !== undefined) assertStoreInScope(scope, input.store_id)
 
+    const saleTime = input.sale_time === undefined
+      ? undefined
+      : normalizeBusinessDateTime(input.sale_time, undefined, existing.sale_time)
+    if (saleTime === null) return { status: 400, body: { success: false, message: '销售时间格式无效' } }
+
     const updateFields = []
     const updateValues = []
     this.appendDirectFields(input, updateFields, updateValues)
+    if (saleTime !== undefined && saleTime !== existing.sale_time) {
+      updateFields.push('sale_time = ?')
+      updateValues.push(saleTime)
+    }
 
     if (input.sale_price !== undefined) {
       const normalizedSalePrice = Number(input.sale_price)
@@ -113,15 +123,11 @@ class SubsidyUpdateService {
         await repository.updateCustomer(existing.customer_id, customerFields, customerValues)
       }
     }
-    await repository.updateSubsidy(id, updateFields, updateValues)
+    if (updateFields.length) await repository.updateSubsidy(id, updateFields, updateValues)
 
-
-    if (input.sale_time !== undefined) {
+    if (saleTime !== undefined && saleTime !== existing.sale_time) {
       const phoneId = await repository.getPhoneId(id)
       if (phoneId) {
-        let saleTime = null
-        if (input.sale_time === '') saleTime = null
-        else if (input.sale_time) saleTime = `${input.sale_time} 00:00:00`
         await repository.updatePhoneSaleTime(phoneId, saleTime)
       }
     }
@@ -139,10 +145,6 @@ class SubsidyUpdateService {
         fields.push(`${column} = ${operator}(?, ${column})`)
         values.push(normalize(input[inputField]))
       }
-    }
-    if (input.sale_time !== undefined) {
-      fields.push(input.sale_time === '' ? 'sale_time = NULL' : 'sale_time = ?')
-      if (input.sale_time !== '') values.push(input.sale_time)
     }
     if (input.customer_idcard !== undefined) {
       fields.push('customer_idcard = ?')

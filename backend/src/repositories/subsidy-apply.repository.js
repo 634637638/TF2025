@@ -14,7 +14,7 @@ class SubsidyApplyRepository {
   }
 
   async findSaleForUpdate(connection, phoneId) {
-    const [rows] = await connection.execute(`SELECT s.id, s.customer_id, s.store_id, p.store_id AS source_store_id
+    const [rows] = await connection.execute(`SELECT s.id, s.customer_id, s.store_id, s.sale_time, p.store_id AS source_store_id
       FROM phones p JOIN sales s ON s.id = (${getLatestActiveSaleIdSql('p')})
       WHERE p.id = ? AND p.status = 'sold' FOR UPDATE`, [phoneId])
     return rows[0] || null
@@ -51,8 +51,8 @@ class SubsidyApplyRepository {
         serial_number, imei1, imei2, sale_price, sale_time, store_id,
         store_name, salesman_id, salesman_name, subsidy_amount, subsidy_rate,
         apply_time, apply_status, remarks, subsidy_photos,
-        has_different_handler, handler_name, handler_phone, handler_idcard
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, 'pending', ?, ?, ?, ?, ?, ?)
+        has_different_handler, handler_name, handler_phone, handler_idcard, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, 'pending', ?, ?, ?, ?, ?, ?, ?)
     `, [
       data.sale_id,
       data.phone_id,
@@ -80,7 +80,8 @@ class SubsidyApplyRepository {
       data.has_different_handler || false,
       data.handler_name,
       data.handler_phone,
-      data.handler_idcard
+      data.handler_idcard,
+      data.created_at
     ])
     return result.insertId
   }

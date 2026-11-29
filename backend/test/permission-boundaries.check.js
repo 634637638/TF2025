@@ -252,6 +252,12 @@ test('真实统一鉴权区分菜单、页面、本人数据及管理动作', as
   }
 })
 
+test('国补旧 upload 权限不能隐式获得上传图权限', async () => {
+  assert.equal(await check(actor('subsidy_subsidyview:upload'), 'subsidy:photo-upload'), false)
+  assert.equal(await check(actor('subsidy:upload'), 'subsidy:photo-upload'), false)
+  assert.equal(await check(actor('subsidy_subsidyview:photo-upload'), 'subsidy:photo-upload'), true)
+})
+
 test('商品档案新增、入库、销售及摘要互不代替', async () => {
   const catalog = actor('accessories_accessoriesview:create')
   assert.equal(await check(catalog, 'accessories:create'), true)

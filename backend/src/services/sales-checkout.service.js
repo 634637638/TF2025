@@ -308,7 +308,6 @@ class SalesCheckoutService {
           points_units: quote.lines[0].units, commission,
           points_used: quote.points_used, deduction_cents: quote.deduction_cents, gross_cents: quote.gross_cents,
           points_per_yuan: quote.points_used ? quote.config_snapshot.redemption.points_per_yuan : null,
-          gift_return_unit_price: row.sale_type === 'gift' ? row.gift_return_unit_price ?? null : null,
           remarks: input.remarks, ...(exchangeSource && row.key === 'replacement' ? { exchange_source: exchangeSource } : {}) }, time: input.time })
       items.push({ id: itemId, key: row.key, type: 'accessory', accessory_sale_id: issued.sale_id,
         linked_phone_sale_id: linkedPhoneSaleId || null, gross_cents: quote.gross_cents,

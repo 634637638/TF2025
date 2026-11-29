@@ -97,6 +97,8 @@ export const usePagePermissions = (module: string) => {
   const canApprove = computed(() => hasPermission('approve'))
   const canArrival = computed(() => hasPermission('arrival'))
   const canUpload = computed(() => hasPermission('upload'))
+  const canPhotoUpload = computed(() => hasPermission('photo-upload'))
+  const canPhotoDelete = computed(() => hasPermission('photo-delete'))
   const canManage = computed(() => hasPermission('manage'))
   const canSync = computed(() => hasPermission('sync'))
   const canMatch = computed(() => hasPermission('match'))
@@ -186,6 +188,8 @@ export const usePagePermissions = (module: string) => {
     canApprove,
     canArrival,
     canUpload,
+    canPhotoUpload,
+    canPhotoDelete,
     canManage,
     canSync,
     canMatch,

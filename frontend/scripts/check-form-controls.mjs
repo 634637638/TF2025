@@ -158,10 +158,10 @@ if (!dropdownScrollRoots.every(selector => scrollbarStylesSource.includes(select
   findings.push('下拉列表必须通过公共样式隐藏原生及 Element Plus 可见滚动条，并保留滚轮、触摸和键盘滚动，禁止裁断滚动容器')
 }
 
-const mobileHomeSource = readFileSync(join(sourceRoot, 'views/H5-mobile/page/MobileHome.vue'), 'utf8')
-for (const [, classes] of mobileHomeSource.matchAll(/class=["']([^"']*\bbrand-option-list\b[^"']*)["']/g)) {
+const productListSource = readFileSync(join(sourceRoot, 'views/H5-mobile/page/ProductList.vue'), 'utf8')
+for (const [, classes] of productListSource.matchAll(/class=["']([^"']*\bbrand-option-list\b[^"']*)["']/g)) {
   if (!classes.split(/\s+/).includes('tf-dropdown-scroll')) {
-    findings.push('商城首页的自定义筛选下拉必须通过 tf-dropdown-scroll 接入公共滚动条规则')
+    findings.push('商城商品列表的自定义筛选下拉必须通过 tf-dropdown-scroll 接入公共滚动条规则')
   }
 }
 

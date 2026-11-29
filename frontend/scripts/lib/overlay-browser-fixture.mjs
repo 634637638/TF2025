@@ -31,6 +31,8 @@ import '/src/views/price-list/page/SalesPriceDisplay.vue?vue&type=style&index=2&
 const {default:TableLoadingRow}=await import('/src/components/TableLoadingRow.vue');
 const {default:SectionLoading}=await import('/src/components/SectionLoading.vue');
 const {default:LoadingOverlay}=await import('/src/components/LoadingOverlay.vue');
+const {default:MobileTable}=await import('/src/components/MobileTable.vue');
+const {default:DataEmptyState}=await import('/src/components/DataEmptyState.vue');
 normalizeSafariPhoneViewportMeta();applyDeviceRootClass();
 const faults=[];
 window.addEventListener('error',event=>{if(event.error)faults.push(event.message)});
@@ -46,6 +48,7 @@ const app=createApp({setup(){
   confirmDelete=()=>confirm('测试删除确认','确认');
   return ()=>h('main',[
     state.view==='table'?withDirectives(h(ElTable,{data:state.rows,class:'fixture-table'}, {default:()=>h(ElTableColumn,{prop:'name',label:'设备'}),empty:()=>state.tableLoading?h(TableLoadingRow,{mode:'block',text:'正在读取设备查询结果...'}):h('div','暂无数据')}),[[vTFLoading,{active:state.tableLoading,text:state.loadingText}]]):null,
+    state.view==='mobile-table'?h(MobileTable,{data:state.rows,columns:[{prop:'name',label:'设备'}],loading:state.tableLoading}):null,
     state.view==='loading-region'?withDirectives(h('div',{class:'fixture-loading-region',style:{height:'240px',width:state.narrowRegion?'min(100%, 200px)':'100%'}},'已有客户贴膜记录'),[[vTFLoading,{active:state.tableLoading,text:state.loadingText}]]):null,
     state.view==='dialog-loading'?h(MobileDialog,{modelValue:state.base,title:'弹窗列表刷新',width:'680px'},()=>[
       h('div',{style:{height:'240px'}},'列表之前的内容'),
@@ -65,6 +68,7 @@ const app=createApp({setup(){
 }});
 app.use(createPinia());
 for(const [name,component] of Object.entries({MobileDialog,ElButton,ElDialog,ElInput,ElIcon,ElTag,PublicPriceHeader,PublicSearchBox,WarningFilled,Grid,Box,Download}))app.component(name,component);
+app.component('ElTable',ElTable).component('ElTableColumn',ElTableColumn).component('DataEmptyState',DataEmptyState).directive('tf-loading',vTFLoading).directive('table-double-tap',{});
 app.mount('#app');
 const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 const check=(ok,message)=>{if(!ok)throw new Error(message)};
@@ -143,6 +147,13 @@ const runTableLoadingCase=async(theme)=>{
   state.tableLoading=false;state.rows=[{name:'已有设备数据'}];await settle();
   state.tableLoading=true;await settle();check(one('.fixture-table').textContent.includes('已有设备数据'),'刷新清空旧数据');check(all('.tf2025-loading-spinner,.inline-loading').length===1,'有数据刷新等待重复');
   state.tableLoading=false;state.rows=[];await settle();check(all('.tf2025-loading-spinner,.inline-loading').length===0,'失败/空结果结束后等待残留');
+  state.view='mobile-table';state.tableLoading=true;await settle();
+  check(all('.mobile-table .inline-loading').length===1&&!one('.mobile-table .data-empty-state'),'公共表格首屏应只显示一条读取提示');
+  state.tableLoading=false;await settle();
+  check(one('.mobile-table .data-empty-state')&&!one('.mobile-table .inline-loading'),'公共表格完成后才显示空结果');
+  state.tableLoading=true;await settle();
+  check(all('.mobile-table .tf2025-loading-spinner,.mobile-table .inline-loading').length===1,'公共空表刷新等待重复');
+  state.tableLoading=false;await settle();
   await runLoadingLayoutCase();
   await runDialogLoadingCase();
   state.view='section-loading';

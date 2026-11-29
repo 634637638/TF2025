@@ -18,7 +18,7 @@
 
 业务门店下拉统一使用 `getStores({ strictScope: true })`；门店范围与当前账号相关，公共入口始终通过 `unifiedApi` 发起 `useCache:false` 请求，不把门店范围放进页面缓存。用户分配门店的管理界面使用 `getStores()` 获取完整门店选项；前端候选列表不能替代后端业务对象检查。
 
-国补照片签名校验后复用 `loadCurrentAuthUser` 装配当前有效身份，不复用旧身份缓存；再检查国补查看/上传权限、当前照片关联门店及字段。已入库照片引用必须属于授权店；未保存的照片仅允许签名所属、仍有上传权限且具备门店范围的用户预览。照片响应为 `private, no-store`；已显示或已下载内容不能因撤权从客户端追溯移除。
+国补照片签名校验后复用 `loadCurrentAuthUser` 装配当前有效身份，不复用旧身份缓存；再检查国补查看/上传图或删除图权限、当前照片关联门店及字段。已入库照片引用必须属于授权店；未保存的照片仅允许签名所属、仍有上传图权限且具备门店范围的用户预览。历史 `subsidy:upload` 或 `subsidy_subsidyview:upload` 记录不再继承上传图权限，角色必须明确分配 `photo-upload`。照片响应为 `private, no-store`；已显示或已下载内容不能因撤权从客户端追溯移除。未保存照片的自动清理接口只要求登录，不受删除图权限限制。
 
 权限管理保存后沿用 `PermissionsView.vue` 的公共权限刷新流程；其他用户已打开的页面可能暂留旧按钮，刷新页面或重新登录会重新加载。组件通过 `useAuthStore`、`usePagePermissions` 和 `v-permission` 消费同一结果，不另建权限缓存或请求实例。路由与指令统一调用 `authStore.hasPermission`，不能直接使用原始权限数组补救认证失败。
 

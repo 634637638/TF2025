@@ -117,6 +117,7 @@ test('活动流使用门店范围，合并当天销售、每类最多十条，�
     connected: () => true,
     now: () => '2026-11-26',
     permissionCheck: async (_actor, permission) => permission !== 'preorders:view',
+    attendanceScope: async () => ({ canView: false }),
     getFields: async (_id, moduleKey) => ({ hiddenFields: moduleKey === 'sales_salesview' ? ['sale.operator_id'] : [] }),
     repository: {
       async phoneSaleActivities(...args) { calls.push(args); return [rows('phone-sale', 'sales', { operator_name: '不可见', model_name: 'iPhone' })] },
@@ -143,12 +144,13 @@ test('活动流使用门店范围，合并当天销售、每类最多十条，�
   assert.equal(response.body.message, '获取最近活动成功')
 })
 
-test('活动流不会使用隐藏的国补提交时间或关联销售时间', async () => {
+test('活动流不会使用隐藏的国补创建、提交或关联销售时间', async () => {
   const DashboardReadService = require('../src/services/dashboard-read.service')
-  for (const hiddenField of ['time_info.apply_time', 'time_info.sale_time']) {
+  for (const hiddenField of ['time_info.apply_time', 'time_info.sale_time', 'time_info.created_at']) {
     const service = new DashboardReadService({
       connected: () => true,
       permissionCheck: async (_actor, permission) => permission === 'subsidy:view',
+      attendanceScope: async () => ({ canView: false }),
       getFields: async (_userId, moduleKey) => ({
         hiddenFields: moduleKey === 'subsidy_subsidyview' ? [hiddenField] : []
       }),
@@ -156,6 +158,51 @@ test('活动流不会使用隐藏的国补提交时间或关联销售时间', as
     })
     assert.deepEqual(await service.getActivities({ id: 7 }), [])
   }
+})
+
+test('考勤活动按本人或授权门店范围查询，使用提交时刻并隐藏受限字段', async () => {
+  const DashboardReadService = require('../src/services/dashboard-read.service')
+  let access = { canView: true, canViewAll: false }
+  let hiddenFields = []
+  const calls = []
+  const service = new DashboardReadService({
+    connected: () => true,
+    permissionCheck: async () => false,
+    attendanceScope: async () => access,
+    getFields: async (_, moduleKey) => ({
+      hiddenFields: moduleKey.startsWith('attendance_') ? hiddenFields : []
+    }),
+    repository: {
+      async attendanceActivities(limit, scope, employeeId) {
+        calls.push([limit, scope.storeIds, employeeId])
+        return [[
+          { id: 'attendance-1', activity_type: 'attendance', employee_name: '合成员工', record_type: 'monthly_leave', self_submitted: 1, occurred_at: '2026-11-28 15:35:45' },
+          { id: 'attendance-2', activity_type: 'attendance', employee_name: '合成员工', record_type: 'overtime', self_submitted: 1, overtime_hours: '2.50', occurred_at: '2026-11-28 15:40:47' },
+          { id: 'attendance-3', activity_type: 'attendance', employee_name: '合成员工', record_type: 'leave', self_submitted: 0, occurred_at: '2026-11-28 15:45:49' }
+        ]]
+      }
+    }
+  })
+  const actor = { id: 7, store_ids: [2] }
+  const visible = await service.getActivities(actor)
+  assert.deepEqual(visible.map(row => [row.description, row.occurred_at]), [
+    ['合成员工登记请假', '2026-11-28 15:45:49'],
+    ['合成员工申请加班 2.5 小时', '2026-11-28 15:40:47'],
+    ['合成员工申请休假', '2026-11-28 15:35:45']
+  ])
+  assert.deepEqual(calls.pop(), [10, [2], 7])
+
+  access = { canView: true, canViewAll: true }
+  hiddenFields = ['attendance.employee_name', 'attendance.overtime_hours']
+  const masked = await service.getActivities(actor)
+  assert.equal(masked[1].description, '员工申请加班')
+  assert.deepEqual(calls.pop(), [10, [2], null])
+
+  hiddenFields = ['attendance.created_at']
+  assert.deepEqual(await service.getActivities(actor), [])
+  access = { canView: false }
+  assert.deepEqual(await service.getActivities(actor), [])
+  assert.deepEqual(calls, [])
 })
 
 test('国补和预定活动显示客户与设备规格，并遵守各自字段权限', async () => {
@@ -176,6 +223,7 @@ test('国补和预定活动显示客户与设备规格，并遵守各自字段�
   const service = new DashboardReadService({
     connected: () => true,
     permissionCheck: async () => true,
+    attendanceScope: async () => ({ canView: false }),
     getFields: async (_userId, moduleKey) => ({ hiddenFields: hiddenByModule.get(moduleKey) || [] }),
     repository: Object.fromEntries([
       'phoneSaleActivities', 'accessorySaleActivities', 'inventoryActivities', 'repairActivities'

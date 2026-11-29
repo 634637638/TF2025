@@ -8,7 +8,7 @@ const { isDatabaseAvailabilityError } = require('../utils/database-errors')
 const crypto = require('crypto')
 const BaseService = require('../core/base/base.service')
 const { resolveStoreScope, assertStoreInScope } = require('../utils/store-scope')
-const { getBeijingTimeString, isBeijingDateTime, normalizeBusinessDateTime } = require('../utils/time')
+const { getBeijingTimeString, isBeijingDateTime } = require('../utils/time')
 const { normalizeImei } = require('../utils/imei')
 const SystemSettingsRepository = require('../repositories/system-settings.repository')
 const AccessoryInventoryService = require('./accessory-inventory.service')
@@ -706,8 +706,8 @@ class AccessoryService extends BaseService {
   parseStockInInput(data, actor) {
     if (data.color_variants !== undefined) throw this.createError('请先选择具体颜色再入库，不能提交整组颜色规格', 400, 'COLOR_VARIANT_REQUIRED')
     const operatorId = this.getActorId(actor)
-    const inventoryTime = data.inventory_time === undefined ? undefined : normalizeBusinessDateTime(data.inventory_time)
-    if ((data.inventory_time !== undefined && !inventoryTime) || (inventoryTime !== undefined && !isBeijingDateTime(inventoryTime))) {
+    const inventoryTime = data.inventory_time
+    if (inventoryTime !== undefined && !isBeijingDateTime(inventoryTime)) {
       throw this.createError('请选择有效的入库时间（北京时间，精确到秒）', 400, 'VALIDATION_ERROR')
     }
     if (typeof data.request_key !== 'string' || !/^[a-f0-9]{32}$/.test(data.request_key)) {
@@ -1136,10 +1136,7 @@ class AccessoryService extends BaseService {
     const { allocations, costCents } = this.inventoryService.allocate({ balances, quantity, serials, operation: type,
       remarks })
     const grossCents = Math.round(price * 100) * quantity
-    const referencePrice = Number(existing.sale_price)
-    const referenceUnitCents = Number.isFinite(referencePrice) && referencePrice >= 0 &&
-      Math.abs(referencePrice * 100 - Math.round(referencePrice * 100)) < 0.000001
-      ? Math.round(referencePrice * 100) : null
+    const referenceUnitCents = moneyCents(existing.sale_price)
     const referenceTotalCents = referenceUnitCents === null ? null : referenceUnitCents * quantity
     const discountCents = type === 'gift' || referenceTotalCents === null ? null : Math.max(0, referenceTotalCents - grossCents)
     const totalCents = contextOptions.resolveTotalCents ? await contextOptions.resolveTotalCents(existing) : grossCents

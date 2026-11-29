@@ -1,6 +1,6 @@
 'use strict'
 
-const { normalizePhone, isMobilePhone, isPersonName } = require('../utils/input-values')
+const { normalizePhone, isMobilePhone, isPersonName, isEmptyInput, isIntegerInput } = require('../utils/input-values')
 
 const ApiResponse = require('../utils/response')
 const log = require('../utils/log')
@@ -116,6 +116,24 @@ class ShopPublicCatalogController {
     }
   }
 
+  async downloadUsedProductImage(req, res, next) {
+    const { id, imageId } = req.params
+    const validId = value => /^\d+$/.test(value) && Number.isSafeInteger(Number(value)) && Number(value) > 0
+    if (!validId(id) || !validId(imageId)) return this.response.badRequest(res, '商品或图片编号无效')
+
+    try {
+      const file = await this.service.getUsedProductImageFile(Number(id), Number(imageId))
+      if (!file) return this.response.notFound(res, '商品图片不存在')
+      res.set({ 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff' })
+      return res.download(file.filePath, file.filename, { cacheControl: false }, error => {
+        if (error) next(error)
+      })
+    } catch (error) {
+      this.logger.error('下载二手机商品图片失败:', error)
+      return this.response.serverError(res, '下载商品图片失败', error)
+    }
+  }
+
   async getTemplatePhones(req, res) {
     try {
       const result = await this.service.getTemplatePhones(req.params.id)
@@ -202,7 +220,10 @@ class ShopPublicCatalogController {
   async getAggregatedProducts(req, res) {
     try {
       const { page, page_size } = normalizePublicPagination(req.query)
-      const { brand_id, model_id, is_new, color_id, search } = req.query
+      const { brand_id, model_id, is_new, color_id, memory_id, search } = req.query
+      if (!isEmptyInput(memory_id) && (!isIntegerInput(memory_id) || Number(memory_id) < 1)) {
+        return this.response.error(res, '内存参数无效', 400)
+      }
       const parsedIsNew = is_new !== undefined
         ? is_new === 'true' || is_new === true || is_new === '1' || is_new === 1
         : null
@@ -212,6 +233,7 @@ class ShopPublicCatalogController {
         brand_id: brand_id !== undefined ? parseInt(brand_id) : null,
         model_id: model_id !== undefined ? parseInt(model_id) : null,
         color_id: color_id !== undefined ? parseInt(color_id) : null,
+        memory_id: isEmptyInput(memory_id) ? null : Number(memory_id),
         is_new: parsedIsNew,
         search
       })

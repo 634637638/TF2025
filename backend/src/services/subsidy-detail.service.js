@@ -28,8 +28,6 @@ class SubsidyDetailService {
     subsidy.sale_price = parseFloat(subsidy.sale_price)
     subsidy.subsidy_amount = parseFloat(subsidy.subsidy_amount)
     subsidy.subsidy_rate = parseFloat(subsidy.subsidy_rate)
-    subsidy.sale_time = subsidy.sale_time_formatted
-    delete subsidy.sale_time_formatted
 
     let photos = []
     if (subsidy.subsidy_photos) {

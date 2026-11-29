@@ -20,7 +20,7 @@ const body = (changes = {}) => ({ request_key: key(1), store_id: 2, return_reaso
   restock_confirmed: true, remarks: '原单办理', accessories: [line(51), line(52, 0, true)], ...changes })
 
 /** 运行真实售后仓储、积分来源账和批次/SN返库；内存连接串行化替身不冒充MySQL多连接锁验收。 */
-async function fixture({ serial = false, agreement = 5, phoneAward = 0, redemption = 0, redemptionSource = 200, denied = [] } = {}) {
+async function fixture({ serial = false, agreement = 5, catalogPrice = null, phoneAward = 0, redemption = 0, redemptionSource = 200, denied = [] } = {}) {
   const f = inventoryFixture({ events: [{ id: 1, accessory_id: 5, store_id: 1, stock_in_id: 1, purchase_cost: 2,
     usage_type: 'sale', serial_tracking: Number(serial), event_type: 'stock_in', quantity_delta: 6, sale_id: null }],
   serials: serial ? Array.from({ length: 6 }, (_, index) => ({ id: index + 1, accessory_id: 5, store_id: 1,
@@ -33,7 +33,8 @@ async function fixture({ serial = false, agreement = 5, phoneAward = 0, redempti
     goods.push({ item_id: id, order_id: 10, item_type: 'accessory', linked_phone_sale_id: 20, accessory_id: 5,
       accessory_sale_id: gift ? 2 : 1, quantity: 3, unit_price: gift ? 0 : 20, total_amount: gift ? 0 : 60 - redemption / 100,
       points_awarded: 0, snapshot: { name: gift ? '原赠品' : '原收费商品', sale_type: gift ? 'gift' : 'sale', serial_numbers: numbers,
-        ...(gift ? { gift_return_unit_price: agreement } : {}), points_used: gift ? 0 : redemption,
+        ...(gift ? { gift_return_unit_price: agreement, reference_unit_price_cents: catalogPrice,
+          reference_total_cents: catalogPrice === null ? null : catalogPrice * 3 } : {}), points_used: gift ? 0 : redemption,
         deduction_cents: gift ? 0 : redemption, gross_cents: gift ? 0 : 6000, points_per_yuan: redemption && !gift ? 100 : null,
         points_units: [{ quantity: 3, points_used: gift ? 0 : redemption / 3, deduction_cents: gift ? 0 : redemption / 3,
           payable_cents: gift ? 0 : 2000 - redemption / 3, points_awarded: 0 }] } })
@@ -119,7 +120,7 @@ async function fixture({ serial = false, agreement = 5, phoneAward = 0, redempti
     submit: (changes = {}, user = actor) => service.submit(10, 20, body({ settlement: payment(85), ...changes }), user),
     returnGift: (id = 2, quantity = 1, serials = []) => goodsReturns.submit(10, 52, { request_key: key(id), store_id: 2, quantity,
       serial_numbers: serials, return_reason: '客户退货', reversal_date: time, remarks: '', restock_confirmed: true,
-      settlement: payment(quantity * (agreement || 0)) }, actor) }
+      settlement: payment(quantity * (agreement ?? catalogPrice / 100)) }, actor) }
 }
 
 test('共同手机退货分别保留收费配件提成冲回与零件赠品扣款凭据，归属原配件销售员', async () => {
@@ -189,13 +190,30 @@ test('SN赠品按原件选择返库，未退SN保持赠送状态及原门店，�
 
 test('没有约定禁止扣款，明确0元约定可确认；赠品全退不要求扣款权限', async () => {
   const missing = await fixture({ agreement: null })
-  await assert.rejects(missing.submit(), /缺少原单约定/)
+  await assert.rejects(missing.submit(), /原单缺少赠品销售价/)
   const zero = await fixture({ agreement: 0 })
   await zero.submit({ settlement: payment(100) }); await zero.returnGift()
   assert.equal(zero.state.returnHeaders[1].refund_cents, 0)
   const full = await fixture({ denied: ['accessories:gift'] })
   await full.submit({ accessories: [line(51), line(52, 3)], settlement: payment(100) })
   assert.equal(full.state.stocks[2], 3)
+})
+
+test('历史赠品按成交时售价结算未退件，后续商品退货返还实际扣款', async () => {
+  const f = await fixture({ agreement: null, catalogPrice: 1250 })
+  const quote = await f.quote()
+  assert.equal(quote.gift_charge_amount, 37.5)
+  assert.equal(quote.refund_amount, 62.5)
+  await f.submit({ settlement: payment(62.5) })
+  assert.equal(f.state.stocks[2] || 0, 0)
+  await f.returnGift()
+  assert.equal(f.state.returnHeaders[1].refund_cents, 1250)
+  assert.equal(f.state.stocks[2], 1)
+
+  const full = await fixture({ agreement: null, catalogPrice: 1250 })
+  const allReturned = await full.quote({ accessories: [line(51), line(52, 3)] })
+  assert.equal(allReturned.gift_charge_amount, 0)
+  assert.equal(allReturned.refund_amount, 100)
 })
 
 test('奖励已消费按原优惠追回；退款不足显示客户补款，未确认、旧试算金额均回滚', async () => {

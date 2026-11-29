@@ -9,7 +9,10 @@
         <p>{{ subtitle }}</p>
       </header>
       <slot />
-      <div class="auth-footer">
+      <div
+        v-if="footerTo"
+        class="auth-footer"
+      >
         <span>{{ footerText }}</span>
         <router-link :to="footerTo">{{ footerLabel }}</router-link>
       </div>
@@ -27,9 +30,9 @@ defineProps<{
   title: string
   icon: string
   subtitle: string
-  footerText: string
-  footerLabel: string
-  footerTo: string
+  footerText?: string
+  footerLabel?: string
+  footerTo?: string
 }>()
 </script>
 
@@ -80,6 +83,11 @@ defineProps<{
 }
 :deep(.auth-form) {
   .el-form-item { margin-bottom: var(--tf-space-5); }
+  .el-form-item__error {
+    position: static;
+    width: 100%;
+    overflow-wrap: anywhere;
+  }
   .el-input__prefix { color: var(--text-muted); }
   .el-button { margin-top: var(--tf-space-2); }
   .el-checkbox { max-width: 100%; height: auto; }

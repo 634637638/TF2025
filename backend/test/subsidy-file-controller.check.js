@@ -11,12 +11,13 @@ test('已签名国补照片仍核验当前门店；空绑定、字段故障和�
   let records = [{ store_id: 2, subsidy_photos: '["/uploads/subsidy/photo.jpg"]' }]
   let permissions = ['subsidy:view']
   let brokenFields = false
+  let hiddenPhotos = false
   const service = new Service({ uploadsRoot: () => '/uploads', fileSystem: { existsSync: () => true },
     repository: { findPhotoReferences: async () => records },
     checkPermission: async (_actor, permission) => permissions.includes(permission),
     masking: { async getUserFieldPermissions() {
       if (brokenFields) throw new Error('字段配置读取失败')
-      return { hiddenFields: [] }
+      return { hiddenFields: hiddenPhotos ? ['subsidy_info.subsidy_photos'] : [] }
     } }
   })
   const actor = { id: 7, store_ids: [2] }
@@ -27,9 +28,17 @@ test('已签名国补照片仍核验当前门店；空绑定、字段故障和�
   brokenFields = true
   await assert.rejects(service.getAuthorizedFilePath('subsidy/photo.jpg', actor), /字段配置读取失败/)
   brokenFields = false
-  records = []
+  hiddenPhotos = true
   await assert.rejects(service.getAuthorizedFilePath('subsidy/photo.jpg', actor), { statusCode: 403 })
-  permissions = ['subsidy:upload']
+  permissions = ['subsidy:photo-delete']
+  assert.equal(await service.getAuthorizedFilePath('subsidy/photo.jpg', actor), '/uploads/subsidy/photo.jpg')
+  hiddenPhotos = false
+  records = []
+  permissions = ['subsidy:view']
+  await assert.rejects(service.getAuthorizedFilePath('subsidy/photo.jpg', actor), { statusCode: 403 })
+  permissions = ['subsidy:photo-upload']
+  assert.equal(await service.getAuthorizedFilePath('subsidy/photo.jpg', actor), '/uploads/subsidy/photo.jpg')
+  permissions = ['subsidy:photo-delete']
   assert.equal(await service.getAuthorizedFilePath('subsidy/photo.jpg', actor), '/uploads/subsidy/photo.jpg')
   await assert.rejects(service.getAuthorizedFilePath('subsidy/photo.jpg', { id: 7, store_ids: [] }), { statusCode: 403 })
 })
@@ -45,7 +54,7 @@ const makeResponse = () => ({
 })
 
 test('private subsidy file route keeps signature verification before controller delegation', () => {
-  assert.match(routeSource, /router\.get\('\/files\/\*', authenticateSubsidyFileAccess, requireAnyPermission\(\['subsidy:view', 'subsidy:upload'\]\), subsidyFileController\.getFile\.bind\(subsidyFileController\)\)/)
+  assert.match(routeSource, /router\.get\('\/files\/\*', authenticateSubsidyFileAccess, requireAnyPermission\(\['subsidy:view', 'subsidy:photo-upload', 'subsidy:photo-delete'\]\), subsidyFileController\.getFile\.bind\(subsidyFileController\)\)/)
   assert.match(routeSource, /namespace: 'subsidy-file',[\s\S]*?relativePath,[\s\S]*?userId: req\.query\.user/)
 })
 

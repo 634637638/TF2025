@@ -73,6 +73,13 @@
               text="正在读取国补记录..."
             />
             <DataEmptyState
+              v-else-if="loadFailed"
+              state="error"
+              description="国补记录加载失败"
+              action-text="重试"
+              @action="emit('retry')"
+            />
+            <DataEmptyState
               v-else-if="displayList.length === 0"
               :state="subsidyList.length > 0 ? 'filtered' : 'empty'"
               :description="subsidyList.length > 0 ? '暂无匹配的国补申请记录' : '暂无国补申请记录'"
@@ -221,7 +228,7 @@
               <div
                 v-else-if="column.key === 'subsidy_photos'"
                 class="photo-icon-wrapper clickable"
-                :title="canUpload ? (photoCount(row) > 0 ? '点击查看/管理国补照片' : '点击上传国补照片') : '点击查看国补照片'"
+                :title="canPhotoUpload || canPhotoDelete ? (photoCount(row) > 0 ? '点击查看/管理国补照片' : '点击上传国补照片') : '点击查看国补照片'"
                 @pointerenter="emit('preload-photo-manage', row)"
                 @click.stop="emit('open-photo-manage', row)"
               >
@@ -368,6 +375,7 @@ interface PaginationState {
 
 const props = defineProps<{
   loading: boolean
+  loadFailed?: boolean
   subsidyList: NationalSubsidyRecord[]
   displayList: NationalSubsidyRecord[]
   tableColumns: TableColumn[]
@@ -379,7 +387,8 @@ const props = defineProps<{
   subsidyPagination: PaginationState
   canApprove: boolean
   canArrival: boolean
-  canUpload: boolean
+  canPhotoUpload: boolean
+  canPhotoDelete: boolean
   canEdit: boolean
   canDelete: boolean
   canShowActions: boolean
@@ -389,6 +398,7 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{
+  retry: []
   'select-all': [boolean]
   'select-item': [{ id: number, checked: boolean }]
   'row-double-click': [NationalSubsidyRecord]

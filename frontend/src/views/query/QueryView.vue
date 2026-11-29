@@ -72,7 +72,6 @@
               <el-button
                 class="tf-button--refresh"
                 type="info"
-                :loading="refreshing"
                 :disabled="refreshing"
                 @click="handleRefresh"
               >
@@ -152,6 +151,7 @@
               data-aos="fade-up"
               data-aos-delay="400"
               :loading="loading"
+              :show-loading="false"
               @search="triggerLoadQueryData"
               @reset="resetFilters"
             >
@@ -532,7 +532,10 @@
                     <DataEmptyState
                       v-else
                       size="compact"
-                      description="暂无数据"
+                      :state="queryLoadFailed ? 'error' : 'empty'"
+                      :description="queryLoadFailed ? '查询结果加载失败' : '暂无数据'"
+                      :action-text="queryLoadFailed ? '重试' : undefined"
+                      @action="loadQueryData(true)"
                     />
                   </template>
                 </el-table>
@@ -847,7 +850,8 @@ const guardedPush = (target: string) => {
 }
 
 // 响应式数据
-const { loading } = useLoadingState()
+const { loading } = useLoadingState(true)
+const queryLoadFailed = ref(false)
 const exporting = ref(false)
 const showEditModal = ref(false)
 const selectedEditPhoneId = ref<number | null>(null)
@@ -1458,6 +1462,7 @@ const loadQueryStatistics = async (
 }
 
 const loadQueryData = async (force = false, showLoadingState = true) => {
+  queryLoadFailed.value = false
   const params = buildQueryParams()
   const cacheKey = getQueryCacheKey(params)
   const requestId = ++latestQueryRequestId
@@ -1471,6 +1476,7 @@ const loadQueryData = async (force = false, showLoadingState = true) => {
     const cachedData = queryDataCache.get(cacheKey)
     if (cachedData && isCacheValid(cachedData.timestamp)) {
       applyQueryDataResult(cachedData.data, cachedData.total)
+      if (showLoadingState) loading.value = false
       void loadQueryStatistics(params, { cacheKey, requestId })
       return
     }
@@ -1482,7 +1488,7 @@ const loadQueryData = async (force = false, showLoadingState = true) => {
   const statisticsPromise = loadQueryStatistics(params, { force, cacheKey, requestId })
 
   try {
-    const queryResponse = await unifiedApi.get('/query/comprehensive', { params })
+    const queryResponse = await unifiedApi.get('/query/comprehensive', { params, useCache: !force })
     if (requestId !== latestQueryRequestId) {
       return
     }
@@ -1504,6 +1510,7 @@ const loadQueryData = async (force = false, showLoadingState = true) => {
 
     } else {
       globalNotifications.error(queryResponse.message || '加载数据失败')
+      queryLoadFailed.value = true
       queryData.value = []
       setTotal(0)
     }
@@ -1520,6 +1527,7 @@ const loadQueryData = async (force = false, showLoadingState = true) => {
     }
 
     globalNotifications.error('加载数据失败')
+    queryLoadFailed.value = true
     queryData.value = []
     setTotal(0)
   } finally {

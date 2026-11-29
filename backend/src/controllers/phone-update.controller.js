@@ -17,6 +17,7 @@ class PhoneUpdateController {
       return this.response.success(res, updatedPhone, '手机更新成功')
     } catch (error) {
       if (error.status === 404) return this.response.notFound(res, error.message)
+      if (error.statusCode === 409 || error.status === 409) return this.response.conflict(res, error.message)
       if ((error.status === 403 || error.statusCode === 403)) {
         return res.status(403).json({
           success: false,

@@ -65,6 +65,8 @@ export const TRANSFER_PAYMENT_CHANNELS = MOBILE_PAYMENT_CHANNELS
 
 const PAYMENT_METHOD_LABELS: Record<string, string> = {
   transfer: '银行转账',
+  pos: 'POS机',
+  pickup: '到店自提',
   现金: '现金支付',
   现金支付: '现金支付',
   微信支付: '微信',

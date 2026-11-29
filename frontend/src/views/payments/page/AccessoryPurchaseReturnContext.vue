@@ -223,6 +223,7 @@
             <template #append>
               <SearchActionButton
                 :loading="loading"
+                :show-loading="false"
                 @click="searchSerials"
               >
                 搜索SN

@@ -205,6 +205,7 @@
           >
             <el-select
               v-model="formData.is_new"
+              :disabled="hasCheckoutOrder"
               placeholder="请选择"
               teleported
               popper-class="tf2025-form-popper"
@@ -226,6 +227,7 @@
           >
             <el-select
               v-model="formData.status"
+              :disabled="hasCheckoutOrder"
               placeholder="请选择状态"
               teleported
               popper-class="tf2025-form-popper"
@@ -269,6 +271,7 @@
           >
             <el-select
               v-model="formData.store_id"
+              :disabled="hasCheckoutOrder"
               placeholder="请选择店铺"
               filterable
               clearable
@@ -290,6 +293,7 @@
           >
             <AmountInput
               :model-value="formData.purchase_cost"
+              :disabled="hasCheckoutOrder"
               placeholder="请输入入库价格"
               class="w-full"
               :min="0"
@@ -307,6 +311,7 @@
           >
             <AmountInput
               :model-value="formData.sale_price"
+              :disabled="hasCheckoutOrder"
               placeholder="请输入销售价格"
               class="w-full"
               :min="0"
@@ -320,7 +325,10 @@
         </div>
       </div>
 
-      <div class="tf-query-modal-section">
+      <div
+        v-if="!hasCheckoutOrder"
+        class="tf-query-modal-section"
+      >
         <div class="tf-query-modal-section-title">
           <i class="fas fa-user" />
           客户信息
@@ -406,6 +414,7 @@
           >
             <el-date-picker
               v-model="formData.inventory_time"
+              :clearable="!hasCheckoutOrder"
               type="date"
               placeholder="请选择入库日期"
               :format="TIME_FORMATS.DATE"
@@ -420,6 +429,7 @@
           >
             <el-date-picker
               v-model="formData.sale_time"
+              :disabled="hasCheckoutOrder"
               type="date"
               placeholder="请选择销售日期"
               :format="TIME_FORMATS.DATE"
@@ -442,6 +452,7 @@
           <el-form-item label="销售员">
             <el-select
               v-model="formData.sale_operator_id"
+              :disabled="hasCheckoutOrder"
               placeholder="请选择销售员"
               filterable
               remote
@@ -464,6 +475,7 @@
           <el-form-item label="支付方式">
             <PaymentMethodSelect
               v-model="formData.payment_method"
+              :disabled="hasCheckoutOrder"
               placeholder="请选择"
               clearable
               teleported
@@ -478,6 +490,7 @@
           >
             <PaymentChannelSelect
               v-model="formData.payment_channel"
+              :disabled="hasCheckoutOrder"
               :payment-method="formData.payment_method"
               placeholder="请选择"
               clearable
@@ -524,7 +537,7 @@ import SectionLoading from '@/components/SectionLoading.vue'
 import { useMobile } from '@/composables/mobile'
 import { useTouchDoubleTap } from '@/composables/useTouchDoubleTap'
 import unifiedApi from '@/utils/unified-api'
-import { toCanonicalPhoneUpdatePayload } from '@/utils/phone-update-payload'
+import { toCanonicalPhoneUpdatePayload, type CanonicalPhoneUpdatePayload } from '@/utils/phone-update-payload'
 import { createCustomerProfile, searchCustomerOptions } from '@/services/customer-options'
 import { TimeUtil, TIME_FORMATS } from '@/utils/time'
 import { isValidCustomerName, isValidMobilePhone, normalizeAppleId, normalizePersonName, normalizePhoneDigits, resolveAppleAccountEmail } from '@/utils/security'
@@ -640,32 +653,6 @@ interface FormData {
   payment_channel: string
   isNoIMEIMode: boolean
   remarks: string
-}
-
-interface PhoneUpdateRequest {
-  brand_id: number
-  model_id: number
-  color_id: number
-  memory_id: number
-  imei: string
-  serial_number: string
-  condition: string
-  supplier_id: number | null
-  store_id: number | null
-  purchase_cost: number | null
-  sale_price: number
-  customer_phone: string
-  customer_name: string | null
-  inventory_time: string | null
-  sale_time: string | null
-  status: string
-  remarks: string
-  payment_method: string | null
-  payment_channel: string | null
-  customer_id?: number | null
-  sale_operator_id?: number | null
-  purchase_operator_id?: number | null
-  apple_id?: string | null
 }
 
 type PriceField = 'purchase_cost' | 'sale_price'
@@ -1009,6 +996,7 @@ const normalizePhoneData = (item: unknown): NormalizedPhoneData => {
       sale_operator_name: rawItem?.sale_operator_name as string || rawItem?.salesperson_name as string || ''
     },
     销售信息: {
+      has_checkout_order: rawItem?.has_checkout_order === true,
       payment_method: rawItem?.payment_method as string || '',
       payment_channel: rawItem?.payment_channel as string || ''
     }
@@ -1095,8 +1083,31 @@ const dialogVisible = computed({
 const formRef = ref<FormInstance>()
 const initializing = ref(false)
 const submitting = ref(false)
+const hasCheckoutOrder = ref(false)
 const options = reactive<EditModalOptions>(cloneOptions(EMPTY_OPTIONS))
 const formData = reactive<FormData>(defaultFormState())
+
+const checkoutDevicePayload = () => ({
+  brand_id: formData.brand_id,
+  model_id: formData.model_id,
+  color_id: formData.color_id,
+  memory_id: formData.memory_id,
+  supplier_id: toNullableNumber(formData.supplier_id),
+  imei: formData.imei,
+  serial_number: formData.serial_number,
+  inventory_time: formData.inventory_time || null,
+  remarks: formData.remarks
+})
+let originalCheckoutDevice: ReturnType<typeof checkoutDevicePayload>
+
+const savePhoneUpdate = async (payload: Partial<CanonicalPhoneUpdatePayload>) => {
+  const response = await unifiedApi.put(`/phones/${formData.id}`, payload, { showError: false })
+  if (!response.success) throw new Error(response.message || '更新失败')
+  showSuccess('设备信息更新成功')
+  emit('success')
+  dialogVisible.value = false
+}
+
 
 const searchSaleOperatorsRemote = async (keyword = '') => {
   const selectedId = formData.sale_operator_id
@@ -1129,6 +1140,8 @@ const searchSaleOperatorsRemote = async (keyword = '') => {
 
 const originalEditValues = ref({
   customer_id: '',
+  customer_name: '',
+  customer_phone: '',
   sale_operator_id: '',
   purchase_operator_id: '',
   apple_id: ''
@@ -1311,10 +1324,13 @@ const showPaymentChannel = computed(() => {
 })
 
 const resetFormState = () => {
+  hasCheckoutOrder.value = false
   Object.assign(formData, defaultFormState())
   Object.assign(options, cloneOptions(cachedOptions || EMPTY_OPTIONS))
   originalEditValues.value = {
     customer_id: '',
+    customer_name: '',
+    customer_phone: '',
     sale_operator_id: '',
     purchase_operator_id: '',
     apple_id: ''
@@ -1351,7 +1367,7 @@ const loadDialogData = async () => {
       props.sharedOptions && props.sharedOptions.brands.length > 0
         ? Promise.resolve(normalizeSharedOptions(props.sharedOptions))
         : fetchEditOptions(),
-      unifiedApi.get(`/query/phone/${props.phoneId}`)
+      unifiedApi.get(`/query/phone/${props.phoneId}`, { useCache: false })
     ])
 
     if (token !== lastLoadToken) return
@@ -1371,6 +1387,7 @@ const loadDialogData = async () => {
     const customerInfo = normalized.客户信息 || {}
     const operatorInfo = normalized.操作员信息 || {}
     const saleInfo = normalized.销售信息 || {}
+    hasCheckoutOrder.value = saleInfo.has_checkout_order === true
     const rawImei = basicInfo.imei || ''
     const rawSerialNumber = basicInfo.serial_number || ''
     const isNoImeiPhone = !rawImei && Boolean(rawSerialNumber)
@@ -1392,9 +1409,9 @@ const loadDialogData = async () => {
       purchase_cost: Number(priceInfo.purchase_cost || 0),
       sale_price: Number(priceInfo.sale_price || 0),
       customer_id: customerInfo.customer_id ? String(customerInfo.customer_id) : '',
-      customer_phone: normalizeCustomerPhone(customerInfo.customer_phone || ''),
-      customer_name: normalizePersonName(customerInfo.customer_name || '', 20),
-      apple_id: normalizeAppleId(customerInfo.apple_id || ''),
+      customer_phone: normalizeCustomerPhone(customerInfo.customer_phone === '-' ? '' : customerInfo.customer_phone),
+      customer_name: normalizePersonName(customerInfo.customer_name === '-' ? '' : customerInfo.customer_name, 20),
+      apple_id: normalizeAppleId(customerInfo.apple_id === '-' ? '' : customerInfo.apple_id),
       store_id: toNullableNumber(storeInfo.store_id),
       purchase_operator_name: operatorInfo.inventory_operator_name || operatorInfo.purchase_operator_name || '',
       purchase_operator_id: operatorInfo.inventory_operator_id ? String(operatorInfo.inventory_operator_id) : '',
@@ -1417,20 +1434,24 @@ const loadDialogData = async () => {
 
     syncCatalogSelections()
     await loadModelsForBrand('', true)
+    if (token !== lastLoadToken) return
+    originalCheckoutDevice = checkoutDevicePayload()
 
     originalEditValues.value = {
       customer_id: formData.customer_id,
+      customer_name: formData.customer_name,
+      customer_phone: formData.customer_phone,
       sale_operator_id: formData.sale_operator_id,
       purchase_operator_id: formData.purchase_operator_id,
       apple_id: formData.apple_id
     }
 
-    if (customerInfo.customer_id && customerInfo.customer_name) {
+    if (formData.customer_id && formData.customer_name) {
       editFoundCustomer.value = {
-        id: Number(customerInfo.customer_id || 0),
-        name: normalizePersonName(customerInfo.customer_name, 20),
-        phone: normalizeCustomerPhone(customerInfo.customer_phone || ''),
-        apple_id: normalizeAppleId(customerInfo.apple_id || '')
+        id: Number(formData.customer_id),
+        name: formData.customer_name,
+        phone: formData.customer_phone,
+        apple_id: formData.apple_id
       }
     }
   } catch (error: unknown) {
@@ -1635,6 +1656,7 @@ const saveCustomerNameEdit = async () => {
 
     customer.name = nextName
     if (editFoundCustomer.value?.id !== customer.id || formData.customer_name !== nextName) return
+    if (String(customer.id) === originalEditValues.value.customer_id) originalEditValues.value.customer_name = nextName
     customerNameEditing.value = false
     showSuccess('客户姓名更新成功')
   } catch (error: unknown) {
@@ -1885,6 +1907,29 @@ const handleSubmit = async () => {
   if (submitting.value) return
   if (!formRef.value) return
 
+  if (hasCheckoutOrder.value) {
+    if (formData.remarks !== originalCheckoutDevice.remarks) formatRemarks()
+    const next = checkoutDevicePayload()
+    if (formData.isNoIMEIMode && next.serial_number !== originalCheckoutDevice.serial_number &&
+      (!next.imei || next.imei === originalCheckoutDevice.imei)) next.imei = next.serial_number
+    const changes = Object.fromEntries(
+      Object.entries(next).filter(([key, value]) => value !== originalCheckoutDevice[key as keyof typeof next])
+    )
+    if (!Object.keys(changes).length) {
+      dialogVisible.value = false
+      return
+    }
+    submitting.value = true
+    try {
+      await savePhoneUpdate(changes)
+    } catch (error: unknown) {
+      showError(getErrorMessage(error, '更新失败，请稍后重试'))
+    } finally {
+      submitting.value = false
+    }
+    return
+  }
+
   formatCustomerPhone()
   formatCustomerName()
   formatAppleId()
@@ -1956,20 +2001,28 @@ const handleSubmit = async () => {
       store_id: resolvedStoreId,
       purchase_cost: formData.purchase_cost,
       sale_price: formData.sale_price,
-      customer_phone: normalizedCustomerPhone,
-      customer_name: normalizedCustomerName || null,
       inventory_time: formData.inventory_time,
       sale_time: formData.sale_time,
       status: formData.status,
       payment_method: formData.payment_method || null,
       payment_channel: formData.payment_channel || null,
       remarks: formData.remarks || ''
-    }) as PhoneUpdateRequest
+    })
 
-    if (formData.customer_id !== originalEditValues.value.customer_id) {
+    const original = originalEditValues.value
+    const customerChanged = formData.customer_id !== original.customer_id
+    const customerPhoneChanged = normalizedCustomerPhone !== original.customer_phone
+    const customerNameChanged = normalizedCustomerName !== original.customer_name
+    const appleIdChanged = normalizedAppleId !== original.apple_id
+
+    if (customerChanged || customerPhoneChanged || customerNameChanged || appleIdChanged) {
       requestData.customer_id = formData.customer_id ? Number(formData.customer_id) : null
-    } else if (formData.customer_id) {
-      requestData.customer_id = Number(formData.customer_id)
+    }
+    if (customerPhoneChanged && normalizedCustomerPhone) {
+      requestData.customer_phone = normalizedCustomerPhone
+    }
+    if ((customerNameChanged || customerPhoneChanged) && normalizedCustomerName) {
+      requestData.customer_name = normalizedCustomerName
     }
 
     if (formData.sale_operator_id !== originalEditValues.value.sale_operator_id) {
@@ -1980,19 +2033,11 @@ const handleSubmit = async () => {
       requestData.purchase_operator_id = formData.purchase_operator_id ? Number(formData.purchase_operator_id) : null
     }
 
-    if (normalizedAppleId !== originalEditValues.value.apple_id) {
+    if (appleIdChanged) {
       requestData.apple_id = normalizedAppleId || null
     }
 
-    const response = await unifiedApi.put(`/phones/${formData.id}`, requestData)
-
-    if (!response.success) {
-      throw new Error(response.message || '更新失败')
-    }
-
-    showSuccess('设备信息更新成功')
-    emit('success')
-    dialogVisible.value = false
+    await savePhoneUpdate(requestData)
   } catch (error: unknown) {
     showError(getErrorMessage(error, '更新失败，请稍后重试'))
   } finally {
@@ -2026,6 +2071,7 @@ watch(
     if (salePriceDebounceTimer) {
       clearTimeout(salePriceDebounceTimer)
     }
+    if (hasCheckoutOrder.value) return
 
     salePriceDebounceTimer = setTimeout(() => {
       if (formData.payment_method === 'subsidy_card' || formData.payment_channel === 'subsidy_card') {

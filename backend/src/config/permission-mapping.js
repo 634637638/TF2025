@@ -261,7 +261,8 @@ module.exports = Object.freeze({
   'subsidy:delete': ['subsidy_subsidyview:delete', 'subsidy:delete'],
   'subsidy:approve': ['subsidy_subsidyview:approve', 'subsidy:approve'],
   'subsidy:arrival': ['subsidy_subsidyview:arrival', 'subsidy:arrival'],
-  'subsidy:upload': ['subsidy_subsidyview:upload', 'subsidy:upload'],
+  'subsidy:photo-upload': ['subsidy_subsidyview:photo-upload', 'subsidy:photo-upload'],
+  'subsidy:photo-delete': ['subsidy_subsidyview:photo-delete', 'subsidy:photo-delete'],
   'subsidy:export': ['subsidy_subsidyview:export', 'subsidy:export'],
 
   // 供应商付款管理权限映射

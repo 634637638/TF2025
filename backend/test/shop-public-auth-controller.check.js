@@ -156,6 +156,31 @@ test('customer history endpoints require a valid bearer session and preserve pag
   }
 })
 
+test('customer sales history assembles product names from separate columns and preserves pagination', async () => {
+  const rows = [
+    { id: 9, brand_name: '苹果', model_name: 'iPhone 15', color_name: '蓝色', sale_price: '2999.00' },
+    { id: 8, brand_name: '苹果', model_name: null, color_name: '黑色' },
+    { id: 7, brand_name: null, model_name: ' ', color_name: null }
+  ]
+  const calls = []
+  const service = new ShopPublicService({
+    database: { getDatabase: () => ({
+      async query(sql, params) {
+        calls.push(params)
+        return [sql.includes('COUNT(*)') ? [{ total: 6 }] : rows]
+      }
+    }) }
+  })
+
+  const { data, ...pagination } = await service.getSalesByCustomerId(7, { page: 2, page_size: 3 })
+
+  assert.deepEqual(calls, [[7], [7, 3, 3]])
+  assert.deepEqual(data.map(record => record.product_name), ['苹果 iPhone 15 蓝色', '苹果 黑色', null])
+  assert.equal(data[0].sale_price, 2999)
+  assert.equal(data[1].sale_price, null)
+  assert.deepEqual(pagination, { page: 2, page_size: 3, total: 6, total_pages: 2, has_next: false, has_prev: true })
+})
+
 test('customer history endpoints reject missing and expired customer sessions before reading records', async () => {
   const calls = []
   const controller = new ShopPublicAuthController({
@@ -255,24 +280,23 @@ test('customer identity endpoints preserve unauthorized and not-found responses'
   assert.equal(missingProfile.body.message, '用户不存在')
 })
 
-test('customer summary and profile services use explicit parameterized field lists', async () => {
+test('customer profile reads explicit fields and excludes the internal legacy address', async () => {
   const calls = []
   const service = new ShopPublicService({
+    customerAddresses: { capabilities: async () => ({ ready: true }) },
     database: { getDatabase: () => ({
       query: async (...args) => {
         calls.push(args)
-        return [[{ id: 7 }], []]
+        return [[{ id: 7, village: '村委会', legacy_address: '内部旧地址' }], []]
       }
     }) }
   })
 
-  await service.getCustomerSummary(7)
-  await service.getCustomerProfile(7)
+  const profile = await service.getCustomerProfile(7)
 
-  assert.deepEqual(calls, [
-    ['SELECT id, name, phone, avatar, member_number FROM customers WHERE id = ?', [7]],
-    ['SELECT id, name, phone, gender, id_card, apple_id, address FROM customers WHERE id = ?', [7]]
-  ])
+  assert.deepEqual(profile, { id: 7, village: '村委会', address_levels_ready: true })
+  assert.deepEqual(calls[0][1], [7])
+  assert.match(calls[0][0], /SELECT id, phone, avatar, member_number,[\s\S]*wechat, qq,[\s\S]*district, town, village, region_version, legacy_address FROM customers WHERE id = \?/)
 })
 
 test('profile update validates and normalizes fields before service delegation', async () => {
@@ -294,12 +318,12 @@ test('profile update validates and normalizes fields before service delegation',
 
   await controller.updateProfile({
     headers: { authorization: 'Bearer customer-token' },
-    body: { name: ' 新名字 ', gender: '', idCard: '', appleId: '13800000000', address: '' }
+    body: { name: ' 新名字 ', gender: 'female', idCard: '', appleId: '13800000000', address: '', wechat: ' sample_wx ', qq: '0012345', province: '36', customer_id: 9, phone: '13900000000' }
   }, res)
 
   assert.deepEqual(calls, [
     ['session', hashCustomerToken('customer-token')],
-    ['update', 7, { name: '新名字', gender: null, idCard: null, appleId: '13800000000', address: null }]
+    ['update', 7, { name: '新名字', gender: 'female', id_card: null, apple_id: '13800000000', address: null, wechat: 'sample_wx', qq: '0012345', province: '36' }]
   ])
   assert.equal(res.body.success, true)
   assert.equal(res.body.message, '更新资料成功')
@@ -319,7 +343,11 @@ test('profile update rejects invalid and empty updates without writing', async (
     [{ gender: 'other' }, '性别参数不正确'],
     [{ idCard: 'invalid' }, '身份证号格式不正确'],
     [{ appleId: 'not-an-apple-id' }, 'Apple ID格式不正确'],
-    [{ address: 'x'.repeat(501) }, '收货地址不能超过500个字符']
+    [{ address: 'x'.repeat(201) }, '详细地址不能超过200个字符'],
+    [{ wechat: {} }, '微信号必须是50字以内的单行文本'],
+    [{ qq: 'x'.repeat(16) }, 'QQ号必须是15字以内的单行文本'],
+    [{ province: ['36'] }, '地区必须是100字以内的单行文本'],
+    [{ phone: '13900000000' }, '没有要更新的字段']
   ]
 
   for (const [body, message] of cases) {
@@ -330,25 +358,71 @@ test('profile update rejects invalid and empty updates without writing', async (
   }
 })
 
-test('profile update service maps only approved columns and binds user values', async () => {
-  const calls = []
-  const profile = { id: 7, name: '新名字', address: '地址' }
-  const service = new ShopPublicService({
-    database: { getDatabase: () => ({
-      query: async (...args) => {
-        calls.push(args)
-        return calls.length === 1 ? [{ affectedRows: 1 }, []] : [[profile], []]
+test('profile update validates regions under the customer row lock and commits only approved columns', async () => {
+  const statements = []
+  const oldProfile = { id: 7, address: '旧地址', province: '36' }
+  const newProfile = { id: 7, name: '新名字', province: '44', address: '地址', legacy_address: '旧地址' }
+  const connection = {
+    async beginTransaction() { statements.push('begin') },
+    async commit() { statements.push('commit') },
+    async rollback() { statements.push('rollback') },
+    release() { statements.push('release') },
+    async query(sql, params) {
+      if (sql.endsWith('FOR UPDATE')) {
+        assert.deepEqual(params, [7])
+        statements.push('lock')
+        return [[oldProfile]]
       }
-    }) }
+      if (sql.startsWith('UPDATE')) {
+        assert.equal(sql, 'UPDATE customers SET name = ?, province = ?, address = ?, legacy_address = ? WHERE id = ?')
+        assert.deepEqual(params, ['新名字', '44', '地址', '旧地址', 7])
+        statements.push('update')
+        return [{ affectedRows: 1 }]
+      }
+      statements.push('read')
+      return [[newProfile]]
+    }
+  }
+  const addresses = {
+    capabilities: async () => ({ ready: true }),
+    async prepare(location, previous, options) {
+      assert.deepEqual(location, { province: '44' })
+      assert.deepEqual(previous, oldProfile)
+      assert.deepEqual(options, { structured: true, ready: true })
+      statements.push('validate')
+      return { province: '44', legacy_address: '旧地址' }
+    }
+  }
+  const service = new ShopPublicService({
+    customerAddresses: addresses,
+    database: { getDatabase: () => ({ getConnection: async () => connection }) }
   })
 
-  const result = await service.updateCustomerProfile(7, {
-    name: '新名字', address: '地址', unknown: 'ignored'
-  })
+  const payload = { name: '新名字', address: '地址', province: '44', phone: '13900000000', points: 500 }
+  const result = await service.updateCustomerProfile(7, payload)
 
-  assert.deepEqual(result, profile)
-  assert.deepEqual(calls, [
-    ['UPDATE customers SET name = ?, address = ? WHERE id = ?', ['新名字', '地址', 7]],
-    ['SELECT id, name, phone, gender, id_card, apple_id, address FROM customers WHERE id = ?', [7]]
-  ])
+  assert.deepEqual(result, { id: 7, name: '新名字', province: '44', address: '地址', address_levels_ready: true })
+  assert.deepEqual(statements, ['begin', 'lock', 'validate', 'update', 'read', 'commit', 'release'])
+
+  statements.length = 0
+  addresses.prepare = async () => { throw new Error('父级不匹配') }
+  await assert.rejects(service.updateCustomerProfile(7, payload), /父级不匹配/)
+  assert.deepEqual(statements, ['begin', 'lock', 'rollback', 'release'])
+})
+
+test('shop region options require a customer session before delegating to the existing region controller', async () => {
+  const calls = []
+  const controller = new ShopPublicAuthController({
+    service: { async getCustomerSession() { return { customer_id: 7 } } },
+    regionController: { async children(req, res) { calls.push(req.query); res.status(200).json({ success: true }) } }
+  })
+  const anonymous = response()
+  const authenticated = response()
+
+  await controller.getProfileRegions({ headers: {}, query: {} }, anonymous)
+  await controller.getProfileRegions({ headers: { authorization: 'Bearer customer-token' }, query: { parent: '36' } }, authenticated)
+
+  assert.equal(anonymous.statusCode, 401)
+  assert.equal(authenticated.statusCode, 200)
+  assert.deepEqual(calls, [{ parent: '36' }])
 })

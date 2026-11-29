@@ -2,6 +2,7 @@
   <UnifiedSearchPanel
     :expanded="expanded"
     :loading="loading"
+    :show-loading="false"
     @update:expanded="emit('update:expanded', $event)"
     @search="emit('search')"
     @reset="emit('reset')"

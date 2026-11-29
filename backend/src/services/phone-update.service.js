@@ -14,7 +14,13 @@ const { normalizePhoneStatus } = require('../utils/phone-status')
 const PhoneUpdateRepository = require('../repositories/phone-update.repository')
 const syncPhoneMediaDirectory = require('./phone-media-directory.service')
 const { validateSalePayment } = require('../utils/sale-payment')
-const { assertStandaloneSale } = require('../utils/sale-input')
+const { validId } = require('../utils/sale-input')
+const { isCustomerName, isEmptyInput, isMobilePhone, normalizePhone } = require('../utils/input-values')
+
+const isMissingCustomerValue = value => isEmptyInput(value) || value === '-'
+const checkoutDeviceIds = ['brand_id', 'model_id', 'color_id', 'memory_id', 'supplier_id']
+const checkoutEditableFields = new Set([...checkoutDeviceIds, 'imei', 'serial_number', 'inventory_time', 'remarks'])
+const editConflict = message => Object.assign(new Error(message), { status: 409, statusCode: 409 })
 
 class PhoneUpdateService {
   constructor({ repository = new PhoneUpdateRepository(), permissionCheck = hasUnifiedPermission, logger = log, customerAccess = new CustomerMutationAccessService(), access = new PhoneMutationAccessService() } = {}) {
@@ -23,6 +29,69 @@ class PhoneUpdateService {
     this.repository = repository
     this.permissionCheck = permissionCheck
     this.logger = logger
+  }
+
+  async updateCheckoutDevice(connection, id, phone, changes) {
+    if (Object.keys(changes).some(key => !checkoutEditableFields.has(key))) {
+      throw editConflict('共同结算单可更正设备资料和备注。成交金额、客户、门店、支付及销售字段由原单管理')
+    }
+
+    const fields = []
+    const values = []
+    for (const key of checkoutDeviceIds) {
+      if (!Object.hasOwn(changes, key)) continue
+      const value = changes[key]
+      if (!(key === 'supplier_id' && value === null) && !validId(value)) {
+        throw new Error('请从已有资料中选择有效的品牌、型号、颜色、内存或供应商')
+      }
+      fields.push(`${key} = ?`)
+      values.push(value === null ? null : Number(value))
+    }
+    let nextSerial = phone.serial_number
+    if (Object.hasOwn(changes, 'imei') || Object.hasOwn(changes, 'serial_number')) {
+      const imei = Object.hasOwn(changes, 'imei') ? changes.imei : phone.imei
+      const serial = Object.hasOwn(changes, 'serial_number') ? changes.serial_number : phone.serial_number
+      const result = validateImei(imei, serial)
+      if (!result.valid) throw new Error(result.reason)
+      if (Object.hasOwn(changes, 'imei')) {
+        const sale = await this.repository.findLatestSaleByPhone(connection, id)
+        const duplicates = await this.repository.findDuplicateImei(connection, result.normalizedImei, id)
+        if (duplicates.some(item => String(item.customer_id ?? '') === String(sale?.customer_id ?? ''))) {
+          throw new Error('该客户已存在相同IMEI的手机')
+        }
+        fields.push('imei = ?')
+        values.push(result.normalizedImei)
+      }
+      if (Object.hasOwn(changes, 'serial_number')) {
+        nextSerial = result.normalizedSerialNumber || null
+        fields.push('serial_number = ?')
+        values.push(nextSerial)
+      }
+    }
+    let nextInventoryTime = phone.inventory_time
+    if (Object.hasOwn(changes, 'inventory_time')) {
+      nextInventoryTime = normalizeBusinessDateTime(changes.inventory_time, undefined, phone.inventory_time)
+      if (!nextInventoryTime) throw new Error('入库时间格式无效')
+      fields.push('inventory_time = ?')
+      values.push(nextInventoryTime)
+    }
+    if (Object.hasOwn(changes, 'remarks')) {
+      if (typeof changes.remarks !== 'string' || changes.remarks.length > 200) {
+        throw new Error('备注最多200字')
+      }
+      fields.push('remarks = ?')
+      values.push(changes.remarks)
+      const sale = await this.repository.findLatestSaleByPhone(connection, id)
+      if (!sale) throw editConflict('共同结算销售记录已变更，请刷新后重试')
+      await this.repository.updateSale(connection, ['remarks = ?', 'updated_at = NOW()'], [changes.remarks], sale.id)
+    }
+    if (fields.length) await this.repository.updatePhone(connection, fields, values, id)
+    if (nextSerial !== phone.serial_number || nextInventoryTime !== phone.inventory_time) {
+      return syncPhoneMediaDirectory(id, {
+        is_new: Number(phone.is_new), serial_number: nextSerial, inventory_time: nextInventoryTime
+      }, connection, this.repository)
+    }
+    return null
   }
 
   async update(req) {
@@ -80,6 +149,29 @@ class PhoneUpdateService {
           await this.access.authorize(req.user, currentPhone, 'edit', req.body,
             fieldModule === 'inventory_inventoryview' ? ['inventory', 'phones'] : undefined)
 
+          if (currentPhone.checkout_order_id) {
+            await connection.beginTransaction()
+            transactionStarted = true
+            const lockedPhone = await this.repository.getPhoneForUpdate(connection, id, { lock: true })
+            const lockedStatus = lockedPhone && await this.repository.lockPhoneStatus(connection, id)
+            if (!lockedStatus?.checkout_order_id ||
+              String(lockedStatus.checkout_order_id) !== String(currentPhone.checkout_order_id) ||
+              normalizePhoneStatus(lockedPhone.status) !== normalizePhoneStatus(currentPhone.status)) {
+              throw editConflict('设备销售记录已变更，请刷新后重试')
+            }
+            await this.access.authorize(req.user, lockedPhone, 'edit', req.body,
+              fieldModule === 'inventory_inventoryview' ? ['inventory', 'phones'] : undefined)
+            const media = await this.updateCheckoutDevice(connection, id, lockedPhone, req.body)
+            rollbackMediaDirectory = media?.rollback
+            finalizeMediaDirectory = media?.finalize
+            await connection.commit()
+            transactionStarted = false
+            if (finalizeMediaDirectory) await finalizeMediaDirectory()
+            clearCache('/api/query/comprehensive')
+            clearCache('/api/query/phone')
+            return { id: Number(id) }
+          }
+
           const valueOrCurrent = (value, currentValue) => (
             value === undefined ? currentValue : value
           )
@@ -99,11 +191,11 @@ class PhoneUpdateService {
           const effectiveSalePrice = valueOrCurrent(sale_price, currentPhone.sale_price)
           const effectiveInventoryTime = inventory_time === undefined || inventory_time === null || inventory_time === ''
             ? valueOrCurrent(inventory_time, currentPhone.inventory_time)
-            : normalizeBusinessDateTime(inventory_time)
+            : normalizeBusinessDateTime(inventory_time, undefined, currentPhone.inventory_time)
           if (inventory_time !== undefined && inventory_time !== null && inventory_time !== '' && !effectiveInventoryTime) throw new Error('入库时间格式无效')
           const effectiveSaleTime = sale_time === undefined || sale_time === null || sale_time === ''
             ? valueOrCurrent(sale_time, currentPhone.sale_time)
-            : normalizeBusinessDateTime(sale_time)
+            : normalizeBusinessDateTime(sale_time, undefined, currentPhone.sale_time)
           if (sale_time !== undefined && sale_time !== null && sale_time !== '' && !effectiveSaleTime) throw new Error('销售时间格式无效')
           const effectiveStatus = normalizePhoneStatus(valueOrCurrent(status, currentPhone.status))
           const finalNotes = valueOrCurrent(remarks, currentPhone.remarks) ?? ''
@@ -150,28 +242,17 @@ class PhoneUpdateService {
             imei: normalizedImei
           })
   
-          // 检查IMEI是否重复（排除当前手机）
-          // 只有当同一客户拥有相同IMEI时才报错，不同客户可以有相同IMEI
-          let shouldRejectImei = false
-  
+          // 部分更新省略客户 ID 时，重复 IMEI 检查沿用现有客户归属。
           const duplicateImei = await this.repository.findDuplicateImei(connection, normalizedImei, id)
-  
           if (duplicateImei.length > 0) {
-            // 检查是否有相同客户的重复IMEI
-            for (const dup of duplicateImei) {
-              if (dup.customer_id === customer_id) {
-                shouldRejectImei = true
-                break
-              }
-            }
-  
-            if (shouldRejectImei) {
+            const imeiCustomerId = customer_id === undefined
+              ? (await this.repository.findLatestSaleByPhone(connection, id))?.customer_id
+              : customer_id
+            if (duplicateImei.some(item => item.customer_id === imeiCustomerId)) {
               throw new Error('该客户已存在相同IMEI的手机')
             }
-            // 如果客户不同，允许相同IMEI（不同客户可以拥有相同IMEI的手机）
-            log.debug(`ℹ️ IMEI ${normalizedImei} 已存在于其他客户，允许继续`)
           }
-  
+
           const brandId = Number(effectiveBrandId)
           const modelId = Number(effectiveModelId)
           const colorId = Number(effectiveColorId)
@@ -332,7 +413,9 @@ class PhoneUpdateService {
           if (!lockedStatus || normalizePhoneStatus(lockedStatus.status) !== normalizePhoneStatus(currentPhone.status)) {
             throw new Error('设备状态已被其他操作修改，请刷新后重试')
           }
-          assertStandaloneSale(lockedStatus.checkout_order_id)
+          if (lockedStatus.checkout_order_id) {
+            throw editConflict('设备已归入共同结算单，请重新打开编辑')
+          }
           if (fieldModule === 'inventory_inventoryview') {
             // 锁定后重核当前门店和字段，避免读取后设备已被移店或角色规则已变化。
             const lockedPhone = await this.repository.getPhoneForUpdate(connection, id)
@@ -360,140 +443,51 @@ class PhoneUpdateService {
             log.debug('✅ 手机图片目录已同步:', id)
           }
   
-          // 🔥 处理客户信息更新
-          // 规则：
-          // 1. 只修改姓名或Apple ID → 直接更新customers表
-          // 2. 修改手机号 → 根据新手机号查找客户，找到则关联，找不到则创建新客户
-          let finalCustomerId = customer_id
-  
-          // 获取原始客户信息（用于比较手机号是否变化）
-          let originalCustomerPhone = null
-          let originalCustomer = null
+          // 客户归属保存在 sales.customer_id。旧客户端可能回传显示占位符。
+          const customerName = isMissingCustomerValue(customer_name) ? null : customer_name
+          const customerPhone = isMissingCustomerValue(customer_phone) ? '' : normalizePhone(customer_phone)
+          let finalCustomerId = customer_id || null
+          let customer = finalCustomerId
+            ? await this.repository.findCustomerById(connection, finalCustomerId)
+            : null
+          if (finalCustomerId && !customer) throw new Error('所选客户不存在')
+
           let customerCreated = false
-          if (finalCustomerId && finalCustomerId !== '') {
-            originalCustomer = await this.repository.findCustomerById(connection, finalCustomerId)
-            originalCustomerPhone = originalCustomer?.phone || null
-          }
-  
-          // 判断是否需要处理客户信息
-          if (customer_name || customer_phone || apple_id) {
-            // 检查手机号是否变化
-            const phoneChanged = customer_phone && customer_phone !== originalCustomerPhone
-  
-            if (phoneChanged) {
-              // 🔥 手机号变化：根据新手机号查找客户
-              log.debug(`📱 手机号变化: ${originalCustomerPhone} → ${customer_phone}，重新查找客户`)
-  
-              const matchedCustomer = await this.repository.findCustomerByPhone(connection, customer_phone)
-  
-              if (matchedCustomer) {
-                // 找到匹配的客户
-                finalCustomerId = matchedCustomer.id
-                originalCustomer = matchedCustomer
-                log.debug(`✅ 找到匹配客户: ID=${finalCustomerId}, 姓名=${matchedCustomer.name}, 手机=${customer_phone}`)
-  
-                // 如果前端还提供了姓名，更新客户姓名
-                if (customer_name && customer_name !== matchedCustomer.name) {
-                  await this.customerAccess.require(req.user, 'edit')
-                  await this.repository.updateCustomerName(connection, customer_name, finalCustomerId)
-                  log.debug(`✅ 更新客户姓名: ${customer_name}`)
-                }
-              } else {
-                // 没找到匹配客户，创建新客户
-                await this.customerAccess.require(req.user, 'create')
-                const memberNumber = await generateMemberNumber({ connection })
-                finalCustomerId = await this.repository.createCustomer(connection, {
-                  name: customer_name || null,
-                  phone: customer_phone || null,
-                  memberNumber
-                })
-                customerCreated = true
-                log.debug(`✅ 创建新客户: ID=${finalCustomerId}, 姓名=${customer_name}, 手机=${customer_phone}`)
-              }
-  
-              // 客户归属统一维护在 sales.customer_id 中；当前 phones 表不包含 customer_id 字段。
-              log.debug(`✅ 客户关联将在sales表同步: phone_id=${id}, customer_id=${finalCustomerId}`)
+          if (customerPhone && customerPhone !== normalizePhone(customer?.phone)) {
+            if (!isMobilePhone(customerPhone)) throw new Error('请输入有效的手机号码')
+            const matchedCustomer = await this.repository.findCustomerByPhone(connection, customerPhone)
+            if (matchedCustomer) {
+              customer = matchedCustomer
+              finalCustomerId = customer.id
             } else {
-              // 🔥 手机号未变化：只更新姓名或Apple ID
-              if (finalCustomerId && finalCustomerId !== '') {
-                // 更新现有客户
-                const updateCustomerFields = []
-                const updateCustomerValues = []
-  
-                if (customer_name !== null && customer_name !== undefined && customer_name !== originalCustomer?.name) {
-                  updateCustomerFields.push('name = ?')
-                  updateCustomerValues.push(customer_name)
-                }
-  
-                if (updateCustomerFields.length > 0) {
-                  updateCustomerValues.push(finalCustomerId)
-  
-                  await this.customerAccess.require(req.user, 'edit')
-                  await this.repository.updateCustomer(
-                    connection,
-                    updateCustomerFields,
-                    updateCustomerValues.slice(0, -1),
-                    finalCustomerId
-                  )
-                  log.debug(`✅ 更新客户姓名: ID=${finalCustomerId}, 姓名=${customer_name}`)
-                }
-              } else if (customer_name || customer_phone) {
-                // 没有customer_id但有客户信息，先检查手机号是否存在
-                if (customer_phone) {
-                  // 🔥 先检查手机号是否已存在（确保唯一性）
-                  const existingCustomerByPhone = await this.repository.findActiveCustomerByPhone(connection, customer_phone)
-  
-                  if (existingCustomerByPhone) {
-                    // 手机号已存在，直接使用已有客户
-                    finalCustomerId = existingCustomerByPhone.id
-                    originalCustomer = existingCustomerByPhone
-                    log.debug(`✅ 手机号 ${customer_phone} 已存在，使用已有客户 ID: ${finalCustomerId}`)
-  
-                    // 如果前端还提供了姓名，更新客户姓名
-                    if (customer_name && customer_name !== existingCustomerByPhone.name) {
-                      await this.customerAccess.require(req.user, 'edit')
-                      await this.repository.updateCustomerName(connection, customer_name, finalCustomerId)
-                      log.debug(`✅ 更新客户姓名: ${customer_name}`)
-                    }
-                  } else {
-                    // 手机号不存在，创建新客户
-                    await this.customerAccess.require(req.user, 'create')
-                    const memberNumber = await generateMemberNumber({ connection })
-                    finalCustomerId = await this.repository.createCustomer(connection, {
-                      name: customer_name || null,
-                      phone: customer_phone,
-                      memberNumber
-                    })
-                    customerCreated = true
-                    log.debug(`✅ 创建新客户: ID=${finalCustomerId}, 姓名=${customer_name}, 手机=${customer_phone}`)
-                  }
-                } else {
-                  // 没有手机号，直接创建新客户（用临时手机号）
-                  const tempPhone = `TEMP_${Date.now()}`
-                  await this.customerAccess.require(req.user, 'create')
-                  const memberNumber = await generateMemberNumber({ connection })
-                  finalCustomerId = await this.repository.createCustomer(connection, {
-                    name: customer_name || null,
-                    phone: tempPhone,
-                    memberNumber
-                  })
-                  customerCreated = true
-                  log.debug(`✅ 创建临时客户: ID=${finalCustomerId}, 姓名=${customer_name}`)
-                }
-  
-                // 客户归属统一维护在 sales.customer_id 中；当前 phones 表不包含 customer_id 字段。
-                log.debug(`✅ 客户关联将在sales表同步: phone_id=${id}, customer_id=${finalCustomerId}`)
-              }
-            }
-  
-            // 🔥 处理 Apple ID（存储在customers表）
-            if (apple_id !== null && apple_id !== undefined && finalCustomerId && (apple_id || null) !== (originalCustomer?.apple_id || null)) {
-              if (!customerCreated) await this.customerAccess.require(req.user, 'edit')
-              await this.repository.updateCustomerAppleId(connection, apple_id || null, finalCustomerId)
-              log.debug(`✅ 更新Apple ID到customers表: ${apple_id || '(清空)'}`)
+              const newCustomerName = customerName || customer?.name
+              if (!isCustomerName(newCustomerName)) throw new Error('客户姓名至少需要2个字符')
+              await this.customerAccess.require(req.user, 'create')
+              const memberNumber = await generateMemberNumber({ connection })
+              finalCustomerId = await this.repository.createCustomer(connection, {
+                name: newCustomerName.trim(),
+                phone: customerPhone,
+                memberNumber
+              })
+              customer = null
+              customerCreated = true
             }
           }
-  
+
+          if (customer && customerName && customerName !== customer.name) {
+            if (!isCustomerName(customerName)) throw new Error('客户姓名至少需要2个字符')
+            await this.customerAccess.require(req.user, 'edit')
+            await this.repository.updateCustomer(connection, ['name = ?'], [customerName.trim()], finalCustomerId)
+          }
+
+          if (apple_id !== undefined && apple_id !== '-' && finalCustomerId) {
+            const appleId = apple_id || null
+            if (appleId !== (customer?.apple_id || null)) {
+              if (!customerCreated) await this.customerAccess.require(req.user, 'edit')
+              await this.repository.updateCustomerAppleId(connection, appleId, finalCustomerId)
+            }
+          }
+
           // 🔥 联动更新sales表 - 只要phones表更新了，就同步更新对应的sales记录
           // 先检查是否存在销售记录
           const existingSale = await this.repository.findLatestSaleByPhone(connection, id)
@@ -509,12 +503,12 @@ class PhoneUpdateService {
             })
           }
   
-          // 🔥 如果提供了客户信息但没有销售记录，创建一条销售记录
+          // 有客户关联或明确切换交易状态时，才为旧设备补建销售记录。
           if (
             !existingSale && targetSaleType &&
-        (finalCustomerId || customer_name || customer_phone || isTransactionTypeChange)
+        (finalCustomerId || isTransactionTypeChange)
           ) {
-            log.debug('🔥 没有销售记录但提供了客户信息，创建销售记录')
+            log.debug('没有销售记录，按客户关联或交易类型变更创建销售记录')
   
             // 确定销售类型
             const statusToSaleType = {

@@ -69,6 +69,38 @@ test('合并空金额保持旧值，显式零金额参与更新', async t => {
   }
 })
 
+test('合并和覆盖导入同一天的纯日期时保留既有手机入库和销售时刻', async t => {
+  const service = createService(t)
+  const existing = { id: 1, imei: '123456789012345', sale_id: 8,
+    sale_time: '2026-11-08 15:30:47', inventory_time: '2026-11-07 09:12:35' }
+  for (const strategy of ['merge', 'overwrite']) {
+    let updated
+    const connection = { async execute(sql, values) {
+      if (sql.includes('UPDATE phones')) {
+        updated = { sql, values }
+        return [{ affectedRows: 1 }]
+      }
+      return [[existing]]
+    } }
+    await service.importRow(connection, {
+      IMEI: existing.imei, 状态: '已销售', 销售日期: '2026-11-08', 进货日期: '2026-11-07'
+    }, maps(), strategy)
+    assert.ok(updated.sql.includes('sale_time = ?') && updated.sql.includes('inventory_time = ?'))
+    assert.ok(updated.values.includes(existing.sale_time))
+    assert.ok(updated.values.includes(existing.inventory_time))
+  }
+
+  let updated
+  await service.syncImportedSale({ async execute(sql, values) {
+    if (sql.includes('UPDATE sales')) {
+      updated = values
+      return [{ affectedRows: 1 }]
+    }
+    return [[{ id: 8, sale_type: 'retail', invoice_number: '202611080001XS', sale_time: existing.sale_time }]]
+  } }, { phoneId: 1, customerId: 2, saleDate: '2026-11-08', operatorId: 3 })
+  assert.equal(updated[1], existing.sale_time)
+})
+
 test('完全替换在任何清空、单号结构或事务操作前预检整份表格', async t => {
   const service = createService(t)
   const directory = path.join(temporary, 'import')

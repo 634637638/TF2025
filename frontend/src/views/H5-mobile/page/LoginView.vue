@@ -7,15 +7,12 @@
     title="欢迎登录"
     icon="fa-mobile-alt"
     :subtitle="shopConfig.shop_name || 'H5商城'"
-    footer-text="还没有账号？"
-    footer-label="立即注册"
-    footer-to="/m/register"
   >
     <!-- 登录表单 -->
     <el-form
-      ref="loginFormRef"
       :model="form.values"
       class="auth-form"
+      @submit.prevent="handleLogin"
     >
       <el-form-item
         prop="phone"
@@ -49,7 +46,6 @@
           clearable
           @update:model-value="setFieldValue('password', $event)"
           @blur="validate()"
-          @keyup.enter="handleLogin"
         >
           <template #prefix>
             <i class="fas fa-lock" />
@@ -57,17 +53,22 @@
         </el-input>
       </el-form-item>
 
-      <el-form-item>
+      <div class="auth-actions">
         <el-button
-          type="primary"
-          native-type="button"
+          native-type="submit"
+          class="tf-button--h5-action tf-button--h5-action-primary"
           :loading="loading"
-          class="w-full"
-          @click="handleLogin"
         >
           登录
         </el-button>
-      </el-form-item>
+        <el-button
+          native-type="button"
+          class="tf-button--h5-action tf-button--h5-action-neutral"
+          @click="router.push('/m/register')"
+        >
+          注册
+        </el-button>
+      </div>
     </el-form>
   </H5AuthLayout>
 </template>
@@ -76,7 +77,6 @@
 import H5AuthLayout from '../components/H5AuthLayout.vue'
 import { ref, onMounted } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
-import { type FormInstance } from 'element-plus'
 import { useForm, ValidationRules, useLoadingState } from '@/composables'
 import { login, tokenManager, userManager } from '@/api/auth'
 import { getPublicConfig, type ShopConfig } from '@/api/shop-public'
@@ -89,7 +89,6 @@ const globalNotifications = useNotification()
 const router = useRouter()
 const route = useRoute()
 
-const loginFormRef = ref<FormInstance>()
 const { loading } = useLoadingState()
 const shopConfig = ref<Partial<ShopConfig>>({})
 const setPhoneFieldValue = (value: string) => setFieldValue('phone', normalizePhoneDigits(value))
@@ -111,9 +110,6 @@ const { form, validate, setFieldValue } = useForm({
     ]
   }
 })
-
-
-
 // 加载商城配置
 const loadConfig = async () => {
   try {
@@ -127,7 +123,6 @@ const loadConfig = async () => {
 // 处理登录
 const handleLogin = async () => {
   if (loading.value) return
-  if (!loginFormRef.value) return
 
   loading.value = true
   try {
@@ -159,3 +154,15 @@ onMounted(() => {
   loadConfig()
 })
 </script>
+
+<style scoped lang="scss">
+.auth-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--tf-space-3);
+}
+
+.auth-actions > .el-button + .el-button {
+  margin-inline-start: 0;
+}
+</style>

@@ -63,19 +63,41 @@
       <!-- 价格和标题 -->
       <div class="price-section">
         <div class="price-row">
-          <span class="price-label">销售价</span>
-          <span
-            v-if="displaySalePrice !== null"
-            class="price"
-          >¥{{ formatAmount(displaySalePrice) }}</span>
-          <span
-            v-else
-            class="price inquire"
-          >电询</span>
-          <span
-            v-if="!product.is_new"
-            class="tag-used"
-          >二手</span>
+          <div class="price-summary">
+            <span class="price-label">销售价</span>
+            <span
+              v-if="displaySalePrice !== null"
+              class="price"
+            >¥{{ formatAmount(displaySalePrice) }}</span>
+            <span
+              v-else
+              class="price inquire"
+            >电询</span>
+            <span
+              v-if="Number(product.is_new) === 0"
+              class="tag-used"
+            >二手</span>
+          </div>
+          <div
+            v-if="Number(product.is_new) === 0"
+            class="product-share-actions"
+          >
+            <el-button
+              class="tf-button--neutral tf-button--compact"
+              :loading="downloadingImages"
+              :disabled="downloadableImages.length === 0"
+              @click="downloadProductImages"
+            >
+              {{ downloadingImages ? `下载 ${downloadProgress}` : '保存图片' }}
+            </el-button>
+            <el-button
+              class="tf-button--neutral tf-button--compact"
+              :loading="copyingProductInfo"
+              @click="copyProductInfo"
+            >
+              复制信息
+            </el-button>
+          </div>
         </div>
         <h1
           class="product-title"
@@ -310,8 +332,8 @@ import { Pagination, Zoom } from 'swiper/modules'
 import SectionLoading from '@/components/SectionLoading.vue'
 import 'swiper/css'
 import 'swiper/css/pagination'
-import { getProductDetail, getPublicConfig, getProducts, type Product } from '@/api/shop-public'
-import { useCart } from '@/composables'
+import { downloadUsedProductImage, getProductDetail, getPublicConfig, getProducts, type Product } from '@/api/shop-public'
+import { useCart, useClipboard } from '@/composables'
 import { formatDate, formatImageUrl, formatAmount } from '@/utils/format'
 import Image from '@/components/Image.vue'
 import type { ProductDetail, ShopConfig } from '@/api/shop-public'
@@ -319,8 +341,10 @@ import { storage } from '@/services/storage'
 import { H5_STORAGE_KEYS } from '@/constants/storage'
 import { logger } from '@/utils/logger'
 import { getRequestErrorMessage } from '@/utils/api-response'
+import { isDeviceIMEI } from '@/utils/device-identifier'
 import { isVideoMedia } from '@/utils/media'
 import { useNotification } from '@/composables/useNotification'
+import { useLatestRequest } from '@/composables/useLatestRequest'
 const globalNotifications = useNotification()
 
 const SwiperPagination = Pagination
@@ -351,6 +375,13 @@ const loadSequence = ref(0)
 const currentImageIndex = ref(0)
 const shopConfig = ref<Partial<ShopConfig>>({})
 const config = ref({ cart_enabled: true, direct_buy_enabled: true })
+const downloadRequests = useLatestRequest()
+const downloadingImages = ref(false)
+const downloadProgress = ref('')
+const { copy: copyText, copying: copyingProductInfo } = useClipboard()
+const downloadableImages = computed(() => (product.value?.images ?? []).filter(image => (
+  Number.isSafeInteger(image.id) && image.id > 0 && image.image_url && !isVideoMedia(image)
+)))
 
 // 内存选择相关
 const showMemoryDialog = ref(false)
@@ -391,6 +422,65 @@ const getConditionText = (target?: Partial<ProductDetail> | null): string => {
 const getDisplayValue = (value: unknown, fallback = '-'): string => {
   const normalizedValue = normalizeText(value)
   return normalizedValue || fallback
+}
+
+const copyProductInfo = async () => {
+  const current = product.value
+  if (!current || Number(current.is_new) !== 0) return
+  const fields = [
+    ['品牌', current.brand_name],
+    ['型号', current.model_name],
+    ['颜色', current.color_name],
+    ['内存', current.memory_name],
+    ['成色', getConditionText(current)],
+    ['版本', current.inspection?.model_version],
+    ['系统', current.inspection?.system_version],
+    ['备注', current.remarks]
+  ]
+  const text = fields.map(([label, value]) => `${label}：${getDisplayValue(value).replace(/[\r\n]+\s*/g, ' ')}`).join('\n')
+  try {
+    await copyText(text)
+    globalNotifications.success('商品信息已复制')
+  } catch {
+    globalNotifications.error('复制失败，请重试')
+  }
+}
+
+const productImageFilename = (productId: number, imageUrl: string, index: number) => {
+  const extension = /\.(jpe?g|png|gif|webp|ico)(?:[?#]|$)/i.exec(imageUrl)?.[1]?.toLowerCase()
+  return `商品-${productId}-图片-${String(index + 1).padStart(2, '0')}${extension ? `.${extension}` : ''}`
+}
+
+const downloadProductImages = async () => {
+  const current = product.value
+  const images = downloadableImages.value
+  if (!current || Number(current.is_new) !== 0 || !images.length || downloadingImages.value) return
+
+  const request = downloadRequests.nextRequest()
+  downloadingImages.value = true
+  let started = 0
+  try {
+    for (const [index, image] of images.entries()) {
+      downloadProgress.value = `${index + 1}/${images.length}`
+      try {
+        await downloadUsedProductImage(current.id, image.id, productImageFilename(current.id, image.image_url, index), request.signal)
+        started += 1
+      } catch (error) {
+        if (!request.isLatest()) return
+        logger.warn('商品图片下载失败:', error instanceof Error ? error.message : '未知错误')
+      }
+      if (!request.isLatest()) return
+    }
+    if (started === images.length) {
+      globalNotifications.success(`已发起 ${started} 张图片下载`, {
+        customClass: 'tf-message--single-line'
+      })
+    } else {
+      globalNotifications.warning(`已发起 ${started} 张图片下载，${images.length - started} 张失败`)
+    }
+  } finally {
+    if (request.isLatest()) downloadingImages.value = false
+  }
 }
 
 const getWarrantyText = (inspection?: ProductDetail['inspection']): string => {
@@ -466,8 +556,13 @@ const machineSpecItems = computed(() => {
   if (currentProduct.serial_number) {
     items.push({
       label: '序列号',
-      value: maskSerialNumber(currentProduct.serial_number)
+      value: maskDeviceIdentifier(currentProduct.serial_number)
     })
+  }
+
+  const imei = normalizeText(currentProduct.imei)
+  if (Number(currentProduct.is_new) === 0 && isDeviceIMEI(imei)) {
+    items.push({ label: 'IMEI', value: maskDeviceIdentifier(imei) })
   }
 
   return items
@@ -553,12 +648,9 @@ const formatBattery = (battery: unknown) => {
   return battery.toString()
 }
 
-// 隐藏序列号中间部分
-const maskSerialNumber = (serial: string) => {
-  if (!serial || serial.length <= 8) return serial
-  const start = serial.substring(0, 4)
-  const end = serial.substring(serial.length - 4)
-  return `${start}****${end}`
+const maskDeviceIdentifier = (identifier: string) => {
+  if (identifier.length <= 8) return identifier
+  return `${identifier.slice(0, 4)}****${identifier.slice(-4)}`
 }
 
 // 切换slide时暂停所有视频
@@ -604,6 +696,8 @@ const resolvedProductId = computed(() => {
 })
 
 const resetDetailState = () => {
+  downloadRequests.cancelLatest()
+  downloadingImages.value = false
   product.value = null
   currentImageIndex.value = 0
   showMemoryDialog.value = false

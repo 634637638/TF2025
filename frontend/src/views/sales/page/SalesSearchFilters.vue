@@ -2,6 +2,7 @@
   <UnifiedSearchPanel
     v-model:expanded="expanded"
     :loading="loading"
+    :show-loading="false"
     @search="emit('search')"
     @reset="emit('reset')"
   >

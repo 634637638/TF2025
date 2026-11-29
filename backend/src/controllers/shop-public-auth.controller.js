@@ -1,11 +1,13 @@
 'use strict'
 
-const { normalizePhone, isMobilePhone, isPersonName } = require('../utils/input-values')
+const { normalizePhone, isMobilePhone, isPersonName, isCustomerName, isSingleLineText } = require('../utils/input-values')
 const ApiResponse = require('../utils/response')
 const log = require('../utils/log')
 const { extractBearerToken, hashCustomerToken } = require('../utils/customer-token')
 const { isValidIdCard } = require('../utils/security-enhanced')
 const ShopPublicService = require('../services/shop-public.service')
+const RegionController = require('./region.controller')
+const { LEVELS } = require('../config/customer-address')
 
 const normalizeHistoryPagination = query => ({
   page: Math.max(1, Number.parseInt(String(query?.page ?? 1), 10) || 1),
@@ -13,10 +15,11 @@ const normalizeHistoryPagination = query => ({
 })
 
 class ShopPublicAuthController {
-  constructor({ service = new ShopPublicService(), response = ApiResponse, logger = log } = {}) {
+  constructor({ service = new ShopPublicService(), response = ApiResponse, logger = log, regionController = new RegionController() } = {}) {
     this.service = service
     this.response = response
     this.logger = logger
+    this.regionController = regionController
   }
 
   async logout(req, res) {
@@ -154,43 +157,59 @@ class ShopPublicAuthController {
       const customer = await this.requireCustomerSession(req, res)
       if (!customer) return
 
-      const { name, gender, idCard, appleId, address } = req.body || {}
+      const body = req.body || {}
+      const { name, gender, address, wechat, qq } = body
+      const idCard = body.id_card !== undefined ? body.id_card : body.idCard
+      const appleId = body.apple_id !== undefined ? body.apple_id : body.appleId
       const profile = {}
       if (name !== undefined) {
         const normalizedName = typeof name === 'string' ? name.replace(/^ +| +$/g, '') : ''
-        if (!isPersonName(normalizedName, 50) || normalizedName.length < 2) {
+        if (!isCustomerName(normalizedName, 50)) {
           return this.response.badRequest(res, '姓名长度应为2至50个字符')
         }
         profile.name = normalizedName
       }
       if (gender !== undefined) {
-        const normalizedGender = String(gender).trim()
-        if (normalizedGender && !['male', 'female', 'unknown'].includes(normalizedGender)) {
+        if (![null, '', 'male', 'female', 'unknown'].includes(gender)) {
           return this.response.badRequest(res, '性别参数不正确')
         }
-        profile.gender = normalizedGender || null
+        profile.gender = gender === 'male' || gender === 'female' ? gender : null
       }
       if (idCard !== undefined) {
-        const normalizedIdCard = String(idCard).trim().toUpperCase()
+        if (idCard !== null && typeof idCard !== 'string') return this.response.badRequest(res, '身份证号格式不正确')
+        const normalizedIdCard = (idCard || '').trim().toUpperCase()
         if (normalizedIdCard && !isValidIdCard(normalizedIdCard)) {
           return this.response.badRequest(res, '身份证号格式不正确')
         }
-        profile.idCard = normalizedIdCard || null
+        profile.id_card = normalizedIdCard || null
       }
       if (appleId !== undefined) {
-        const normalizedAppleId = String(appleId).trim()
+        if (appleId !== null && typeof appleId !== 'string') return this.response.badRequest(res, 'Apple ID格式不正确')
+        const normalizedAppleId = (appleId || '').trim()
         const validAppleId = !normalizedAppleId
           || /^1[3-9]\d{9}$/.test(normalizedAppleId)
           || (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedAppleId) && normalizedAppleId.length <= 254)
         if (!validAppleId) return this.response.badRequest(res, 'Apple ID格式不正确')
-        profile.appleId = normalizedAppleId || null
+        profile.apple_id = normalizedAppleId || null
       }
       if (address !== undefined) {
-        const normalizedAddress = String(address).trim()
-        if (normalizedAddress.length > 500) {
-          return this.response.badRequest(res, '收货地址不能超过500个字符')
+        if (address !== null && (typeof address !== 'string' || address.trim().length > 200)) {
+          return this.response.badRequest(res, '详细地址不能超过200个字符')
         }
-        profile.address = normalizedAddress || null
+        profile.address = address?.trim() || null
+      }
+      if (wechat !== undefined) {
+        if (wechat !== null && !isSingleLineText(wechat, 50)) return this.response.badRequest(res, '微信号必须是50字以内的单行文本')
+        profile.wechat = wechat?.trim() || null
+      }
+      if (qq !== undefined) {
+        if (qq !== null && !isSingleLineText(qq, 15)) return this.response.badRequest(res, 'QQ号必须是15字以内的单行文本')
+        profile.qq = qq?.trim() || null
+      }
+      for (const field of LEVELS) {
+        if (!Object.hasOwn(body, field)) continue
+        if (!isSingleLineText(body[field], 100)) return this.response.badRequest(res, '地区必须是100字以内的单行文本')
+        profile[field] = body[field].trim()
       }
 
       if (Object.keys(profile).length === 0) {
@@ -198,10 +217,23 @@ class ShopPublicAuthController {
       }
 
       const user = await this.service.updateCustomerProfile(customer.customer_id, profile)
+      if (!user) return this.response.notFound(res, '用户不存在')
       return this.response.success(res, user, '更新资料成功')
     } catch (error) {
+      if ([400, 404, 409].includes(error.statusCode)) return this.response.error(res, error.message, error.statusCode)
       this.logger.error('更新用户资料失败:', error)
-      return this.response.error(res, error.message || '更新用户资料失败', 500)
+      return this.response.serverError(res, '更新用户资料失败', error)
+    }
+  }
+
+  async getProfileRegions(req, res) {
+    try {
+      const customer = await this.requireCustomerSession(req, res)
+      if (!customer) return
+      return await this.regionController.children(req, res)
+    } catch (error) {
+      this.logger.error('读取用户地区选项失败:', error)
+      return this.response.serverError(res, '地区选项暂时不可用', error)
     }
   }
 

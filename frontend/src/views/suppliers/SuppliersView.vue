@@ -32,7 +32,7 @@
           <el-button
             class="tf-button--refresh"
             type="info"
-            :loading="refreshing"
+            :disabled="refreshing"
             plain
             @click="handleRefresh"
           >
@@ -123,6 +123,7 @@
         <UnifiedSearchPanel
           v-model:expanded="searchExpanded"
           :loading="loading"
+          :show-loading="false"
           @search="searchSuppliers"
           @reset="resetSearch"
         >
@@ -946,8 +947,7 @@ const ensureSupplierPermissionsLoaded = async (): Promise<void> => {
 }
 
 // 响应式数据
-const { loading } = useLoadingState()
-loading.value = true
+const { loading } = useLoadingState(true)
 
 // 搜索相关状态
 const searchExpanded = ref(false)

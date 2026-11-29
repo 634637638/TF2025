@@ -26,16 +26,11 @@
       >
         <DataEmptyState
           v-if="sections.length === 0"
-          description="暂无推荐区域"
-        >
-          <el-button
-            v-if="canCreate"
-            type="primary"
-            @click="openCreateDialog"
-          >
-            新增
-          </el-button>
-        </DataEmptyState>
+          :state="sectionsFailed ? 'error' : 'empty'"
+          :description="sectionsFailed ? '推荐区域加载失败' : '暂无推荐区域'"
+          :action-text="sectionsFailed ? '重试' : canCreate ? '新增' : undefined"
+          @action="sectionsFailed ? loadSections() : openCreateDialog()"
+        />
 
         <div
           v-else
@@ -728,7 +723,8 @@ const showActionColumn = computed(() => shouldShowActionColumn(
 const registerHeaderActions = inject<(_actions: HeaderAction[]) => void>('registerHeaderActions')
 const clearHeaderActions = inject<() => void>('clearHeaderActions')
 
-const { loading } = useLoadingState()
+const { loading } = useLoadingState(true)
+const sectionsFailed = ref(false)
 const hasInitializedPageData = ref(false)
 const sections = ref<HomeSection[]>([])
 const showCreateDialog = ref(false)
@@ -801,8 +797,10 @@ const loadSections = async () => {
   }
 
   loading.value = true
+  sectionsFailed.value = false
   try {
     const response = await getAllHomeSections()
+    if (response.success === false) throw new Error(response.message || '加载推荐区域失败')
     // response 格式: { success: true, data: [...] }
     const data = response.data || response || []
     // 转换数据格式，确保布尔值正确
@@ -833,6 +831,7 @@ const loadSections = async () => {
       }
     }
   } catch (error) {
+    sectionsFailed.value = true
     logger.error('加载推荐区域失败:', error)
     globalNotifications.error('加载推荐区域失败')
   } finally {
@@ -1369,6 +1368,8 @@ const initializePageData = async () => {
   }
 
   hasInitializedPageData.value = true
+  loading.value = true
+  await fieldPermissions.init()
   await loadSections()
 }
 
@@ -1403,7 +1404,6 @@ watch(canCreate, () => {
 })
 
 onMounted(() => {
-  void fieldPermissions.init()
   void initializePageData()
   registerPageHeaderActions()
 })

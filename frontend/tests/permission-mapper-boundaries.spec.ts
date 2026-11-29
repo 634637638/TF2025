@@ -36,4 +36,10 @@ describe('菜单、母子模块和范围权限独立', () => {
     expect(PermissionUtils.hasPermission(['attendance:view:own'], 'attendance:view:all')).toBe(false)
     expect(PermissionUtils.hasPermission(['attendance:view:all'], 'attendance:view:own')).toBe(true)
   })
+
+  it('国补旧 upload 权限不能隐式获得上传图权限', () => {
+    expect(PermissionUtils.hasPermission(['subsidy_subsidyview:upload'], 'subsidy:photo-upload')).toBe(false)
+    expect(PermissionUtils.hasPermission(['subsidy:upload'], 'subsidy:photo-upload')).toBe(false)
+    expect(PermissionUtils.hasPermission(['subsidy_subsidyview:photo-upload'], 'subsidy:photo-upload')).toBe(true)
+  })
 })

@@ -120,7 +120,10 @@
           />
           <DataEmptyState
             v-else
-            description="暂无库存数据"
+            :state="loadFailed ? 'error' : 'empty'"
+            :description="loadFailed ? '库存加载失败' : '暂无库存数据'"
+            :action-text="loadFailed ? '重试' : undefined"
+            @action="emit('retry')"
           />
         </template>
       </el-table>
@@ -178,10 +181,12 @@ const props = defineProps<{
   getSaleStatusLabel: (_item: InventoryItem) => string
   inventory: InventoryItem[]
   loading: boolean
+  loadFailed?: boolean
   pagination: InventoryPagination
 }>()
 
 const emit = defineEmits<{
+  retry: []
   delete: [item: InventoryItem]
   edit: [item: InventoryItem]
   'open-config': [item: InventoryItem]

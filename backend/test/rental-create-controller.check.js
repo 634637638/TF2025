@@ -67,6 +67,7 @@ const setup = ({ phone = { id: 4, status: 'in_stock', purchase_cost: 700, store_
     isValidIdCard: value => value === 'valid',
     prepareInvoiceTransaction: async () => events.push('prepare-invoice'),
     generateInvoice: async () => '202611080001XS',
+    now: () => '2026-11-28 15:35:45',
     reconcilePoints: async input => events.push(['points', input])
   })
   return { service, events }
@@ -105,6 +106,13 @@ test('buyout rental creation writes sale, points, down payment and sale payment 
   assert.ok(events.some(event => Array.isArray(event) && event[0] === 'payment-record' && event[1].paymentMethod === 'cash'))
   assert.ok(events.some(event => Array.isArray(event) && event[0] === 'sold'))
   const rental = events.find(event => Array.isArray(event) && event[0] === 'rental')[1]
+  const sale = events.find(event => Array.isArray(event) && event[0] === 'sale')[1]
+  const sold = events.find(event => Array.isArray(event) && event[0] === 'sold')[1]
+  const payment = events.find(event => Array.isArray(event) && event[0] === 'payment-record')[1]
+  assert.equal(rental.startDate, '2026-11-08')
+  assert.equal(sale.saleDate, '2026-11-08 15:35:45')
+  assert.equal(sold.saleDate, sale.saleDate)
+  assert.equal(payment.paymentTime, sale.saleDate)
   assert.equal(rental.monitoringLock, 1)
   assert.equal(rental.deposit, 0)
   assert.equal(events.at(-2), 'commit')

@@ -353,7 +353,6 @@
         <el-button
           v-if="accessoryError"
           type="warning"
-          :loading="accessoryLoading"
           @click="loadAccessories"
         >
           重新核对

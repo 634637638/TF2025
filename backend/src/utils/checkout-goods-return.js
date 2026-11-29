@@ -92,7 +92,7 @@ function planGoodsReturn(row, history, quantity, serials) {
 /** 手机退货时一次结清未退赠品；扣款不占用已退数量，不修改任何SN或库存。 */
 function planGiftCharge(plan, returnedSerials) {
   if (plan.item.sale_type !== 'gift' || !plan.remaining_quantity || plan.gift_charge_aftersale_id !== null ||
-    plan.item.gift_return_unit_price === null) conflict('未退赠品缺少原单约定，或已经办理扣款')
+    plan.item.gift_return_unit_price === null) conflict('原单缺少赠品销售价，或该赠品已经办理扣款')
   const unit = moneyCents(plan.item.gift_return_unit_price)
   return { quantity: plan.remaining_quantity, unit_cents: unit, amount_cents: unit * plan.remaining_quantity,
     serial_numbers: plan.available_serial_numbers.filter(sn => !returnedSerials.includes(sn)) }

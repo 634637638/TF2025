@@ -462,7 +462,9 @@ npm --prefix backend run migrate:supplier-business-scope -- --apply --backup-con
 
 配件自身品牌只列出 `accessory/both`；“适配手机品牌”只列出 `phone/both`，相应适配型号仍来自公共手机型号。服务端拒绝配件新选手机专属品牌及配件专属品牌的适配型号。编辑已有商品时只保留当前旧关联回显，不自动换品牌；改范围不改商品 ID、历史订单或库存。手机公共品牌选项、综合查询/预定/预警选项、维修手机品牌、销售品牌建议及公开手机品牌入口同样筛选 `phone/both`；手机采购和快速销售的新增品牌引用也校验手机范围。历史手机交易和商品列表的品牌 JOIN 保留，不能通过新范围静默隐藏历史业务记录。
 
-品牌写入成功后，公共 Axios 缓存依赖与后端缓存同步失效品牌、配件选项、手机选项、综合查询、预定、维修及公开品牌入口，避免刚改范围仍看到旧候选项；已打开表单重新加载选项后生效。
+商城公开品牌接口 `GET /api/public/brands` 仅返回状态为启用且范围为 `phone/both` 的品牌。传入 `include_empty=true` 时一并返回无在库手机的启用品牌。
+
+品牌写入成功后，公共 Axios 缓存依赖与后端缓存同步失效品牌、配件选项、手机选项、综合查询、预定、维修及公开品牌入口。已打开的表单或商城页面重新加载选项后读取最新范围和状态。
 
 品牌列表、统计和搜索建议的数据库连接超时/断开通过公共 `database-errors` 与 `error-handler` 返回503 `DB_CONNECTION_ERROR`；真实程序错误仍返回500。前端沿用 `unifiedApi` 对GET最多重试两次（总计三次），不新增页面重试或重放创建/编辑请求。新增/编辑成功而列表刷新最终失败时保留已有列表，明确提示“品牌已创建/更新，列表刷新失败”，不误导重复提交；顶部刷新由公共 `useRefreshData` 唯一提示结果，失败不弹成功。正式回归见 `backend/test/brand-controller.check.js`、`frontend/tests/reference-management-pages.spec.ts` 和 `frontend/tests/error-reporting.spec.ts`。
 

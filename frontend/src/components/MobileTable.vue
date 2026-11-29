@@ -142,8 +142,13 @@
       </div>
 
       <!-- 空状态 -->
+      <TableLoadingRow
+        v-if="loading && data.length === 0"
+        mode="block"
+        :text="loadingText"
+      />
       <div
-        v-if="!loading && (!data || data.length === 0)"
+        v-else-if="data.length === 0"
         class="mobile-table__empty"
       >
         <slot name="empty">

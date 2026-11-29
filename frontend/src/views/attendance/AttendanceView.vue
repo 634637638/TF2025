@@ -23,7 +23,6 @@
             <el-button
               class="tf-button--refresh"
               type="info"
-              :loading="refreshing"
               :disabled="refreshing"
               @click="refreshData"
             >
@@ -184,6 +183,7 @@
               <UnifiedSearchPanel
                 v-model:expanded="searchExpanded"
                 :loading="loading"
+                :show-loading="false"
                 @search="loadData"
                 @reset="resetFilters"
               >
@@ -525,12 +525,6 @@
                       </template>
                     </el-table-column>
                   </el-table>
-
-                  <!-- 空状态 -->
-                  <DataEmptyState
-                    v-if="!loading && tableData.length === 0"
-                    description="暂无考勤记录"
-                  />
                 </div>
 
                 <!-- 分页 -->
@@ -561,6 +555,7 @@
               <UnifiedSearchPanel
                 v-model:expanded="mySearchExpanded"
                 :loading="myLoading"
+                :show-loading="false"
                 @search="loadMyData"
                 @reset="resetMyFilters"
               >
@@ -670,7 +665,16 @@
                       <DataEmptyState
                         v-else
                         description="暂无我的考勤记录"
-                      />
+                      >
+                        <el-button
+                          v-if="canCreateRequest"
+                          plain
+                          type="primary"
+                          @click="showCreateDialog"
+                        >
+                          新增申请
+                        </el-button>
+                      </DataEmptyState>
                     </template>
 
 
@@ -846,21 +850,6 @@
                       </template>
                     </el-table-column>
                   </el-table>
-
-                  <!-- 空状态 -->
-                  <DataEmptyState
-                    v-if="!myLoading && myTableData.length === 0"
-                    description="暂无考勤记录"
-                  >
-                    <el-button
-                      v-if="canCreateRequest"
-                      plain
-                      type="primary"
-                      @click="showCreateDialog"
-                    >
-                      新增申请
-                    </el-button>
-                  </DataEmptyState>
                 </div>
 
                 <!-- 分页 -->
@@ -1334,6 +1323,12 @@
               {{ getAttendanceRecordDateText(currentRecord) }}
             </el-descriptions-item>
             <el-descriptions-item
+              v-if="canViewAttendanceField(attendanceDetailModuleKey, 'created_at')"
+              label="提交时间"
+            >
+              {{ formatDateTime(attendanceSubmittedAt) }}
+            </el-descriptions-item>
+            <el-descriptions-item
               v-if="currentRecord.record_type === 'leave' && canViewAttendanceField(attendanceDetailModuleKey, 'leave_type') && currentRecord.leave_type"
               label="请假类型"
             >
@@ -1589,7 +1584,7 @@
 
 <script setup lang="ts">
 import { usePageShortcuts } from '@/composables/useRouteDialog'
-import { formatAmount } from '@/utils/format'
+import { formatAmount, formatDateTime } from '@/utils/format'
 import { confirmAction } from '@/utils/message-box'
 import { ref, reactive, computed, onMounted, watch } from 'vue'
 import { ElConfigProvider, type FormInstance, type FormRules, type TabPaneName } from 'element-plus'
@@ -1687,8 +1682,7 @@ const canAccessPage = computed(() => canViewAllAttendance.value || canViewOwnAtt
 const canCreateRequest = computed(() => canCreatePermission.value || canCreateOwnAttendance.value)
 const { success, error, warning: _warning } = useNotification()
 const { isMobile } = useMobile()
-const { loading } = useLoadingState()
-loading.value = true
+const { loading } = useLoadingState(true)
 const refreshing = ref(false)
 const myLoading = ref(true)
 const submitting = ref(false)
@@ -1768,6 +1762,7 @@ const attendanceFieldMap: Record<string, string> = {
   id: 'attendance.id',
   employee_id: 'attendance.employee_id',
   employee_name: 'attendance.employee_name',
+  created_at: 'attendance.created_at',
   record_date: 'attendance.record_date',
   record_type: 'attendance.record_type',
   leave_type: 'attendance.leave_type',
@@ -1928,6 +1923,9 @@ const myAttendanceActionColumnWidth = computed(() => getAdaptiveActionColumnWidt
   ]
 ))
 const attendanceGroupDetailRows = computed(() => currentRecord.value?.source_records || [])
+const attendanceSubmittedAt = computed(() => (
+  attendanceGroupDetailRows.value.map(row => row.created_at).filter(Boolean).sort()[0] || currentRecord.value?.created_at
+))
 const attendanceGroupDetailDateColumnWidth = computed(() => getAttendanceColumnWidth(
   '日期',
   attendanceGroupDetailRows.value.map(getAttendanceRecordDateText),

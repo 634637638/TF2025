@@ -239,7 +239,7 @@ class InventoryService extends BaseService {
         const includeStore = !updateData.store_id || await this.repository.referenceExists(connection, 'stores', updateData.store_id)
         const inventoryTime = updateData.inventory_time === undefined
           ? undefined
-          : this.normalizeBusinessDateTime(updateData.inventory_time)
+          : this.normalizeBusinessDateTime(updateData.inventory_time, undefined, item.inventory_time)
         if (updateData.inventory_time !== undefined && !inventoryTime) throw new InventoryError('入库时间格式无效', 400)
         const fields = {
           imei: updateData.imei,

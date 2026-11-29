@@ -18,10 +18,29 @@
           "500": { "description": "资源缺失或校验失败，不能暴露服务器路径", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } } }
         }
       }
+    },
+    "/public/auth/regions": {
+      "get": {
+        "operationId": "getShopRegionChildren",
+        "security": [{ "customerBearerAuth": [] }],
+        "summary": "按父级编码读取版本化地区选项",
+        "description": "只读公共基础资料，须通过商城客户会话认证，不读写客户数据。当前数据覆盖及截止日期由响应声明；港澳台乡村级不在此数据集内。GET 无 CSRF 写入副作用。",
+        "parameters": [{ "in": "query", "name": "parent", "required": false, "schema": { "type": "string", "pattern": "^(?:[0-9]{2}|[0-9]{4}|[0-9]{6}|[0-9]{9})?$", "default": "" } }],
+        "responses": {
+          "200": { "description": "地区选项", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RegionResponse" } } } },
+          "400": { "description": "父级编码格式无效或重复参数", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } } },
+          "401": { "description": "未登录或登录状态失效", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } } },
+          "404": { "description": "不在当前版本覆盖范围或没有下级记录", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } } },
+          "500": { "description": "资源缺失或校验失败，不能暴露服务器路径", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } } }
+        }
+      }
     }
   },
   "components": {
-    "securitySchemes": { "bearerAuth": { "type": "http", "scheme": "bearer", "bearerFormat": "JWT" } },
+    "securitySchemes": {
+      "bearerAuth": { "type": "http", "scheme": "bearer", "bearerFormat": "JWT" },
+      "customerBearerAuth": { "type": "http", "scheme": "bearer" }
+    },
     "schemas": {
       "RegionOption": {
         "type": "object", "additionalProperties": false, "required": ["code", "name"],

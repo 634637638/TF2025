@@ -4,6 +4,7 @@ const assert = require('node:assert/strict')
 const AccessoryService = require('../src/services/accessory.service')
 const inventoryFixture = require('./helpers/accessory-inventory')
 const issueSale = require('./helpers/accessory-issue')
+const stockInFixture = require('./helpers/accessory-stock-in')
 const AccessoryController = require('../src/controllers/accessory.controller')
 const actor = { id: 7, name: '店员', store_id: 2, store_ids: [2, 3] }
 
@@ -16,6 +17,7 @@ function fixture({ tracking = 1, failEvent = false } = {}) {
   let tail = Promise.resolve()
   let snapshot
   const connection = {
+    execute: stockInFixture.createSequenceExecutor(),
     async beginTransaction() { snapshot = structuredClone(state); transactions.push('begin') },
     async commit() { transactions.push('commit') },
     async rollback() { Object.assign(state, snapshot); transactions.push('rollback') }
@@ -59,7 +61,7 @@ function fixture({ tracking = 1, failEvent = false } = {}) {
     },
     async getAccessoryStock(id, executor) { check(executor); return { total_stock: state.quantity } }
   }
-  require('./helpers/accessory-stock-in')(repository, () => state.entries)
+  stockInFixture(repository, () => state.entries)
   return { state, product, transactions, service: new AccessoryService({ repository, inventoryService: inventoryFixture(state, check) }), repository }
 }
 const outbound = extra => ({ accessory_id: 5, store_id: 2, quantity: 1, unit_price: 20, remarks: '活动赠送', customer_name: '顾客', customer_phone: '13800138000', serial_numbers: ['00aa'], ...extra })
