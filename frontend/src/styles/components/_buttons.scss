@@ -643,6 +643,12 @@ body .el-button.el-button.tf-button--topbar .el-icon {
   cursor: grabbing;
 }
 
+/* 触屏拖拽的镜像按钮不能挡住下方的排序目标。 */
+.sortable-fallback .tf-media-thumbnail-actions > .el-button,
+.sortable-fallback .tf-media-thumbnail-drag-handle {
+  pointer-events: none;
+}
+
 /* Contact cards grow with their content instead of inheriting toolbar button height. */
 .el-button.tf-button--service-card {
   --el-button-bg-color: var(--tf-color-surface-muted);
@@ -900,6 +906,36 @@ body .el-button.el-button.tf-button--mobile-nav:hover,
 body .el-button.el-button.tf-button--mobile-nav:focus {
   background: var(--tf-button-tool-hover-bg) !important;
   color: var(--tf-button-neutral-color) !important;
+}
+
+body .el-button.el-button.tf-button--h5-header {
+  --tf-h5-header-bg: var(--tf-color-surface-muted);
+  --tf-h5-header-hover-bg: var(--tf-color-surface-soft);
+  --tf-h5-header-color: var(--text-primary);
+  flex: none;
+  width: var(--tf-h5-action-icon-size) !important;
+  min-width: var(--tf-h5-action-icon-size) !important;
+  height: var(--tf-h5-action-icon-size) !important;
+  min-height: var(--tf-h5-action-icon-size) !important;
+  margin-inline-start: 0;
+  padding: 0 !important;
+  border: 1px solid transparent !important;
+  border-radius: var(--tf-radius-full) !important;
+  background: var(--tf-h5-header-bg) !important;
+  color: var(--tf-h5-header-color) !important;
+  font-size: var(--tf-type-scale-14) !important;
+
+  &:hover,
+  &:focus-visible {
+    background: var(--tf-h5-header-hover-bg) !important;
+  }
+}
+
+body .el-button.el-button.tf-button--h5-header-overlay {
+  --tf-h5-header-bg: var(--tf-button-overlay-bg);
+  --tf-h5-header-hover-bg: var(--tf-button-overlay-hover-bg);
+  --tf-h5-header-color: var(--tf-button-on-color);
+  border-color: var(--tf-button-neutral-border) !important;
 }
 
 body .el-button.el-button.tf-button--fab {

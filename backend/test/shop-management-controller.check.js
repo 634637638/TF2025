@@ -4,6 +4,9 @@ const test = require('node:test')
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const path = require('node:path')
+const os = require('node:os')
+const database = require('../src/config/database')
+const { getUploadPathFromUrl } = require('../src/utils/upload-paths')
 const ShopManagementController = require('../src/controllers/shop-management.controller')
 const ShopService = require('../src/services/shop.service')
 
@@ -106,6 +109,77 @@ test('商城管理路由保留每项权限并委托 controller', () => {
     /router\.put\('\/banners\/reorder',\s*unifiedAuth,\s*requireAnyPermission\(H5_BANNER_EDIT_PERMISSIONS\),\s*shopManagementController\.reorderBanners\.bind\(shopManagementController\)\)/
   ]
   for (const contract of routeContracts) assert.match(route, contract)
+  assert.ok(route.indexOf("router.put('/banners/reorder'") < route.indexOf("router.put('/banners/:id'"))
+})
+
+test('轮播图保存保持图片顺序并把第一张草稿转换为正式主图', async () => {
+  const saved = []
+  const draft = '/uploads/shop/asset-staging/h5_banners/draft_42_1_0123456789abcdef.jpg'
+  const primary = '/uploads/shop/h5_banners/shop-1-0123456789abcdef.jpg'
+  const previous = '/uploads/shop/h5_banners/previous.jpg'
+  const controller = new ShopManagementController({
+    service: { async updateBanner(id, data) { saved.push({ id, ...data }) } },
+    response: responseHelper,
+    useAssetDrafts: async (options, persist) => {
+      assert.equal(options.ownerId, 42)
+      return persist(new Map([[draft, primary]]))
+    }
+  })
+  const res = makeResponse()
+  await controller.updateBanner({ params: { id: 1 }, user: { id: 42 }, body: { image_url: draft, images: [draft, previous] } }, res)
+  assert.deepEqual(saved, [{ id: 1, image_url: primary, images: [primary, previous] }])
+  assert.equal(res.body.success, true)
+})
+
+test('轮播图数据库写入成功后才清理不再引用的旧文件', async t => {
+  const uploads = fs.mkdtempSync(path.join(os.tmpdir(), 'tf-previous-banner-'))
+  const previousUploadPath = process.env.UPLOAD_PATH
+  process.env.UPLOAD_PATH = uploads
+  t.after(() => {
+    if (previousUploadPath === undefined) delete process.env.UPLOAD_PATH
+    else process.env.UPLOAD_PATH = previousUploadPath
+    fs.rmSync(uploads, { recursive: true, force: true })
+  })
+  const previous = '/uploads/shop/h5_banners/old.png'
+  const shared = '/uploads/h5_banners/shared.png'
+  const otherModule = '/uploads/shop/h5_config/logo.png'
+  const replacement = '/uploads/shop/h5_banners/new.png'
+  for (const url of [previous, shared, otherModule, replacement]) {
+    const file = getUploadPathFromUrl(url)
+    fs.mkdirSync(path.dirname(file), { recursive: true })
+    fs.writeFileSync(file, 'fixture')
+  }
+
+  const oldBanner = { image_url: previous, images: JSON.stringify([previous, shared, otherModule]) }
+  const sharedBanner = { image_url: `https://shop.example${shared}`, images: null }
+  const newBanner = { image_url: replacement, images: [replacement] }
+  let currentBanner = oldBanner
+  let rejectWrite = true
+  t.mock.method(database, 'getDatabase', () => ({
+    async query(sql) {
+      if (sql.includes('WHERE id = ?') && sql.startsWith('SELECT')) return [[currentBanner]]
+      if (sql.startsWith('SELECT')) return [[currentBanner, sharedBanner].filter(Boolean)]
+      if (rejectWrite) throw new Error('写入失败')
+      currentBanner = sql.includes('UPDATE') ? newBanner : null
+      return [{ affectedRows: 1 }]
+    }
+  }))
+
+  const service = new ShopService()
+  await assert.rejects(service.updateBanner(1, newBanner), /写入失败/)
+  await assert.rejects(service.deleteBanner(1), /写入失败/)
+  assert.ok(fs.existsSync(getUploadPathFromUrl(previous)))
+
+  rejectWrite = false
+  await service.updateBanner(1, newBanner)
+  assert.equal(fs.existsSync(getUploadPathFromUrl(previous)), false)
+  assert.ok(fs.existsSync(getUploadPathFromUrl(shared)))
+  assert.ok(fs.existsSync(getUploadPathFromUrl(otherModule)))
+  assert.ok(fs.existsSync(getUploadPathFromUrl(replacement)))
+
+  await service.deleteBanner(1)
+  assert.equal(fs.existsSync(getUploadPathFromUrl(replacement)), false)
+  assert.ok(fs.existsSync(getUploadPathFromUrl(shared)))
 })
 
 test('模板管理 controller 保留参数、媒体所有者与原响应契约', async () => {
@@ -281,11 +355,12 @@ test('商城图片 controller 校验签名、清理失败文件并限制删除�
     { filename: 'b.png', originalname: 'b.png', size: 20 }
   ]
   const controller = new ShopManagementController({
-    service: {},
+    service: { isConfigImageInUse: async relativePath => relativePath.endsWith('in-use.png') },
     response: responseHelper,
     logger: { debug() {}, error() {}, warn() {} },
-    archiveAssetUpload: async ({ file, moduleName }) => {
-      archived.push([file.filename, moduleName])
+    hasPermission: async (_user, permission) => permission === 'h5-banners:edit',
+    stageAssetUpload: async ({ file, moduleName, ownerId }) => {
+      archived.push([file.filename, moduleName, ownerId])
       return `/shop/${file.filename}`
     },
     getRelativeUploadPath: url => url.replace(/^\//, ''),
@@ -296,15 +371,16 @@ test('商城图片 controller 校验签名、清理失败文件并限制删除�
   })
 
   const invalidResponse = makeResponse()
-  await controller.uploadShopImages({ files, body: { module: ' banners ' } }, invalidResponse)
+  const user = { id: 42 }
+  await controller.uploadShopImages({ files, user, body: { module: ' h5_banners ' } }, invalidResponse)
   assert.equal(invalidResponse.statusCode, 400)
   assert.deepEqual(removed[0], ['a.png', 'b.png'])
   assert.deepEqual(archived, [])
 
   controller.validateFileSignature = async () => true
   const successResponse = makeResponse()
-  await controller.uploadShopImages({ files: [files[0]], body: { module: ' banners ' } }, successResponse)
-  assert.deepEqual(archived, [['a.png', 'banners']])
+  await controller.uploadShopImages({ files: [files[0]], user, body: { module: ' h5_banners ' } }, successResponse)
+  assert.deepEqual(archived, [['a.png', 'h5_banners', 42]])
   assert.deepEqual(successResponse.body.data, {
     files: [{ url: '/shop/a.png', filename: 'a.png', originalname: 'a.png', size: 10 }],
     count: 1
@@ -315,16 +391,27 @@ test('商城图片 controller 校验签名、清理失败文件并限制删除�
   assert.equal(invalidPath.statusCode, 400)
   assert.deepEqual(deleted, [])
 
+  const deniedUpload = makeResponse()
+  await controller.uploadShopImages({ files, user, body: { module: 'h5_config' } }, deniedUpload)
+  assert.equal(deniedUpload.statusCode, 403)
+  assert.deepEqual(removed.at(-1), ['a.png', 'b.png'])
+  assert.equal(archived.length, 1)
+
+  const inUse = makeResponse()
+  await controller.deleteShopImage({ body: { image_url: '/shop/h5_config/in-use.png' } }, inUse)
+  assert.equal(inUse.statusCode, 409)
+  assert.deepEqual(deleted, [])
+
   const deleteResponse = makeResponse()
-  await controller.deleteShopImage({ body: { image_url: '/shop/a.png' } }, deleteResponse)
+  await controller.deleteShopImage({ body: { image_url: '/shop/h5_config/a.png' } }, deleteResponse)
   assert.equal(deleteResponse.body.message, '删除成功')
-  assert.deepEqual(deleted, ['/uploads/shop/a.png'])
+  assert.deepEqual(deleted, ['/uploads/shop/h5_config/a.png'])
 })
 
 test('商城图片上传和删除路由保留认证、权限及 Multer 配置', () => {
   const route = fs.readFileSync(path.join(__dirname, '../src/routes/shop.js'), 'utf8')
   assert.match(route, /router\.post\('\/upload\/image',[\s\S]*?unifiedAuth,[\s\S]*?requireAnyPermission\(H5_ASSET_EDIT_PERMISSIONS\),[\s\S]*?upload\.array\('files', 10\)[\s\S]*?handleMulterError,[\s\S]*?shopManagementController\.uploadShopImages\.bind/)
-  assert.match(route, /router\.post\('\/delete-image',[\s\S]*?unifiedAuth,[\s\S]*?requireAnyPermission\(H5_ASSET_EDIT_PERMISSIONS\),\s*shopManagementController\.deleteShopImage\.bind/)
+  assert.match(route, /router\.post\('\/delete-image',[\s\S]*?unifiedAuth,[\s\S]*?requireAnyPermission\(H5_CONFIG_EDIT_PERMISSIONS\),\s*shopManagementController\.deleteShopImage\.bind/)
 })
 
 test('已售商品服务保留查询范围、规范字段、转义及图片计数', async () => {

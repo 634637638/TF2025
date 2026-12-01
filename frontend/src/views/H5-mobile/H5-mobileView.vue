@@ -26,10 +26,11 @@
       </div>
       <div class="header-right">
         <slot name="header-actions">
-          <i
-            v-if="showShare"
-            class="fas fa-share-alt"
-            @click="handleShare"
+          <ShopShareButton
+            :key="route.fullPath"
+            class="tf-button--h5-header"
+            :to="shareCurrentPage ? route.fullPath : { name: 'MobileHome' }"
+            :share-title="shareCurrentPage ? pageTitle : shopConfig.shop_name || '商城'"
           />
         </slot>
       </div>
@@ -114,98 +115,52 @@
     <MobileDialog
       v-model="serviceVisible"
       title="联系客服"
-      width="320px"
-      :show-close="true"
+      width="400px"
       dialog-class="service-dialog-custom"
       :show-default-footer="false"
     >
-      <div class="service-info">
-        <!-- 一行显示两个选项 -->
-        <div
-          v-if="shopConfig.shop_phone && shopConfig.wechat_id"
-          class="service-row"
+      <div
+        v-if="shopConfig.shop_phone || shopConfig.wechat_id"
+        class="service-info"
+        :class="{ 'service-info--paired': shopConfig.shop_phone && shopConfig.wechat_id }"
+      >
+        <el-button
+          v-if="shopConfig.shop_phone"
+          tag="a"
+          class="tf-button--service-card"
+          :href="`tel:${shopConfig.shop_phone}`"
         >
-          <div
-            class="service-item phone-item"
-            @click="callPhone"
-          >
-            <div class="service-icon phone-icon">
-              <i class="fas fa-phone" />
-            </div>
-            <div class="service-content">
-              <div class="service-label">
-                拨打
-              </div>
-              <div class="service-value">
-                {{ formatPhone(shopConfig.shop_phone, '-') }}
-              </div>
-            </div>
-          </div>
-
-          <div
-            class="service-item wechat-item"
-            @click="copyWechat"
-          >
-            <div class="service-icon wechat-icon">
-              <i class="fab fa-weixin" />
-            </div>
-            <div class="service-content">
-              <div class="service-label">
-                加微信
-              </div>
-              <div class="service-value">
-                {{ shopConfig.wechat_id }}
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <!-- 只有一个选项时居中显示 -->
-        <div
-          v-else-if="shopConfig.shop_phone"
-          class="service-single"
-          @click="callPhone"
-        >
-          <div class="info-icon phone-icon">
-            <i class="fas fa-phone" />
-          </div>
-          <div class="info-content">
-            <div class="info-label">
-              客服电话
-            </div>
-            <div class="info-value">
-              {{ formatPhone(shopConfig.shop_phone, '-') }}
-            </div>
-          </div>
-          <i class="fas fa-chevron-right info-arrow" />
-        </div>
-
-        <div
-          v-else-if="shopConfig.wechat_id"
-          class="service-single"
+          <span
+            class="service-icon phone-icon"
+            aria-hidden="true"
+          ><i class="fas fa-phone" /></span>
+          <span class="service-content">
+            <span class="service-label">{{ shopConfig.wechat_id ? '拨打' : '客服电话' }}</span>
+            <strong class="service-value">{{ formatPhone(shopConfig.shop_phone, '-') }}</strong>
+          </span>
+        </el-button>
+        <el-button
+          v-if="shopConfig.wechat_id"
+          native-type="button"
+          class="tf-button--service-card"
           @click="copyWechat"
         >
-          <div class="info-icon wechat-icon">
-            <i class="fab fa-weixin" />
-          </div>
-          <div class="info-content">
-            <div class="info-label">
-              微信号
-            </div>
-            <div class="info-value">
-              {{ shopConfig.wechat_id }}
-            </div>
-          </div>
-          <i class="fas fa-chevron-right info-arrow" />
-        </div>
-
-        <div
-          v-else
-          class="no-service"
-        >
-          <i class="fas fa-info-circle" />
-          <p>暂无客服联系方式</p>
-        </div>
+          <span
+            class="service-icon wechat-icon"
+            aria-hidden="true"
+          ><i class="fab fa-weixin" /></span>
+          <span class="service-content">
+            <span class="service-label">{{ shopConfig.shop_phone ? '加微信' : '微信号' }}</span>
+            <strong class="service-value">{{ shopConfig.wechat_id }}</strong>
+          </span>
+        </el-button>
+      </div>
+      <div
+        v-else
+        class="no-service"
+      >
+        <i class="fas fa-info-circle" />
+        <p>暂无客服联系方式</p>
       </div>
     </MobileDialog>
   </div>
@@ -221,6 +176,7 @@ import { storage } from '@/services/storage'
 import { H5_SESSION_EXPIRED_EVENT } from '@/utils/auth-session'
 import { logger } from '@/utils/logger'
 import { useNotification } from '@/composables/useNotification'
+import ShopShareButton from './components/ShopShareButton.vue'
 const globalNotifications = useNotification()
 
 const route = useRoute()
@@ -253,9 +209,10 @@ const showBack = computed(() => {
   return route.path !== '/m'
 })
 
-// 是否显示分享按钮
-const showShare = computed(() => {
-  return route.path.includes('/product/')
+const shareCurrentPage = computed(() => {
+  return route.name === 'MobileProducts' || route.name === 'MobileProductDetail' ||
+    route.name === 'MobileAggregatedProduct' ||
+    route.name === 'MobileAggregatedProductQuery'
 })
 
 // 是否显示底部导航
@@ -270,20 +227,7 @@ const keepProductList = computed(() => (
 
 // 页面标题
 const pageTitle = computed(() => {
-  const titleMap: Record<string, string> = {
-    '/m': '首页',
-    '/m/products': '商品列表',
-    '/m/cart': '购物车',
-    '/m/checkout': '确认订单'
-  }
-
-  for (const [path, title] of Object.entries(titleMap)) {
-    if (route.path.startsWith(path)) {
-      return title
-    }
-  }
-
-  return '商品详情'
+  return typeof route.meta.title === 'string' ? route.meta.title : (shareCurrentPage.value ? '商品详情' : '商城')
 })
 
 // 返回上一页
@@ -299,20 +243,6 @@ const handleBack = () => {
 const navigateTo = (path: string) => {
   if (route.path !== path) {
     router.push(path)
-  }
-}
-
-// 分享
-const handleShare = () => {
-  if (navigator.share) {
-    navigator.share({
-      title: pageTitle.value,
-      url: window.location.href
-    })
-  } else {
-    // 复制链接
-    navigator.clipboard.writeText(window.location.href)
-    globalNotifications.success('链接已复制到剪贴板')
   }
 }
 
@@ -343,13 +273,6 @@ const updateCartCount = () => {
 // 显示客服弹窗
 const showServiceDialog = () => {
   serviceVisible.value = true
-}
-
-// 拨打电话
-const callPhone = () => {
-  if (shopConfig.value.shop_phone) {
-    window.location.href = `tel:${shopConfig.value.shop_phone}`
-  }
 }
 
 // 复制微信号

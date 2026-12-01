@@ -5,7 +5,9 @@ const os = require('os')
 const path = require('path')
 const {
   buildShopTemplateDirectoryName,
-  archiveShopAssetUpload,
+  stageShopAssetUpload,
+  withShopAssetDrafts,
+  cleanupExpiredShopAssetDrafts,
   archiveShopTemplateUpload
 } = require('../src/utils/shop-media-storage')
 
@@ -43,11 +45,24 @@ test('shop assets and template media are archived by business module', async () 
       path: path.join(shopRoot, 'banner.jpg')
     }
     await fs.writeFile(bannerFile.path, 'banner')
-    assert.equal(
-      await archiveShopAssetUpload({ file: bannerFile, moduleName: 'h5_banners' }),
-      '/uploads/shop/h5_banners/banner.jpg'
-    )
+    const draft = await stageShopAssetUpload({ file: bannerFile, moduleName: 'h5_banners', ownerId: 42 })
+    assert.match(draft, /^\/uploads\/shop\/asset-staging\/h5_banners\/draft_42_\d+_[\da-f]+\.jpg$/)
     await fs.access(bannerFile.path)
+    const args = { moduleName: 'h5_banners', ownerId: 42, urls: [draft, draft] }
+    await assert.rejects(withShopAssetDrafts({ ...args, ownerId: 7 }, () => assert.fail()), { statusCode: 403 })
+    await assert.rejects(withShopAssetDrafts({ ...args, moduleName: 'h5_config' }, () => assert.fail()), { statusCode: 403 })
+    await assert.rejects(withShopAssetDrafts(args, () => { throw new Error('保存失败') }), /保存失败/)
+    await fs.access(bannerFile.path)
+    const stale = path.join(path.dirname(bannerFile.path), 'draft_42_1_0123456789abcdef.jpg')
+    await fs.writeFile(stale, 'old draft')
+    await cleanupExpiredShopAssetDrafts()
+    await assert.rejects(fs.access(stale), { code: 'ENOENT' })
+
+    const saved = await withShopAssetDrafts(args, urls => urls.get(draft))
+    assert.match(saved, /^\/uploads\/shop\/h5_banners\/shop-\d+-[\da-f]+\.jpg$/)
+    assert.equal(await fs.readFile(path.join(uploadsRoot, saved.slice('/uploads/'.length)), 'utf8'), 'banner')
+    await assert.rejects(fs.access(bannerFile.path), { code: 'ENOENT' })
+    await assert.rejects(withShopAssetDrafts(args, () => assert.fail()), { statusCode: 409 })
 
     const templateFile = {
       filename: 'product.jpg',

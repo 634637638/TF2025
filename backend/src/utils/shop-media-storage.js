@@ -1,5 +1,7 @@
 const fs = require('fs').promises
 const path = require('path')
+const { randomBytes } = require('crypto')
+const log = require('./log')
 const {
   getUploadsRoot,
   getUploadSubdir,
@@ -7,7 +9,15 @@ const {
   getRelativeUploadPathFromUrl
 } = require('./upload-paths')
 
-const SHOP_ASSET_MODULES = new Set(['h5_banners', 'h5_config'])
+const SHOP_ASSET_PERMISSIONS = Object.freeze({
+  h5_banners: Object.freeze(['h5-banners:create', 'h5-banners:edit']),
+  h5_config: Object.freeze(['h5-config:edit'])
+})
+const SHOP_ASSET_MODULES = new Set(Object.keys(SHOP_ASSET_PERMISSIONS))
+const SHOP_CONFIG_IMAGE_KEYS = new Set(['shop_logo', 'wechat_qrcode', 'alipay_qrcode', 'other_qrcode'])
+const SHOP_ASSET_STAGING = 'asset-staging'
+const SHOP_ASSET_DRAFT_TTL_MS = 2 * 60 * 60 * 1000
+const SHOP_ASSET_DRAFT_NAME = /^draft_(\d+)_(\d+)_([a-f0-9]{16})\.(jpe?g|png|gif|webp|ico)$/
 
 function sanitizeShopMediaPart(value) {
   return String(value || '')
@@ -23,7 +33,7 @@ function buildShopTemplateDirectoryName({ brandName, modelName, colorName } = {}
   return parts.join('-')
 }
 
-async function moveUploadedShopFile(file, targetSegments) {
+async function moveUploadedShopFile(file, targetSegments, filename = file?.filename) {
   if (!file?.path || !file?.filename) {
     throw new Error('缺少待归档的商城媒体文件')
   }
@@ -31,7 +41,8 @@ async function moveUploadedShopFile(file, targetSegments) {
   const uploadsRoot = path.resolve(getUploadsRoot())
   const sourcePath = path.resolve(file.path)
   const targetDirectory = getUploadSubdir('shop', ...targetSegments)
-  const targetPath = path.resolve(targetDirectory, path.basename(file.filename))
+  const targetFilename = path.basename(filename)
+  const targetPath = path.resolve(targetDirectory, targetFilename)
   if (
     !sourcePath.startsWith(`${uploadsRoot}${path.sep}`) ||
     !targetPath.startsWith(`${uploadsRoot}${path.sep}`)
@@ -48,16 +59,92 @@ async function moveUploadedShopFile(file, targetSegments) {
     await fs.rename(sourcePath, targetPath)
   }
 
+  file.filename = targetFilename
   file.path = targetPath
   file.destination = targetDirectory
-  return getUploadUrl('shop', ...targetSegments, path.basename(file.filename))
+  return getUploadUrl('shop', ...targetSegments, targetFilename)
 }
 
-async function archiveShopAssetUpload({ file, moduleName } = {}) {
-  if (!SHOP_ASSET_MODULES.has(moduleName)) {
-    throw new Error('商城图片缺少有效的业务模块')
+function parseShopAssetDraft(relativePath) {
+  const [directory, staging, moduleName, filename, ...extra] = relativePath.split('/')
+  if (directory !== 'shop' || staging !== SHOP_ASSET_STAGING || !SHOP_ASSET_MODULES.has(moduleName) || extra.length) return null
+  const match = SHOP_ASSET_DRAFT_NAME.exec(filename || '')
+  if (!match) return null
+  const [, ownerId, timestamp, nonce, extension] = match
+  return { moduleName, filename, ownerId: Number(ownerId), timestamp: Number(timestamp), finalName: `shop-${timestamp}-${nonce}.${extension}` }
+}
+
+async function stageShopAssetUpload({ file, moduleName, ownerId }) {
+  const userId = Number(ownerId)
+  if (!SHOP_ASSET_MODULES.has(moduleName) || !Number.isSafeInteger(userId) || userId <= 0) {
+    throw Object.assign(new Error('缺少有效的商城图片模块或上传用户'), { statusCode: 400 })
   }
-  return moveUploadedShopFile(file, [moduleName])
+  const extension = path.extname(file.filename).toLowerCase()
+  const filename = `draft_${userId}_${Date.now()}_${randomBytes(8).toString('hex')}${extension}`
+  return moveUploadedShopFile(file, [SHOP_ASSET_STAGING, moduleName], filename)
+}
+
+async function withShopAssetDrafts({ moduleName, ownerId, urls }, save) {
+  const moved = []
+  const savedUrls = new Map()
+  const promotedByPath = new Map()
+  try {
+    for (const url of new Set(urls)) {
+      const relativePath = getRelativeUploadPathFromUrl(url)
+      if (!relativePath.startsWith(`shop/${SHOP_ASSET_STAGING}/`)) continue
+      const draft = parseShopAssetDraft(relativePath)
+      if (!draft || draft.moduleName !== moduleName || draft.ownerId !== Number(ownerId)) {
+        throw Object.assign(new Error('只能保存本模块中自己上传的临时图片'), { statusCode: 403 })
+      }
+      if (promotedByPath.has(relativePath)) {
+        savedUrls.set(url, promotedByPath.get(relativePath))
+        continue
+      }
+      const source = getUploadSubdir('shop', SHOP_ASSET_STAGING, moduleName, draft.filename)
+      const target = getUploadSubdir('shop', moduleName, draft.finalName)
+      try {
+        await fs.mkdir(path.dirname(target), { recursive: true })
+        await fs.rename(source, target)
+      } catch (error) {
+        if (error.code === 'ENOENT') {
+          throw Object.assign(new Error('临时图片已失效，请重新上传'), { statusCode: 409 })
+        }
+        throw error
+      }
+      moved.push({ source, target })
+      const savedUrl = getUploadUrl('shop', moduleName, draft.finalName)
+      promotedByPath.set(relativePath, savedUrl)
+      savedUrls.set(url, savedUrl)
+    }
+    return await save(savedUrls)
+  } catch (error) {
+    for (const { source, target } of moved.reverse()) {
+      try {
+        await fs.mkdir(path.dirname(source), { recursive: true })
+        await fs.rename(target, source)
+      } catch (rollbackError) {
+        log.error('恢复商城临时图片失败:', rollbackError.message)
+      }
+    }
+    throw error
+  }
+}
+
+async function cleanupExpiredShopAssetDrafts() {
+  for (const moduleName of SHOP_ASSET_MODULES) {
+    const directory = getUploadSubdir('shop', SHOP_ASSET_STAGING, moduleName)
+    const entries = await fs.readdir(directory, { withFileTypes: true }).catch(error => {
+      if (error.code === 'ENOENT') return []
+      throw error
+    })
+    for (const entry of entries) {
+      const draft = parseShopAssetDraft(`shop/${SHOP_ASSET_STAGING}/${moduleName}/${entry.name}`)
+      if (!entry.isFile() || !draft || Date.now() - draft.timestamp <= SHOP_ASSET_DRAFT_TTL_MS) continue
+      await fs.unlink(path.join(directory, entry.name)).catch(error => {
+        if (error.code !== 'ENOENT') throw error
+      })
+    }
+  }
 }
 
 async function getShopTemplateDirectoryName(database, templateId) {
@@ -182,9 +269,14 @@ async function relocateShopTemplateMedia({ templateId, database } = {}) {
 
 module.exports = {
   SHOP_ASSET_MODULES,
+  SHOP_ASSET_PERMISSIONS,
+  SHOP_CONFIG_IMAGE_KEYS,
   sanitizeShopMediaPart,
   buildShopTemplateDirectoryName,
-  archiveShopAssetUpload,
+  parseShopAssetDraft,
+  stageShopAssetUpload,
+  withShopAssetDrafts,
+  cleanupExpiredShopAssetDrafts,
   archiveShopTemplateUpload,
   stageShopTemplateUpload,
   getShopTemplateDirectoryName,

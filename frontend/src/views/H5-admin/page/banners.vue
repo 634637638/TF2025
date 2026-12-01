@@ -31,8 +31,8 @@
           :animation="200"
           handle=".drag-handle"
           item-key="id"
-          :disabled="!canEdit"
-          @end="handleDragEnd"
+          :disabled="!canEdit || reordering"
+          @update="handleDragEnd"
         >
           <template #item="{ element: banner }">
             <div
@@ -158,6 +158,7 @@
         dialog-class="banner-dialog"
         :show-default-footer="false"
         :close-on-click-modal="false"
+        :before-close="beforeDialogClose"
         @close="handleDialogClose"
       >
         <el-form
@@ -186,48 +187,63 @@
             prop="image_url"
             required
           >
-            <div class="banner-images-container">
-              <div
-                v-for="(img, index) in bannerImages"
-                :key="index"
-                class="banner-image-item"
-              >
-                <el-button
-                  native-type="button"
-                  class="tf-button--content tf-button--media-tile tf-button--media-tile-cover"
-                  :disabled="false"
-                  :aria-label="`查看轮播图 ${index + 1}`"
-                  @click="previewBannerImage(index)"
-                >
-                  <img
-                    :src="getImageUrl(img)"
-                    :alt="`轮播图 ${index + 1}`"
+            <draggable
+              :model-value="bannerImages"
+              class="banner-images-container"
+              item-key="key"
+              draggable=".banner-image-item"
+              handle=".tf-media-thumbnail-drag-handle"
+              :animation="200"
+              :disabled="!canSortBannerImages"
+              @update:model-value="updateBannerImages"
+            >
+              <template #item="{ element: img, index }">
+                <div class="banner-image-item">
+                  <el-button
+                    native-type="button"
+                    class="tf-button--content tf-button--media-tile tf-button--media-tile-cover"
+                    :disabled="false"
+                    :aria-label="`查看轮播图 ${index + 1}`"
+                    @click="previewBannerImage(index)"
                   >
-                </el-button>
-                <span class="table-number-badge banner-number-position">{{ index + 1 }}</span>
-                <MediaThumbnailActions
-                  :removable="canSaveCurrentBanner"
-                  @remove="removeImage(index)"
-                />
-              </div>
-              <el-upload
-                :show-file-list="false"
-                :http-request="handleBannerUpload"
-                :before-upload="beforeUpload"
-                :multiple="true"
-                :limit="10"
-                accept=".jpg,.jpeg,.png,.gif,.webp,.pdf,application/pdf"
-                :auto-upload="true"
-                :disabled="!canSaveCurrentBanner"
-                class="banner-upload-trigger"
-              >
-                <div class="upload-placeholder">
-                  <i class="fas fa-plus" />
-                  <span>添加图片</span>
+                    <img
+                      :src="getImageUrl(img)"
+                      :alt="`轮播图 ${index + 1}`"
+                    >
+                  </el-button>
+                  <span class="table-number-badge banner-number-position">{{ index + 1 }}</span>
+                  <MediaThumbnailActions
+                    :removable="canSaveCurrentBanner && !saving"
+                    :sortable="canSortBannerImages"
+                    :can-set-primary="canSortBannerImages && index > 0"
+                    @set-primary="moveBannerImageFirst(index)"
+                    @remove="removeImage(index)"
+                  />
                 </div>
-              </el-upload>
-            </div>
+              </template>
+              <template #footer>
+                <el-upload
+                  :show-file-list="false"
+                  :http-request="handleBannerUpload"
+                  :before-upload="beforeUpload"
+                  :multiple="true"
+                  accept=".jpg,.jpeg,.png,.gif,.webp,.pdf,application/pdf"
+                  :auto-upload="true"
+                  :disabled="!canSaveCurrentBanner || saving || bannerImages.length + uploading >= maxBannerImages"
+                  class="banner-upload-trigger"
+                >
+                  <div class="upload-placeholder">
+                    <i class="fas fa-plus" />
+                    <span>添加图片</span>
+                  </div>
+                </el-upload>
+              </template>
+            </draggable>
             <template #tip>
+              <span
+                v-if="canSortBannerImages"
+                class="tip-text"
+              >拖动图片调整顺序，第一张优先展示。</span>
               <span class="tip-text">建议尺寸：750x400px，支持JPG、PNG、PDF格式，可一次选择多张图片（最多10张）。PDF文件会自动转换为图片</span>
             </template>
           </el-form-item>
@@ -328,6 +344,7 @@
           <div class="tf-dialog-actions">
             <el-button
               type="default"
+              :disabled="saving"
               @click="handleCancelDialog"
             >
               取消
@@ -336,6 +353,7 @@
               v-if="canSaveCurrentBanner"
               type="primary"
               :loading="saving"
+              :disabled="uploading > 0"
               @click="handleSave"
             >
               确定
@@ -388,13 +406,13 @@ import { TIME_FORMATS } from '@/utils/time'
 import { confirmAction } from '@/utils/message-box'
 import { ref, computed, onMounted, onUnmounted, onActivated, inject, watch } from 'vue'
 import { onBeforeRouteLeave } from 'vue-router'
-import { FormInstance, type UploadFile, type UploadFiles, type UploadRawFile, type UploadRequestOptions } from 'element-plus'
+import { type FormInstance, type UploadRequestOptions } from 'element-plus'
 import { UploadAjaxError } from 'element-plus/es/components/upload/src/ajax'
 import { ValidationRules } from '@/composables'
 import { Refresh, Plus } from '@element-plus/icons-vue'
 import draggable from 'vuedraggable'
 import SectionLoading from '@/components/SectionLoading.vue'
-import { getAllBanners, createBanner, updateBanner, deleteBanner, reorderBanners } from '@/api/shop'
+import { getAllBanners, createBanner, updateBanner, deleteBanner, reorderBanners, uploadShopImage } from '@/api/shop'
 import { PermissionGate } from '@/components/base/index'
 import { formatImageUrl } from '@/utils/format'
 import { usePagePermissions } from '@/composables/usePagePermissions'
@@ -402,8 +420,7 @@ import { fieldPermissions, shouldShowActionColumn } from '@/composables/useField
 import { deleteTempFiles } from '@/utils/temp-file-cleaner'
 import type { ShopBanner } from '@/api/shop'
 import { logger } from '@/utils/logger'
-import { isPdfFile, prepareMediaFile, validateMediaFile } from '@/utils/upload-media'
-import { unifiedApi } from '@/utils/unified-api'
+import { prepareMediaFile, validateMediaFile } from '@/utils/upload-media'
 import DateRangePicker from '@/components/DateRangePicker.vue'
 import type { HeaderAction } from '@/types'
 import { useNotification } from '@/composables/useNotification'
@@ -428,8 +445,11 @@ const clearHeaderActions = inject<() => void>('clearHeaderActions')
 
 // 轮播图图片列表（支持多图）
 interface BannerImage {
+  key: number
   url: string
 }
+let nextBannerImageKey = 0
+const createBannerImage = (url: string): BannerImage => ({ key: ++nextBannerImageKey, url })
 const bannerImages = ref<BannerImage[]>([])
 const bannerPreviewVisible = ref(false)
 const bannerPreviewIndex = ref(0)
@@ -437,8 +457,10 @@ const previewBannerImage = (index: number) => {
   bannerPreviewIndex.value = index
   bannerPreviewVisible.value = true
 }
-const originalBannerImages = ref<string[]>([]) // 记录原始图片列表
-const uploadedTempImages = ref<string[]>([]) // 记录本次上传的临时图片
+const maxBannerImages = 10
+const uploadedTempImages = ref<string[]>([])
+const uploading = ref(0)
+let formVersion = 0
 
 const isTempImage = (url: string) => uploadedTempImages.value.includes(url)
 
@@ -448,7 +470,7 @@ const cleanupTempImages = async (files: string[] = uploadedTempImages.value) => 
     return true
   }
 
-  const success = await deleteTempFiles(targets)
+  const success = await deleteTempFiles(targets, { showError: false })
   if (success) {
     uploadedTempImages.value = uploadedTempImages.value.filter(url => !targets.includes(url))
   }
@@ -465,98 +487,40 @@ const getBannerImageUrl = (url: string): string => {
   return formatImageUrl(url)
 }
 
-// 上传成功回调 - 支持多图，立即预览
-const handleBannerUploadSuccess = (response: unknown, _file: UploadRawFile | UploadFile, _uploadFiles: UploadFiles) => {
-  if (!canSaveCurrentBanner.value) {
-    handleNoPermission(dialogMode.value === 'add' ? 'create' : 'edit')
-    return
-  }
-
-  // el-upload 组件直接使用 axios，不会经过 unified-api 拦截器
-  // 所以响应格式是完整的 ApiResponse: { success, message, data }
-  const payload = response && typeof response === 'object' ? response as Record<string, unknown> : {}
-  const nestedData = payload.data && typeof payload.data === 'object' ? payload.data as Record<string, unknown> : {}
-  let newImages: string[] = []
-
-  // 处理不同的响应格式
-  if (payload.success && Array.isArray(nestedData.files)) {
-    // ApiResponse 多文件格式: { success: true, data: { files: [{ url: ... }] } }
-    const filesData = nestedData.files
-    if (filesData.length > 0) {
-      newImages = filesData.flatMap(file => {
-        const record = file && typeof file === 'object' ? file as Record<string, unknown> : {}
-        return typeof record.url === 'string' ? [record.url] : []
-      })
-    }
-  } else if (typeof nestedData.url === 'string') {
-    // ApiResponse 单文件格式: { success: true, data: { url: ... } }
-    newImages.push(nestedData.url)
-  } else if (typeof payload.url === 'string') {
-    // 直接格式: { url: ... }
-    newImages.push(payload.url)
-  }
-
-  // 立即添加到当前图片列表（实现即时预览）
-  if (newImages.length > 0) {
-    newImages.forEach(imgUrl => {
-      const exists = bannerImages.value.some(img => img.url === imgUrl)
-      if (!exists) {
-        bannerImages.value.push({ url: imgUrl })
-        // 记录为临时上传的图片
-        if (!originalBannerImages.value.includes(imgUrl)) {
-          uploadedTempImages.value.push(imgUrl)
-        }
-      }
-    })
-
-    // 同步更新主表单的 image_url（第一张图作为主图）
-    if (bannerImages.value.length > 0) {
-      form.value.image_url = bannerImages.value[0].url
-    }
-
-    globalNotifications.success(`成功上传 ${newImages.length} 张图片`)
-  } else {
-    logger.error('[上传失败] 响应格式错误:', response)
-    globalNotifications.error('上传失败: 响应格式错误')
-  }
-}
-
 const handleBannerUpload = async (options: UploadRequestOptions) => {
+  if (bannerImages.value.length + uploading.value >= maxBannerImages) {
+    const message = `每组轮播图最多保留 ${maxBannerImages} 张图片`
+    globalNotifications.warning(message)
+    throw new UploadAjaxError(message, 400, options.method, options.action)
+  }
+  const version = formVersion
+  uploading.value += 1
   try {
-    const file = await prepareMediaFile(options.file as File, {
+    const file = await prepareMediaFile(options.file, {
       allowVideo: false,
       maxImageSizeMb: 10,
       maxPdfSizeMb: 10
     })
-    const formData = new FormData()
-    formData.append('files', file)
-    formData.append('module', 'h5_banners')
-    const response = await unifiedApi.upload('/shop/upload/image', formData)
-    handleBannerUploadSuccess(response, options.file, [])
-    options.onSuccess?.(response)
-  } catch (error) {
-    handleUploadError(error, options.file, [])
-    const uploadError = error instanceof Error
-      ? new UploadAjaxError(error.message, 500, options.method, options.action)
-      : new UploadAjaxError('上传失败', 500, options.method, options.action)
-    options.onError?.(uploadError)
+    if (file.size > 2 * 1024 * 1024) throw new Error('上传图片不能超过 2MB')
+    const response = await uploadShopImage('h5_banners', file)
+    const url = response.data?.files[0]?.url
+    if (!url) throw new Error('上传成功但未返回图片地址')
+
+    if (!showDialog.value || version !== formVersion) {
+      await deleteTempFiles([url], { showError: false })
+      return
+    }
+
+    uploadedTempImages.value.push(url)
+    updateBannerImages([...bannerImages.value, createBannerImage(url)])
+    globalNotifications.success('图片上传成功')
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : '图片上传失败'
+    if (showDialog.value && version === formVersion) globalNotifications.error(message)
+    throw new UploadAjaxError(message, 500, options.method, options.action)
+  } finally {
+    uploading.value -= 1
   }
-}
-
-// 上传错误处理
-const handleUploadError = (error: unknown, file: UploadRawFile | UploadFile, _uploadFiles: UploadFiles) => {
-  logger.error('[上传失败] 错误信息:', error)
-  logger.error('[上传失败] 文件信息:', file)
-
-  // 尝试解析错误信息
-  let errorMsg = '上传失败'
-  if (error instanceof Error && error.message) {
-    errorMsg += ': ' + error.message
-  } else if (typeof error === 'string') {
-    errorMsg += ': ' + error
-  }
-
-  globalNotifications.error(errorMsg)
 }
 
 // 移除图片
@@ -571,22 +535,15 @@ const removeImage = async (index: number) => {
     return
   }
 
-  bannerImages.value.splice(index, 1)
+  updateBannerImages(bannerImages.value.filter((_image, position) => position !== index))
 
-  if (isTempImage(removedImage.url)) {
-    await cleanupTempImages([removedImage.url])
-  }
-
-  // 更新主图
-  if (bannerImages.value.length > 0) {
-    form.value.image_url = bannerImages.value[0].url
-  } else {
-    form.value.image_url = ''
+  if (isTempImage(removedImage.url) && !await cleanupTempImages([removedImage.url])) {
+    globalNotifications.warning('图片已从表单移除，临时文件将自动清理')
   }
 }
 
 // 上传前验证和PDF转换
-const beforeUpload = async (file: File) => {
+const beforeUpload = (file: File) => {
   if (!canSaveCurrentBanner.value) {
     handleNoPermission(dialogMode.value === 'add' ? 'create' : 'edit')
     return false
@@ -602,17 +559,6 @@ const beforeUpload = async (file: File) => {
     return false
   }
 
-  if (isPdfFile(file)) {
-    try {
-      globalNotifications.info('正在转换PDF...')
-      return await prepareMediaFile(file, { allowVideo: false, maxImageSizeMb: 10, maxPdfSizeMb: 10 })
-    } catch (error) {
-      logger.error('PDF转换失败:', error)
-      globalNotifications.error(error instanceof Error ? error.message : 'PDF转换失败，请重试')
-      return false
-    }
-  }
-
   return true
 }
 
@@ -621,9 +567,22 @@ const formRef = ref<FormInstance>()
 // 数据
 const banners = ref<ShopBanner[]>([])
 const loading = ref(true)
+const reordering = ref(false)
 const hasInitializedPageData = ref(false)
 const showDialog = ref(false)
 const saving = ref(false)
+const canSortBannerImages = computed(() => canSaveCurrentBanner.value && !saving.value && bannerImages.value.length > 1)
+
+const updateBannerImages = (images: BannerImage[]) => {
+  bannerImages.value = images
+  form.value.image_url = images[0]?.url || ''
+}
+
+const moveBannerImageFirst = (index: number) => {
+  if (!canSortBannerImages.value || index <= 0) return
+  const image = bannerImages.value[index]
+  if (image) updateBannerImages([image, ...bannerImages.value.filter(item => item !== image)])
+}
 const dialogMode = ref<'add' | 'edit'>('add')
 const timeRange = ref<[string, string] | null>(null)
 
@@ -700,6 +659,7 @@ const handleAdd = () => {
     return
   }
 
+  formVersion += 1
   dialogMode.value = 'add'
   form.value = {
     title: '',
@@ -721,6 +681,7 @@ const handleEdit = (banner: ShopBanner) => {
     return
   }
 
+  formVersion += 1
   dialogMode.value = 'edit'
   form.value = {
     ...banner,
@@ -729,16 +690,12 @@ const handleEdit = (banner: ShopBanner) => {
 
   // 加载图片列表
   if (banner.images && Array.isArray(banner.images)) {
-    bannerImages.value = banner.images.map((url: string) => ({ url }))
-    originalBannerImages.value = [...banner.images]
+    bannerImages.value = banner.images.map(createBannerImage)
   } else if (banner.image_url) {
-    bannerImages.value = [{ url: banner.image_url }]
-    originalBannerImages.value = [banner.image_url]
+    bannerImages.value = [createBannerImage(banner.image_url)]
   } else {
     bannerImages.value = []
-    originalBannerImages.value = []
   }
-  uploadedTempImages.value = [] // 清空临时图片记录
 
   if (banner.start_time && banner.end_time) {
     timeRange.value = [banner.start_time, banner.end_time]
@@ -751,7 +708,7 @@ const handleEdit = (banner: ShopBanner) => {
 
 // 保存
 const handleSave = async () => {
-  if (saving.value) return
+  if (saving.value || uploading.value > 0) return
 
   if (!ensureBannerPermission(dialogMode.value === 'add' ? 'create' : 'edit')) {
     return
@@ -819,10 +776,10 @@ const handleSave = async () => {
       globalNotifications.success('更新成功')
     }
 
+    const savedImages = new Set(payload.images || [])
+    uploadedTempImages.value = uploadedTempImages.value.filter(url => !savedImages.has(url))
     showDialog.value = false
     await loadBanners()
-    // 保存成功后清空临时图片记录
-    uploadedTempImages.value = []
   } catch (error: unknown) {
     logger.error('保存失败:', error)
     if (error instanceof Error && error.message) {
@@ -890,11 +847,13 @@ const handleStatusChange = async (banner: ShopBanner) => {
 
 // 拖拽排序
 const handleDragEnd = async () => {
+  if (reordering.value) return
   if (!ensureBannerPermission('edit')) {
     await loadBanners()
     return
   }
 
+  reordering.value = true
   try {
     const orders = banners.value
       .map((banner, index) => ({ id: banner.id, sort_order: index }))
@@ -912,25 +871,27 @@ const handleDragEnd = async () => {
     logger.error('排序失败:', error)
     globalNotifications.error(error instanceof Error ? error.message : '排序失败')
     await loadBanners() // 重新加载恢复原序
+  } finally {
+    reordering.value = false
   }
 }
 
 // 取消按钮（关闭弹窗时清理临时文件）
-const handleCancelDialog = async () => {
-  await handleDialogClose()
+const handleCancelDialog = () => {
   showDialog.value = false
+}
+
+const beforeDialogClose = (done: () => void) => {
+  if (!saving.value) done()
 }
 
 // 关闭弹窗
 const handleDialogClose = async () => {
-  // 如果有未保存的临时图片，删除它们
-  await cleanupTempImages()
-
+  formVersion += 1
   formRef.value?.resetFields()
   bannerImages.value = []
-  originalBannerImages.value = []
-  uploadedTempImages.value = []
   timeRange.value = null
+  await cleanupTempImages()
 }
 
 // 获取跳转类型文本
@@ -1009,6 +970,8 @@ onActivated(() => {
 
 // 路由守卫：页面离开时清理临时文件
 onBeforeRouteLeave(async () => {
+  if (saving.value) return false
+  formVersion += 1
   await cleanupTempImages()
   return true
 })

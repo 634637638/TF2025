@@ -115,47 +115,25 @@ export function useClipboard(options: UseClipboardOptions = {}): UseClipboardRet
     logger.error('❌ 复制失败:', error)
   }
 
-  // 使用现代API复制
-  const copyWithClipboard = async (content: string): Promise<void> => {
-    if (!navigator.clipboard) {
-      throw new Error('Clipboard API not supported')
-    }
+  // 使用传统方法复制
+  const copyWithLegacy = (content: string): void => {
+    const textarea = document.createElement('textarea')
+    textarea.value = content
+    textarea.readOnly = true
+    textarea.style.position = 'fixed'
+    textarea.style.left = '-9999px'
+    textarea.style.top = '-9999px'
+    document.body.appendChild(textarea)
 
     try {
-      await navigator.clipboard.writeText(content)
-      handleSuccess(content)
-    } catch (error) {
-      throw error
-    }
-  }
-
-  // 使用传统方法复制
-  const copyWithLegacy = async (content: string): Promise<void> => {
-    return new Promise((resolve, reject) => {
-      try {
-        const textarea = document.createElement('textarea')
-        textarea.value = content
-        textarea.style.position = 'fixed'
-        textarea.style.left = '-9999px'
-        textarea.style.top = '-9999px'
-        document.body.appendChild(textarea)
-
-        textarea.select()
-        textarea.setSelectionRange(0, content.length)
-
-        const success = document.execCommand('copy')
-        document.body.removeChild(textarea)
-
-        if (success) {
-          handleSuccess(content)
-          resolve()
-        } else {
-          throw new Error('execCommand copy failed')
-        }
-      } catch (error) {
-        reject(error)
+      textarea.select()
+      textarea.setSelectionRange(0, content.length)
+      if (!document.execCommand?.('copy')) {
+        throw new Error('execCommand copy failed')
       }
-    })
+    } finally {
+      textarea.remove()
+    }
   }
 
   // 复制到剪贴板
@@ -169,14 +147,20 @@ export function useClipboard(options: UseClipboardOptions = {}): UseClipboardRet
 
     try {
       if (isSupported.value && navigator.clipboard) {
-        await copyWithClipboard(content)
+        try {
+          await navigator.clipboard.writeText(content)
+        } catch (error) {
+          if (!legacy) throw error
+          copyWithLegacy(content)
+        }
       } else if (legacy) {
-        await copyWithLegacy(content)
+        copyWithLegacy(content)
       } else {
         throw new Error('剪贴板API不可用且未启用legacy模式')
       }
+      handleSuccess(content)
     } catch (error) {
-      handleError(error as Error)
+      handleError(error instanceof Error ? error : new Error(String(error)))
       throw error
     }
   }

@@ -124,7 +124,14 @@ export function updateConfig(key: string, value: unknown) {
  * 批量更新配置
  */
 export function batchUpdateConfigs(configs: Array<{ key: string; value: unknown }>) {
-  return unifiedApi.post('/shop/config/batch', { configs })
+  return unifiedApi.post<{ media_urls: Record<string, string> }>('/shop/config/batch', { configs })
+}
+
+export function uploadShopImage(module: 'h5_config' | 'h5_banners', file: File) {
+  const formData = new FormData()
+  formData.append('module', module)
+  formData.append('files', file)
+  return unifiedApi.upload<{ files: Array<{ url: string }> }>('/shop/upload/image', formData, { showError: false })
 }
 
 // ============================================================================

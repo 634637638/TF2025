@@ -81,6 +81,30 @@ test('临时文件 service 删除近期文件、拒绝过期/越界文件并清�
   assert.equal(fs.existsSync(path.join(uploadsRoot, 'guide')), true)
 })
 
+test('商城临时清理按模块校验上传者及编辑能力，正式图片继续受保护', () => {
+  const guard = createTempFilePermissionGuard({
+    permissionFactory: permissions => (req, res, next) => {
+      if (permissions.some(permission => req.permissions.includes(permission))) return next()
+      res.status(403).json({ success: false })
+    }
+  })
+  const makeDraft = (moduleName, userId) => `/uploads/shop/asset-staging/${moduleName}/draft_${userId}_1_0123456789abcdef.jpg`
+  const banner = makeDraft('h5_banners', 42)
+  const config = makeDraft('h5_config', 42)
+  const check = (files, permissions) => {
+    const res = createResponse()
+    guard({ user: { id: 42 }, body: { files }, permissions }, res, () => { res.statusCode = 200 })
+    return res.statusCode
+  }
+  assert.equal(check([banner], ['h5-banners:create']), 200)
+  assert.equal(check([banner], ['h5-banners:edit']), 200)
+  assert.equal(check([config], ['h5-config:edit']), 200)
+  assert.equal(check([banner], ['h5-banners:delete']), 403)
+  assert.equal(check([banner, config], ['h5-banners:edit']), 403)
+  assert.equal(check([makeDraft('h5_banners', 7)], ['h5-banners:edit']), 403)
+  assert.equal(check(['/uploads/shop/h5_banners/shop-1-0123456789abcdef.jpg'], ['h5-banners:edit']), 403)
+})
+
 test('临时清理 controller 保持空清单与清理结果响应', async () => {
   const controller = new TempFileCleanupController({
     async deleteTempFiles() {

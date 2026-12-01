@@ -9,6 +9,7 @@ import { logger } from '@/utils/logger'
 type TempFileCleanupResponse = {
   success: boolean
   message?: string
+  data?: { failed?: number }
 }
 
 /**
@@ -16,7 +17,7 @@ type TempFileCleanupResponse = {
  * @param files 文件URL数组
  * @returns Promise<boolean> 是否成功
  */
-export async function deleteTempFiles(files: string[]): Promise<boolean> {
+export async function deleteTempFiles(files: string[], { showError }: { showError?: boolean } = {}): Promise<boolean> {
   if (!files || files.length === 0) {
     return true
   }
@@ -53,11 +54,11 @@ export async function deleteTempFiles(files: string[]): Promise<boolean> {
         ? unifiedApi.post('/shared/uploads/cleanup', { urls: sharedFiles })
         : Promise.resolve({ success: true }),
       otherFiles.length > 0
-        ? unifiedApi.post('/upload/delete-temp-files', { files: otherFiles })
+        ? unifiedApi.post('/upload/delete-temp-files', { files: otherFiles }, { showError })
         : Promise.resolve({ success: true })
     ])
 
-    if (responses.every(response => response.success)) {
+    if (responses.every(response => response.success && !response.data?.failed)) {
       return true
     } else {
       logger.error('清理临时文件失败:', responses.find(response => !response.success)?.message)

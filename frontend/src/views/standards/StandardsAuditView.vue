@@ -412,6 +412,15 @@
                 </el-button>
                 <el-button
                   native-type="button"
+                  class="tf-button--h5-header"
+                  title="商城页头分享"
+                  aria-label="商城页头分享"
+                  @click="previewButtonAction('商城页头分享')"
+                >
+                  <i class="fas fa-share-alt" />
+                </el-button>
+                <el-button
+                  native-type="button"
                   class="tf-button--cart"
                   link
                   title="加入购物车"

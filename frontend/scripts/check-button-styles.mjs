@@ -290,6 +290,9 @@ for (const semantic of ['h5-action', 'h5-action-icon', 'pill-filter']) {
 if (!/\.el-button\.tf-button--h5-action\s*\{[^}]*height:\s*var\(--tf-h5-action-height\)/.test(buttonStyleSource)) {
   findings.push('src/styles/components/_buttons.scss 手机端操作按钮必须使用公共 --tf-h5-action-height 规格令牌')
 }
+if (!/\.el-button\.tf-button--h5-header\s*\{[^}]*width:\s*var\(--tf-h5-action-icon-size\)[^}]*border-radius:\s*var\(--tf-radius-full\)/.test(buttonStyleSource)) {
+  findings.push('src/styles/components/_buttons.scss 商城页头图标按钮必须使用公共 32px 规格与圆形令牌')
+}
 if (!/\.el-button\.tf-button--pill-filter\.is-active/.test(buttonStyleSource)) {
   findings.push('src/styles/components/_buttons.scss 筛选胶囊必须先定义选中状态再开放给页面使用')
 }
@@ -326,6 +329,7 @@ const standardsButtonRequirements = [
   [/class=["'][^"']*tf-button--complete/, '规范与审计标杆页完成预览必须声明 tf-button--complete 语义'],
   [/class=["'][^"']*tf-button--delete/, '规范与审计标杆页删除预览必须声明 tf-button--delete 语义'],
   [/tf-button--h5-action/, '规范与审计标杆页手机端操作按钮预览必须声明 tf-button--h5-action 语义'],
+  [/tf-button--h5-header/, '规范与审计标杆页应提供商城页头图标按钮预览'],
   [/tf-button--pill-filter/, '规范与审计标杆页筛选胶囊预览必须声明 tf-button--pill-filter 语义'],
   [/tf-button--icon-badge/, '规范与审计标杆页图标角标预览必须声明 tf-button--icon-badge 语义'],
   [/tf-button--cart/, '规范与审计标杆页必须提供公共橙色购物车按钮预览'],

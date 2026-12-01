@@ -20,6 +20,7 @@ const { ensureGuideSchema } = require('./utils/guide-schema')
 const { ensureAttendanceSchema } = require('./utils/attendance-schema')
 const { ensureFrontendErrorLogSchema } = require('./utils/frontend-error-log-schema')
 const { cleanupExpiredGuideDrafts } = require('./utils/guide-upload')
+const { cleanupExpiredShopAssetDrafts } = require('./utils/shop-media-storage')
 const { uploadStaticAccess } = require('./middleware/upload-static-access')
 const requestContext = require('./middleware/request-context')
 const { redactUrl } = require('./utils/sensitive-data')
@@ -186,6 +187,11 @@ async function initializeApp() {
     // 设置静态文件服务
     // 优先使用 UPLOAD_PATH；未配置时统一回退到 backend/uploads
     const uploadsPath = getUploadsRoot()
+    const cleanupShopAssetDrafts = () => cleanupExpiredShopAssetDrafts().catch(error => {
+      log.warn('清理过期商城配置和轮播图片失败:', error.message)
+    })
+    void cleanupShopAssetDrafts()
+    setInterval(cleanupShopAssetDrafts, 60 * 60 * 1000).unref()
 
     // 统一拦截私有目录、父目录跳转和重复编码绕过，并设置公开静态资源 CORS 头。
     app.use('/uploads', uploadStaticAccess)

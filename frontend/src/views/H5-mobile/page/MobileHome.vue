@@ -35,7 +35,7 @@
       <div class="merchant-actions">
         <el-button
           native-type="button"
-          class="action-btn tf-button--overlay-tool"
+          class="tf-button--h5-header tf-button--h5-header-overlay"
           title="商家地址"
           aria-label="商家地址"
           @click="showMerchantDetail"
@@ -45,22 +45,19 @@
         <el-button
           v-if="config.shop_phone"
           native-type="button"
-          class="action-btn tf-button--overlay-tool"
+          class="tf-button--h5-header tf-button--h5-header-overlay"
           title="拨打电话"
           aria-label="拨打电话"
           @click="handlePhoneCall"
         >
           <i class="fas fa-phone" />
         </el-button>
-        <el-button
-          native-type="button"
-          class="action-btn tf-button--overlay-tool"
-          title="分享"
-          aria-label="分享"
-          @click="handleShare"
-        >
-          <i class="fas fa-share-alt" />
-        </el-button>
+        <ShopShareButton
+          class="tf-button--h5-header tf-button--h5-header-overlay"
+          :to="{ name: 'MobileHome' }"
+          :share-title="config.shop_name || '商城'"
+          share-text="欢迎光临"
+        />
       </div>
     </div>
 
@@ -291,6 +288,7 @@ import { getActiveHomeSections } from '@/api/home-sections'
 import { useCart, useLoadingState } from '@/composables'
 import SectionLoading from '@/components/SectionLoading.vue'
 import Image from '@/components/Image.vue'
+import ShopShareButton from '../components/ShopShareButton.vue'
 import type { PublicShopBanner as Banner, PublicTemplatePhone, ShopConfig } from '@/api/shop-public'
 import type { HomeSection, HomeSectionProduct } from '@/api/home-sections'
 import { formatSafeImageUrl, generateProductPlaceholder, formatAmount } from '@/utils/format'
@@ -595,29 +593,6 @@ const showMerchantDetail = () => {
 const handlePhoneCall = () => {
   if (config.value.shop_phone) {
     window.location.href = `tel:${config.value.shop_phone}`
-  }
-}
-
-const handleShare = () => {
-  // 获取完整的页面地址（确保包含域名）
-  const pageUrl = window.location.origin + window.location.pathname
-
-  // 分享功能
-  if (navigator.share) {
-    navigator.share({
-      title: config.value.shop_name || '未配置店铺名称',
-      text: '欢迎光临',
-      url: pageUrl
-    }).catch(() => {
-      globalNotifications.info('请使用浏览器分享功能')
-    })
-  } else {
-    // 复制链接
-    navigator.clipboard.writeText(pageUrl).then(() => {
-      globalNotifications.success('链接已复制，快去分享吧')
-    }).catch(() => {
-      globalNotifications.error('复制失败，请手动复制链接')
-    })
   }
 }
 

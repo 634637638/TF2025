@@ -16,6 +16,7 @@
     display: flex;
     align-items: center;
     flex: 1;
+    min-width: 0;
     cursor: pointer;
 
     .merchant-logo {
@@ -67,27 +68,8 @@
 
   .merchant-actions {
     display: flex;
-    gap: 8px;
-
-    .action-btn {
-
-      backdrop-filter: blur(10px);
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      cursor: pointer;
-      transition: all 0.3s;
-
-      &:active {
-        transform: scale(0.95);
-
-      }
-
-      i {
-        font-size: var(--tf-type-scale-16);
-        color: var(--tf-button-on-color);
-      }
-    }
+    flex-shrink: 0;
+    gap: var(--tf-space-2);
   }
 }
 

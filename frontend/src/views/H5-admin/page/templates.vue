@@ -700,7 +700,7 @@
                           <MediaThumbnailActions
                             :sortable="canEdit"
                             :can-set-primary="canEdit && !image.is_primary && !isVideoMedia(image)"
-                            :removable="canDelete"
+                            :removable="canEdit"
                             @set-primary="handleSetPrimaryImage(currentChild, image)"
                             @remove="handleDeleteImage(currentChild, image)"
                           />
@@ -1662,7 +1662,7 @@ const handleImageUpload = async (options: UploadRequestOptions) => {
 }
 
 const handleDeleteImage = async (child: EditableChildTemplate, image: TemplateImage) => {
-  if (!ensureTemplatePermission('delete')) {
+  if (!ensureTemplatePermission('edit')) {
     return
   }
 

@@ -1,6 +1,7 @@
 const fs = require('fs')
 const path = require('path')
 const log = require('../utils/log')
+const { parseShopAssetDraft } = require('../utils/shop-media-storage')
 const {
   getUploadsRoot,
   getUploadPathFromUrl,
@@ -56,7 +57,9 @@ class TempFileCleanupService {
 
         this.filesystem.unlinkSync(filePath)
         deletedFiles.push(relativePath)
-        await this.removeEmptyDirectories(filePath, uploadsRoot, relativePath)
+        if (!parseShopAssetDraft(relativePath)) {
+          await this.removeEmptyDirectories(filePath, uploadsRoot, relativePath)
+        }
         this.logger.debug(`已删除临时文件: ${relativePath}`)
       } catch (error) {
         this.logger.error(`删除临时文件失败: ${fileUrl}`, error.message)

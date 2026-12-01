@@ -12,8 +12,8 @@ const path = require('path')
 const log = require('../utils/log')
 const { schemaChangesAllowed } = require('../utils/schema-change-policy')
 const { decryptConfigSecret, encryptConfigSecret } = require('../utils/config-secret-crypto')
-const { getUploadsRoot, getRelativeUploadPathFromUrl, getUploadPathFromUrl } = require('../utils/upload-paths')
-const { archiveShopTemplateUpload, stageShopTemplateUpload, relocateShopTemplateMedia } = require('../utils/shop-media-storage')
+const { getUploadsRoot, getUploadSubdir, getRelativeUploadPathFromUrl, getUploadPathFromUrl } = require('../utils/upload-paths')
+const { SHOP_CONFIG_IMAGE_KEYS, archiveShopTemplateUpload, stageShopTemplateUpload, relocateShopTemplateMedia } = require('../utils/shop-media-storage')
 const { ensureShopTemplateMediaSchema } = require('../utils/shop-template-media-schema')
 
 const SECRET_CONFIG_KEYS = new Set([
@@ -36,6 +36,13 @@ const H5_ORDER_ITEM_FIELDS = [
 const selectFields = (fields, alias = '') => fields
   .map(field => `${alias ? `${alias}.` : ''}${field}`)
   .join(', ')
+
+function getBannerImagePaths({ image_url, images }) {
+  const gallery = typeof images === 'string' ? JSON.parse(images) : images
+  return [image_url, ...(Array.isArray(gallery) ? gallery : [])]
+    .map(getRelativeUploadPathFromUrl)
+    .filter(relativePath => /^(?:shop\/)?h5_banners\/[^/\\]+\.(?:jpe?g|png|gif|webp|ico)$/i.test(relativePath))
+}
 
 class ShopService {
   constructor({ phoneProducts = new PhoneProductRepository() } = {}) {
@@ -173,6 +180,14 @@ class ShopService {
       type: config.config_type,
       description: config.description
     }))
+  }
+
+  async isConfigImageInUse(relativePath) {
+    const [rows] = await db.getDatabase().query(
+      'SELECT config_value FROM H5_config WHERE config_key IN (?)',
+      [[...SHOP_CONFIG_IMAGE_KEYS]]
+    )
+    return rows.some(({ config_value: value }) => getRelativeUploadPathFromUrl(value) === relativePath)
   }
 
   /**
@@ -341,39 +356,6 @@ class ShopService {
    * 更新轮播图
    */
   async updateBanner(id, bannerData) {
-    // 如果更新了图片，先删除旧图片文件
-    if (bannerData.images !== undefined || bannerData.image_url !== undefined) {
-      // 查询旧图片信息
-      const [banners] = await db.getDatabase().query('SELECT image_url, images FROM H5_banners WHERE id = ?', [id])
-
-      if (banners.length > 0) {
-        const oldBanner = banners[0]
-        const newImages = bannerData.images || []
-
-        // 解析旧图片数组
-        const oldImages = oldBanner.images
-          ? (typeof oldBanner.images === 'string' ? JSON.parse(oldBanner.images) : oldBanner.images)
-          : []
-
-        // 找出被删除的图片（旧图片中有，新图片中没有的）
-        const deletedImages = oldImages.filter((oldImg) => !newImages.includes(oldImg))
-
-        // 删除不再使用的图片文件
-        for (const imgUrl of deletedImages) {
-          try {
-            // 如果新 image_url 不是这张图，才删除
-            if (bannerData.image_url !== imgUrl) {
-              const relativePath = imgUrl.startsWith('/') ? imgUrl.substring(1) : imgUrl
-              const filePath = path.join(__dirname, '../../', relativePath)
-              await fs.unlink(filePath)
-            }
-          } catch (error) {
-            log.warn('删除旧轮播图文件失败:', error.message)
-          }
-        }
-      }
-    }
-
     // 动态构建 UPDATE 语句，只更新提供的字段
     const updates = []
     const params = []
@@ -427,51 +409,43 @@ class ShopService {
       SET ${updates.join(', ')}
       WHERE id = ?
     `
-    await db.getDatabase().query(query, params)
+    const database = db.getDatabase()
+    const changesImages = bannerData.images !== undefined || bannerData.image_url !== undefined
+    const [previous] = changesImages
+      ? await database.query('SELECT image_url, images FROM H5_banners WHERE id = ?', [id])
+      : [[]]
+    await database.query(query, params)
+    await this.cleanupUnusedBannerImages(database, previous[0], bannerData)
   }
 
   /**
    * 删除轮播图
    */
   async deleteBanner(id) {
-    // 先查询轮播图信息，获取图片路径
-    const [banners] = await db.getDatabase().query('SELECT image_url, images FROM H5_banners WHERE id = ?', [id])
+    const database = db.getDatabase()
+    const [banners] = await database.query('SELECT image_url, images FROM H5_banners WHERE id = ?', [id])
+    await database.query('DELETE FROM H5_banners WHERE id = ?', [id])
+    await this.cleanupUnusedBannerImages(database, banners[0])
+  }
 
-    if (banners.length > 0) {
-      const banner = banners[0]
+  async cleanupUnusedBannerImages(database, previous, changes) {
+    if (!previous) return
+    try {
+      const remaining = new Set(changes ? getBannerImagePaths({ ...previous, ...changes }) : [])
+      const removed = new Set(getBannerImagePaths(previous).filter(file => !remaining.has(file)))
+      if (!removed.size) return
 
-      // 删除主图文件
-      if (banner.image_url) {
-        try {
-          const relativePath = banner.image_url.startsWith('/') ? banner.image_url.substring(1) : banner.image_url
-          const filePath = path.join(__dirname, '../../', relativePath)
-          await fs.unlink(filePath)
-          log.debug('✅ 已删除轮播图主图文件:', filePath)
-        } catch (error) {
-          log.warn('⚠️ 删除轮播图主图文件失败:', error.message)
-        }
+      const [banners] = await database.query('SELECT image_url, images FROM H5_banners')
+      const referenced = new Set(banners.flatMap(getBannerImagePaths))
+      for (const file of removed) {
+        if (referenced.has(file)) continue
+        await fs.unlink(getUploadSubdir(file)).catch(error => {
+          if (error.code !== 'ENOENT') log.warn('清理轮播图文件失败:', error.message)
+        })
       }
-
-      // 删除多图文件
-      if (banner.images) {
-        const images = typeof banner.images === 'string' ? JSON.parse(banner.images) : banner.images
-        if (Array.isArray(images)) {
-          for (const imgUrl of images) {
-            try {
-              const relativePath = imgUrl.startsWith('/') ? imgUrl.substring(1) : imgUrl
-              const filePath = path.join(__dirname, '../../', relativePath)
-              await fs.unlink(filePath)
-              log.debug('✅ 已删除轮播图文件:', filePath)
-            } catch (error) {
-              log.warn('⚠️ 删除轮播图文件失败:', error.message)
-            }
-          }
-        }
-      }
+    } catch (error) {
+      log.warn('清理轮播图文件失败:', error.message)
     }
-
-    // 删除数据库记录
-    await db.getDatabase().query('DELETE FROM H5_banners WHERE id = ?', [id])
   }
 
   /**

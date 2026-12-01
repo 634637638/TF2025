@@ -74,17 +74,15 @@
                     >
                   </el-button>
                   <MediaThumbnailActions
-                    :removable="canEdit"
+                    :removable="canEdit && !uploadingImage && !saving"
                     @remove="handleDeleteImage('shop_logo')"
                   />
                 </div>
                 <el-upload
                   v-if="canEdit"
-                  :action="uploadAction"
-                  :headers="uploadHeaders"
-                  :data="{ module: 'h5_config' }"
                   :show-file-list="false"
-                  :on-success="(res: unknown) => handleUploadSuccess(res, 'shop_logo')"
+                  :http-request="options => handleImageUpload(options, 'shop_logo')"
+                  :disabled="uploadingImage || saving"
                   :before-upload="beforeUpload"
                   name="files"
                   accept="image/jpeg,image/jpg,image/png,image/gif,image/webp"
@@ -494,17 +492,15 @@
                       >
                     </el-button>
                     <MediaThumbnailActions
-                      :removable="canEdit"
+                      :removable="canEdit && !uploadingImage && !saving"
                       @remove="handleDeleteImage('wechat_qrcode')"
                     />
                   </div>
                   <el-upload
                     v-if="canEdit"
-                    :action="uploadAction"
-                    :headers="uploadHeaders"
-                    :data="{ module: 'h5_config' }"
                     :show-file-list="false"
-                    :on-success="(res: unknown) => handleUploadSuccess(res, 'wechat_qrcode')"
+                    :http-request="options => handleImageUpload(options, 'wechat_qrcode')"
+                    :disabled="uploadingImage || saving"
                     :before-upload="beforeUpload"
                     name="files"
                     accept="image/jpeg,image/jpg,image/png,image/gif,image/webp"
@@ -545,17 +541,15 @@
                       >
                     </el-button>
                     <MediaThumbnailActions
-                      :removable="canEdit"
+                      :removable="canEdit && !uploadingImage && !saving"
                       @remove="handleDeleteImage('alipay_qrcode')"
                     />
                   </div>
                   <el-upload
                     v-if="canEdit"
-                    :action="uploadAction"
-                    :headers="uploadHeaders"
-                    :data="{ module: 'h5_config' }"
                     :show-file-list="false"
-                    :on-success="(res: unknown) => handleUploadSuccess(res, 'alipay_qrcode')"
+                    :http-request="options => handleImageUpload(options, 'alipay_qrcode')"
+                    :disabled="uploadingImage || saving"
                     :before-upload="beforeUpload"
                     name="files"
                     accept="image/jpeg,image/jpg,image/png,image/gif,image/webp"
@@ -604,17 +598,15 @@
                       >
                     </el-button>
                     <MediaThumbnailActions
-                      :removable="canEdit"
+                      :removable="canEdit && !uploadingImage && !saving"
                       @remove="handleDeleteImage('other_qrcode')"
                     />
                   </div>
                   <el-upload
                     v-if="canEdit"
-                    :action="uploadAction"
-                    :headers="uploadHeaders"
-                    :data="{ module: 'h5_config' }"
                     :show-file-list="false"
-                    :on-success="(res: unknown) => handleUploadSuccess(res, 'other_qrcode')"
+                    :http-request="options => handleImageUpload(options, 'other_qrcode')"
+                    :disabled="uploadingImage || saving"
                     :before-upload="beforeUpload"
                     name="files"
                     accept="image/jpeg,image/jpg,image/png,image/gif,image/webp"
@@ -954,11 +946,12 @@ import { ref, computed, onMounted, onActivated, nextTick, inject, onUnmounted, w
 import { onBeforeRouteLeave } from 'vue-router'
 
 import { Refresh, Check } from '@element-plus/icons-vue'
-import { getAllConfigs, batchUpdateConfigs } from '@/api/shop'
+import { getAllConfigs, batchUpdateConfigs, uploadShopImage } from '@/api/shop'
 import SectionLoading from '@/components/SectionLoading.vue'
 import LoadingOverlay from '@/components/LoadingOverlay.vue'
 import { PermissionGate } from '@/components/base/index'
-import { useAuthStore } from '@/stores/auth'
+import type { UploadRequestOptions } from 'element-plus'
+import { UploadAjaxError } from 'element-plus/es/components/upload/src/ajax'
 import { usePagePermissions } from '@/composables/usePagePermissions'
 import { fieldPermissions, shouldShowActionColumn } from '@/composables/useFieldPermissions'
 import { formatImageUrl } from '@/utils/format'
@@ -972,7 +965,6 @@ import { useNotification } from '@/composables/useNotification'
 const globalNotifications = useNotification()
 
 
-const authStore = useAuthStore()
 const configPermissions = usePagePermissions('h5-admin-config')
 const mapLoading = ref(false)
 const mapError = ref('')
@@ -1049,6 +1041,7 @@ interface ShopConfigForm {
 
 // 刷新配置
 const handleRefresh = async () => {
+  if (saving.value || uploadingImage.value) return
   unifiedApi.clearCache('/shop')
   await cleanupTempImages()
   await loadConfigs()
@@ -1158,11 +1151,8 @@ const availablePaymentMethods = computed(() => [
   ...(configs.value.payment_bank_enabled && configs.value.bank_info ? [{ value: 'bank', label: '银行转账' }] : [])
 ])
 
-// 上传配置
-const uploadAction = computed(() => `${import.meta.env.VITE_API_BASE_URL || '/api'}/shop/upload/image`)
-const uploadHeaders = computed(() => ({
-  'Authorization': `Bearer ${authStore.token}`
-}))
+const uploadingImage = ref(false)
+let imageFormVersion = 0
 
 const getImagePreviewUrl = (url: string) => formatImageUrl(url)
 const configImageVisible = ref(false)
@@ -1193,7 +1183,7 @@ const cleanupTempImages = async (files: string[] = uploadedTempImages.value) => 
     return true
   }
 
-  const success = await deleteTempFiles(targets)
+  const success = await deleteTempFiles(targets, { showError: false })
   if (success) {
     targets.forEach((file) => untrackTempImage(file))
   }
@@ -1217,48 +1207,41 @@ const syncOriginalImageConfigs = () => {
   }
 }
 
-// 上传成功回调
-const handleUploadSuccess = async (response: unknown, field: string) => {
-  const fieldMap: Record<string, string> = {
-    shop_logo: 'shop.shop_logo',
-    wechat_qrcode: 'payment.wechat_qrcode',
-    alipay_qrcode: 'payment.alipay_qrcode',
-    other_qrcode: 'payment.other_qrcode'
-  }
-  if (!canViewField(fieldMap[field] || field)) {
-    return
-  }
-  if (!ensureEditPermission()) {
-    return
-  }
+const imagePermissions: Record<ImageField, string> = {
+  shop_logo: 'shop.shop_logo',
+  wechat_qrcode: 'payment.wechat_qrcode',
+  alipay_qrcode: 'payment.alipay_qrcode',
+  other_qrcode: 'payment.other_qrcode'
+}
 
-  // el-upload 使用 raw axios，响应格式与 unified-api 不同
-  // 成功时直接返回文件信息，或通过 response.data 包装
-  const responseRecord = response && typeof response === 'object' ? response as Record<string, unknown> : {}
-  const responseData = responseRecord.data && typeof responseRecord.data === 'object' ? responseRecord.data as Record<string, unknown> : {}
-  const responseFiles = Array.isArray(responseData.files) ? responseData.files : []
-  const firstFile = responseFiles[0] && typeof responseFiles[0] === 'object' ? responseFiles[0] as Record<string, unknown> : {}
-  const fileUrl = (typeof firstFile.url === 'string' ? firstFile.url : undefined)
-    || (typeof responseData.url === 'string' ? responseData.url : undefined)
-    || (typeof responseRecord.url === 'string' ? responseRecord.url : undefined)
+const handleImageUpload = async (options: UploadRequestOptions, field: ImageField) => {
+  if (!canViewField(imagePermissions[field]) || !ensureEditPermission() || saving.value || uploadingImage.value) return
 
-  if (fileUrl) {
-    const imageField = field as ImageField
-    const previousImageUrl = configs.value[imageField]
+  const version = imageFormVersion
+  uploadingImage.value = true
+  try {
+    const response = await uploadShopImage('h5_config', options.file)
+    const url = response.data?.files[0]?.url
+    if (!url) throw new Error('上传成功但未返回图片地址')
 
-    if (previousImageUrl && previousImageUrl !== fileUrl && isTempImage(previousImageUrl)) {
-      await cleanupTempImages([previousImageUrl])
+    if (version !== imageFormVersion) {
+      await deleteTempFiles([url], { showError: false })
+      return
     }
 
-    configs.value[imageField] = fileUrl
-
-    if (fileUrl !== originalImageConfigs.value[imageField]) {
-      trackTempImage(fileUrl)
+    const previous = configs.value[field]
+    configs.value[field] = url
+    trackTempImage(url)
+    if (isTempImage(previous) && !await cleanupTempImages([previous])) {
+      globalNotifications.warning('旧临时图片将自动清理')
     }
-
     globalNotifications.success('上传成功，请点击保存生效')
-  } else {
-    globalNotifications.error('上传失败：响应格式错误')
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : '图片上传失败'
+    if (version === imageFormVersion) globalNotifications.error(message)
+    throw new UploadAjaxError(message, 500, options.method, options.action)
+  } finally {
+    uploadingImage.value = false
   }
 }
 
@@ -1285,38 +1268,18 @@ const beforeUpload = (file: File) => {
   return true
 }
 
-// 删除图片
-const handleDeleteImage = async (field: string) => {
-  const fieldMap: Record<string, string> = {
-    shop_logo: 'shop.shop_logo',
-    wechat_qrcode: 'payment.wechat_qrcode',
-    alipay_qrcode: 'payment.alipay_qrcode',
-    other_qrcode: 'payment.other_qrcode'
-  }
-  if (!canViewField(fieldMap[field] || field)) {
-    return
-  }
-  if (!ensureEditPermission()) {
-    return
-  }
+// 已保存的图片随表单保存移除，草稿立即清理。
+const handleDeleteImage = async (field: ImageField) => {
+  if (!canViewField(imagePermissions[field]) || !ensureEditPermission() || saving.value || uploadingImage.value) return
+  const url = configs.value[field]
+  if (!url) return
 
-  const imageField = field as ImageField
-  const currentImageUrl = configs.value[imageField]
-  if (!currentImageUrl) return
-
-  try {
-    if (isTempImage(currentImageUrl)) {
-      await cleanupTempImages([currentImageUrl])
-      globalNotifications.success('临时图片已删除')
-    } else {
-      globalNotifications.success('已移除图片，请点击保存生效')
-    }
-
-    configs.value[imageField] = ''
-  } catch (error) {
-    logger.error('删除图片失败:', error)
-    configs.value[imageField] = ''
-    globalNotifications.warning('图片预览已移除，请保存后确认')
+  configs.value[field] = ''
+  if (isTempImage(url)) {
+    if (await cleanupTempImages([url])) globalNotifications.success('临时图片已移除')
+    else globalNotifications.warning('图片已从表单移除，临时文件将自动清理')
+  } else {
+    globalNotifications.success('已移除图片，请点击保存生效')
   }
 }
 
@@ -1390,7 +1353,7 @@ const loadConfigs = async () => {
 
 // 保存配置
 const handleSave = async () => {
-  if (saving.value) return false
+  if (saving.value || uploadingImage.value) return false
   if (!ensureEditPermission()) {
     return false
   }
@@ -1458,7 +1421,11 @@ const handleSave = async () => {
       .filter(([key]) => canViewField(configFieldMap[key] || key))
       .map(([key, value]) => ({ key, value: String(value) }))
 
-    await batchUpdateConfigs(configArray)
+    const { data } = await batchUpdateConfigs(configArray)
+    for (const field of IMAGE_FIELDS) {
+      const savedUrl = data?.media_urls?.[field]
+      if (savedUrl) configs.value[field] = savedUrl
+    }
 
     for (const { oldUrl } of deletedSavedImages) {
       try {
@@ -1654,13 +1621,14 @@ const registerPageHeaderActions = () => {
         type: 'primary' as const,
         icon: Check,
         loading: () => saving.value,
+        disabled: () => uploadingImage.value,
         handler: handleSave
       }] : []),
       {
         label: '刷新',
         type: 'default',
         icon: Refresh,
-        disabled: () => loading.value,
+        disabled: () => loading.value || uploadingImage.value || saving.value,
         handler: handleRefresh
       }
     ])
@@ -1690,11 +1658,14 @@ onActivated(() => {
 
 // 路由守卫：页面离开时清理临时文件
 onBeforeRouteLeave(async () => {
+  if (saving.value) return false
+  imageFormVersion += 1
   await cleanupTempImages()
   return true
 })
 
 onUnmounted(() => {
+  imageFormVersion += 1
   void cleanupTempImages()
   if (clearHeaderActions) {
     clearHeaderActions()

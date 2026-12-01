@@ -3,7 +3,8 @@
 const ShopService = require('../services/shop.service')
 const ApiResponse = require('../utils/response')
 const log = require('../utils/log')
-const { archiveShopAssetUpload } = require('../utils/shop-media-storage')
+const { SHOP_ASSET_PERMISSIONS, SHOP_CONFIG_IMAGE_KEYS, stageShopAssetUpload, withShopAssetDrafts } = require('../utils/shop-media-storage')
+const { hasUnifiedPermission } = require('../middleware/unified-auth')
 const { getRelativeUploadPathFromUrl, getUploadPathFromUrl } = require('../utils/upload-paths')
 const { ensureShopTemplateMediaSchema } = require('../utils/shop-template-media-schema')
 const { validateUploadedFileSignature, removeUploadedFiles } = require('../utils/upload-file-validation')
@@ -14,7 +15,9 @@ class ShopManagementController {
     service = new ShopService(),
     response = ApiResponse,
     logger = log,
-    archiveAssetUpload = archiveShopAssetUpload,
+    stageAssetUpload = stageShopAssetUpload,
+    useAssetDrafts = withShopAssetDrafts,
+    hasPermission = hasUnifiedPermission,
     getRelativeUploadPath = getRelativeUploadPathFromUrl,
     getUploadPath = getUploadPathFromUrl,
     fileSystem = fs,
@@ -24,7 +27,9 @@ class ShopManagementController {
     this.service = service
     this.response = response
     this.logger = logger
-    this.archiveAssetUpload = archiveAssetUpload
+    this.stageAssetUpload = stageAssetUpload
+    this.useAssetDrafts = useAssetDrafts
+    this.hasPermission = hasPermission
     this.getRelativeUploadPath = getRelativeUploadPath
     this.getUploadPath = getUploadPath
     this.fileSystem = fileSystem
@@ -54,21 +59,39 @@ class ShopManagementController {
 
   async updateConfig(req, res) {
     try {
-      await this.service.updateConfig(req.params.key, req.body.value)
+      const { key } = req.params
+      const { value } = req.body
+      const urls = SHOP_CONFIG_IMAGE_KEYS.has(key) ? [value] : []
+      await this.useAssetDrafts({ moduleName: 'h5_config', ownerId: req.user?.id, urls }, saved => (
+        this.service.updateConfig(key, saved.get(value) ?? value)
+      ))
       return this.response.success(res, null, '更新配置成功')
     } catch (error) {
       this.logger.error('更新商城配置失败:', error)
-      return this.response.error(res, error.message || '更新配置失败', 500)
+      return this.response.error(res, error.message || '更新配置失败', error.statusCode || 500)
     }
   }
 
   async batchUpdateConfigs(req, res) {
     try {
-      await this.service.batchUpdateConfigs(req.body.configs)
-      return this.response.success(res, null, '批量更新配置成功')
+      const { configs } = req.body
+      if (!Array.isArray(configs)) return this.response.error(res, '无效的配置列表', 400)
+      const urls = configs.filter(config => SHOP_CONFIG_IMAGE_KEYS.has(config.key)).map(config => config.value)
+      const mediaUrls = await this.useAssetDrafts({ moduleName: 'h5_config', ownerId: req.user?.id, urls }, async saved => {
+        const mediaUrls = {}
+        const entries = configs.map(config => {
+          const url = SHOP_CONFIG_IMAGE_KEYS.has(config.key) ? saved.get(config.value) : undefined
+          if (!url) return config
+          mediaUrls[config.key] = url
+          return { ...config, value: url }
+        })
+        await this.service.batchUpdateConfigs(entries)
+        return mediaUrls
+      })
+      return this.response.success(res, { media_urls: mediaUrls }, '批量更新配置成功')
     } catch (error) {
       this.logger.error('批量更新商城配置失败:', error)
-      return this.response.error(res, error.message || '批量更新配置失败', 500)
+      return this.response.error(res, error.message || '批量更新配置失败', error.statusCode || 500)
     }
   }
 
@@ -84,22 +107,37 @@ class ShopManagementController {
 
   async createBanner(req, res) {
     try {
-      const banner = await this.service.createBanner(req.body)
+      const banner = await this.saveBannerImages(req, data => this.service.createBanner(data))
       return this.response.created(res, '创建轮播图成功', banner)
     } catch (error) {
       this.logger.error('创建轮播图失败:', error)
-      return this.response.error(res, error.message || '创建轮播图失败', 500)
+      return this.response.error(res, error.message || '创建轮播图失败', error.statusCode || 500)
     }
   }
 
   async updateBanner(req, res) {
     try {
-      await this.service.updateBanner(req.params.id, req.body)
+      await this.saveBannerImages(req, data => this.service.updateBanner(req.params.id, data))
       return this.response.success(res, null, '更新轮播图成功')
     } catch (error) {
       this.logger.error('更新轮播图失败:', error)
-      return this.response.error(res, error.message || '更新轮播图失败', 500)
+      return this.response.error(res, error.message || '更新轮播图失败', error.statusCode || 500)
     }
+  }
+
+  saveBannerImages(req, save) {
+    const data = req.body
+    const images = Array.isArray(data.images) ? data.images : []
+    return this.useAssetDrafts({
+      moduleName: 'h5_banners', ownerId: req.user?.id, urls: [data.image_url, ...images]
+    }, saved => {
+      if (!saved.size) return save(data)
+      return save({
+        ...data,
+        image_url: saved.get(data.image_url) ?? data.image_url,
+        images: Array.isArray(data.images) ? images.map(url => saved.get(url) ?? url) : data.images
+      })
+    })
   }
 
   async deleteBanner(req, res) {
@@ -204,6 +242,17 @@ class ShopManagementController {
       const files = req.files
       if (!files || files.length === 0) return this.response.error(res, '没有上传文件', 400)
 
+      const moduleName = typeof req.body?.module === 'string' ? req.body.module.trim() : ''
+      if (!Object.hasOwn(SHOP_ASSET_PERMISSIONS, moduleName)) {
+        await this.removeFiles(files)
+        return this.response.error(res, '商城图片缺少有效的业务模块', 400)
+      }
+      const permissions = await Promise.all(SHOP_ASSET_PERMISSIONS[moduleName].map(permission => this.hasPermission(req.user, permission)))
+      if (!permissions.some(Boolean)) {
+        await this.removeFiles(files)
+        return this.response.error(res, '没有该模块的图片上传权限', 403)
+      }
+
       const signatureChecks = await Promise.all(
         files.map(file => this.validateFileSignature(file, ['image']))
       )
@@ -212,10 +261,9 @@ class ShopManagementController {
         return this.response.error(res, '文件内容与图片格式不匹配', 400)
       }
 
-      const moduleName = String(req.body?.module || '').trim()
       const fileUrls = []
       for (const file of files) {
-        fileUrls.push(await this.archiveAssetUpload({ file, moduleName }))
+        fileUrls.push(await this.stageAssetUpload({ file, moduleName, ownerId: req.user?.id }))
       }
       const uploadedFiles = files.map((file, index) => ({
         url: fileUrls[index],
@@ -231,7 +279,7 @@ class ShopManagementController {
     } catch (error) {
       await this.removeFiles(Array.isArray(req.files) ? req.files : []).catch(() => {})
       this.logger.error('上传图片失败:', error)
-      return this.response.error(res, error.message || '上传失败', 500)
+      return this.response.error(res, error.message || '上传失败', error.statusCode || 500)
     }
   }
 
@@ -240,18 +288,16 @@ class ShopManagementController {
       const { image_url: imageUrl } = req.body
       if (!imageUrl) return this.response.error(res, '缺少图片URL', 400)
 
-      try {
-        const relativePath = this.getRelativeUploadPath(imageUrl)
-        if (!relativePath.startsWith('shop/')) {
-          return this.response.error(res, '只能删除商城图片目录中的文件', 400)
-        }
-        const filePath = this.getUploadPath(imageUrl)
-        await this.fileSystem.unlink(filePath)
-        this.logger.debug('已删除商城图片文件:', filePath)
-      } catch (error) {
-        this.logger.warn('删除商城图片文件失败:', error.message)
+      const relativePath = this.getRelativeUploadPath(imageUrl)
+      if (!/^shop\/h5_config\/[\p{L}\p{N}_.-]+\.(?:jpe?g|png|gif|webp|ico)$/iu.test(relativePath)) {
+        return this.response.error(res, '只能清理商城配置目录中的旧图片', 400)
       }
-
+      if (await this.service.isConfigImageInUse(relativePath)) {
+        return this.response.error(res, '该图片仍在商城配置中使用', 409)
+      }
+      await this.fileSystem.unlink(this.getUploadPath(imageUrl)).catch(error => {
+        if (error.code !== 'ENOENT') throw error
+      })
       return this.response.success(res, null, '删除成功')
     } catch (error) {
       this.logger.error('删除图片失败:', error)

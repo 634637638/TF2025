@@ -15,6 +15,7 @@ const ShopService = require('../services/shop.service')
 const ShopManagementController = require('../controllers/shop-management.controller')
 const log = require('../utils/log')
 const { getUploadSubdir } = require('../utils/upload-paths')
+const { SHOP_ASSET_PERMISSIONS } = require('../utils/shop-media-storage')
 
 const shopService = new ShopService()
 const shopManagementController = new ShopManagementController({ service: shopService })
@@ -33,13 +34,7 @@ const H5_SOLD_PRODUCTS_VIEW_PERMISSIONS = ['h5-sold-products:view']
 const H5_SOLD_PRODUCTS_DELETE_PERMISSIONS = ['h5-sold-products:delete']
 const H5_ORDER_VIEW_PERMISSIONS = ['h5-orders:view']
 const H5_ORDER_EDIT_PERMISSIONS = ['h5-orders:edit']
-const H5_ASSET_EDIT_PERMISSIONS = [
-  ...new Set([
-    ...H5_CONFIG_EDIT_PERMISSIONS,
-    ...H5_BANNER_CREATE_PERMISSIONS,
-    ...H5_BANNER_EDIT_PERMISSIONS
-  ])
-]
+const H5_ASSET_EDIT_PERMISSIONS = Object.values(SHOP_ASSET_PERMISSIONS).flat()
 
 // ============================================================================
 // 图片上传配置
@@ -160,10 +155,6 @@ const handleMulterError = (err, req, res, next) => {
 // 图片上传 API
 // ============================================================================
 
-// ============================================================================
-// 图片上传 API
-// ============================================================================
-
 /**
  * 上传商城图片（配置、轮播图等）- 支持多图上传
  * POST /api/shop/upload/image
@@ -180,13 +171,13 @@ router.post('/upload/image',
 )
 
 /**
- * 删除商城图片文件
+ * 清理已从商城配置移除的旧图片
  * POST /api/shop/delete-image
- * 权限：h5-config:edit / h5-banners:create/edit
+ * 权限：h5-config:edit
  */
 router.post('/delete-image',
   unifiedAuth,
-  requireAnyPermission(H5_ASSET_EDIT_PERMISSIONS),
+  requireAnyPermission(H5_CONFIG_EDIT_PERMISSIONS),
   shopManagementController.deleteShopImage.bind(shopManagementController)
 )
 
@@ -241,6 +232,13 @@ router.get('/banners', unifiedAuth, requireAnyPermission(H5_BANNER_VIEW_PERMISSI
 router.post('/banners', unifiedAuth, requireAnyPermission(H5_BANNER_CREATE_PERMISSIONS), shopManagementController.createBanner.bind(shopManagementController))
 
 /**
+ * 批量更新轮播图排序
+ * PUT /api/shop/banners/reorder
+ * 权限：h5-banners:edit
+ */
+router.put('/banners/reorder', unifiedAuth, requireAnyPermission(H5_BANNER_EDIT_PERMISSIONS), shopManagementController.reorderBanners.bind(shopManagementController))
+
+/**
  * 更新轮播图
  * PUT /api/shop/banners/:id
  * 权限：shop:banners:edit
@@ -253,13 +251,6 @@ router.put('/banners/:id', unifiedAuth, requireAnyPermission(H5_BANNER_EDIT_PERM
  * 权限：shop:banners:delete
  */
 router.delete('/banners/:id', unifiedAuth, requireAnyPermission(H5_BANNER_DELETE_PERMISSIONS), shopManagementController.deleteBanner.bind(shopManagementController))
-
-/**
- * 批量更新轮播图排序
- * PUT /api/shop/banners/reorder
- * 权限：shop:banners:edit
- */
-router.put('/banners/reorder', unifiedAuth, requireAnyPermission(H5_BANNER_EDIT_PERMISSIONS), shopManagementController.reorderBanners.bind(shopManagementController))
 
 // ============================================================================
 // 订单管理 API（员工端）

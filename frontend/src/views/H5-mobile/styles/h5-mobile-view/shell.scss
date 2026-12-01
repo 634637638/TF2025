@@ -28,6 +28,9 @@
     display: flex;
     align-items: center;
     justify-content: center;
+  }
+
+  .header-left {
     font-size: var(--tf-type-scale-18);
     color: var(--text-primary);
     cursor: pointer;
