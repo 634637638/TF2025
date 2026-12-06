@@ -66,7 +66,8 @@ const isExpectedBusinessError = (error: AxiosError): boolean => {
   if (data?.success !== false || typeof data.code !== 'string') return false
   if (status === 400) return ['CHECKOUT_INVALID', 'CHECKOUT_RETURN_INVALID', 'POINTS_AVAILABLE_INSUFFICIENT'].includes(data.code)
   return status === 409 && (
-    ['CHECKOUT_RETURN_QUOTE_CHANGED', 'CHECKOUT_RETURN_PAYMENT_REQUIRED'].includes(data.code) ||
+    ['CHECKOUT_RETURN_QUOTE_CHANGED', 'CHECKOUT_RETURN_PAYMENT_REQUIRED',
+      'SHOP_ORDER_ITEM_UNAVAILABLE', 'SHOP_ORDER_STATE_CONFLICT'].includes(data.code) ||
     expectedInventoryCorrectionErrors.has(data.code) ||
     expectedAccessoryBusinessErrors.has(data.code)
   )
@@ -332,21 +333,6 @@ class UnifiedApiManager {
       return transientRecoveredResponse
     }
 
-    // 错误日志
-    const expectedBusinessError = isExpectedBusinessError(error)
-    if (enableApiLogs && metadata && requestConfig?.reportError !== false && !expectedBusinessError) {
-      logger.error(`API错误 [${metadata.requestId}]`, {
-        status: error.response?.status,
-        message: error.message,
-        data: error.response?.data,
-        baseURL: error.config?.baseURL,
-        url: error.config?.url
-      })
-    }
-
-    // 记录到错误日志系统
-    if (requestConfig?.reportError !== false && !expectedBusinessError) this.logApiError(error, metadata)
-
     // 记录性能数据
     if (metadata) {
       const duration = Date.now() - metadata.startTime
@@ -362,6 +348,18 @@ class UnifiedApiManager {
     if (csrfRecoveredResponse) {
       return csrfRecoveredResponse
     }
+
+    const expectedBusinessError = isExpectedBusinessError(error)
+    if (enableApiLogs && metadata && requestConfig?.reportError !== false && !expectedBusinessError) {
+      logger.error(`API错误 [${metadata.requestId}]`, {
+        status: error.response?.status,
+        message: error.message,
+        data: error.response?.data,
+        baseURL: error.config?.baseURL,
+        url: error.config?.url
+      })
+    }
+    if (requestConfig?.reportError !== false && !expectedBusinessError) this.logApiError(error, metadata)
 
     // 处理特定状态码错误
     const feedbackHandled = this.handleHttpError(error)
@@ -483,7 +481,7 @@ class UnifiedApiManager {
       return null
     }
 
-    const token = await this.getCSRFToken(true)
+    const token = await this.getCSRFToken(true).catch(() => null)
     if (!token) {
       return null
     }

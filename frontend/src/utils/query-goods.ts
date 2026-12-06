@@ -3,21 +3,29 @@ import type { CheckoutOrderDetail, GiftReturnAgreement } from '@/types/sales-che
 import { formatAmount } from '@/utils/format'
 import type { CustomerGoodsRecord, GoodsAftersaleRecord } from '@/types/accessory'
 
-/** 将价格优惠与积分抵扣按整数分相加，缺少任一分项时不猜测总优惠。 */
-export const totalDiscountAmount = (discountAmount: unknown, deductionAmount: unknown): number | null => {
-  const values = [discountAmount, deductionAmount].map(value => typeof value === 'number' || typeof value === 'string' && value.trim() ? Number(value) : NaN)
-  if (values.some(value => !Number.isFinite(value) || value < 0 || Math.abs(value * 100 - Math.round(value * 100)) > 0.000001)) return null
-  return values.reduce((sum, value) => sum + Math.round(value * 100), 0) / 100
-}
-
-/** 以模板销售价格和实收计算差额，负数表示优惠，正数表示溢价；赠品不计优惠。 */
-export const signedSaleDifference = (referenceTotal: unknown, receivedTotal: unknown, saleType: unknown): number | null => {
+/** 价格差额使用抵扣前成交金额，总优惠使用抵扣后的实收。 */
+export const signedSaleDifference = (referenceTotal: unknown, actualTotal: unknown, saleType: unknown): number | null => {
   if (saleType === 'gift') return 0
   if (saleType !== 'sale') return null
-  const values = [referenceTotal, receivedTotal].map(value => typeof value === 'number' || typeof value === 'string' && value.trim() ? Number(value) : NaN)
-  if (values.some(value => !Number.isFinite(value) || value < 0 || Math.abs(value * 100 - Math.round(value * 100)) > 0.000001)) return null
+  const values = [referenceTotal, actualTotal].map(value => typeof value === 'number' || typeof value === 'string' && value.trim() ? Number(value) : NaN)
+  if (values.some(value => !money(value))) return null
   return (Math.round(values[1] * 100) - Math.round(values[0] * 100)) / 100
 }
+
+const formatSaleDifference = (difference: number | null) => {
+  if (difference === null) return '-'
+  if (difference === 0) return '¥0'
+  return `${difference < 0 ? '-' : '+'}¥${formatAmount(Math.abs(difference))}`
+}
+
+export const saleDifferenceBadgeClass = (difference: number | null) =>
+  difference === null || difference === 0 ? 'status-disabled' : difference < 0 ? 'status-danger' : 'status-success'
+
+export const priceDifferenceText = (difference: number | null) =>
+  difference ? `${difference < 0 ? '优惠' : '溢价'} ${formatSaleDifference(difference)}` : ''
+
+export const formatTotalSaleDifference = (referenceTotal: unknown, receivedTotal: unknown, saleType: unknown) =>
+  saleType === 'gift' ? '免费' : formatSaleDifference(signedSaleDifference(referenceTotal, receivedTotal, saleType))
 
 const record = (value: unknown): value is Record<string, unknown> => Boolean(value && typeof value === 'object' && !Array.isArray(value))
 const integer = (value: unknown, min = 0): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= min

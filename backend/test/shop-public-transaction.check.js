@@ -5,12 +5,13 @@ const fs = require('node:fs')
 const path = require('node:path')
 const test = require('node:test')
 const Module = require('node:module')
+const { DatabaseSync } = require('node:sqlite')
 const bcrypt = require('bcryptjs')
 const RealShopPublicService = require('../src/services/shop-public.service')
 
 const backendRoot = path.resolve(__dirname, '..')
 
-function loadShopPublicRouter(database) {
+function loadShopPublicRouter(database, shopService) {
   const routes = []
   const router = Object.fromEntries(['get', 'post', 'put', 'delete'].map(method => [
     method,
@@ -29,7 +30,7 @@ function loadShopPublicRouter(database) {
 
   class MockShopPublicService {
     constructor() {
-      this.delegate = new RealShopPublicService({
+      this.delegate = shopService || new RealShopPublicService({
         database,
         generateMemberNumberFn: async () => 'TF000001'
       })
@@ -45,6 +46,10 @@ function loadShopPublicRouter(database) {
 
     cancelCustomerOrder(...args) {
       return this.delegate.cancelCustomerOrder(...args)
+    }
+
+    createOrder(...args) {
+      return this.delegate.createOrder(...args)
     }
   }
   class MockSystemSettingsService {}
@@ -178,6 +183,159 @@ async function invoke(routes, method, routePath, req) {
   await route.handlers.at(-1)(req, res)
   return res
 }
+
+function createCheckoutDatabase(t, { beforeCommit } = {}) {
+  const sqlite = new DatabaseSync(':memory:')
+  t.after(() => sqlite.close())
+  let now = '2026-12-03 12:00:00'
+  sqlite.function('NOW', () => now)
+  sqlite.exec(`
+    CREATE TABLE phones (id INTEGER PRIMARY KEY, status, is_preordered, brand_id, model_id, color_id, memory_id, is_new);
+    CREATE TABLE H5_product (phone_id, is_published, sale_price);
+    CREATE TABLE brands (id, name);
+    CREATE TABLE models (id, name);
+    CREATE TABLE colors (id, name);
+    CREATE TABLE memories (id, size);
+    CREATE TABLE price_list (brand_id, model_id, color_id, memory_id, wholesale_price);
+    CREATE TABLE H5_orders (id INTEGER PRIMARY KEY, order_number UNIQUE, customer_name, customer_phone,
+      customer_address, total_amount, payment_method, remarks, status, expires_at, updated_at, cancelled_at, cancel_reason, created_at);
+    CREATE TABLE H5_order_items (id INTEGER PRIMARY KEY, order_id, phone_id, phone_info, sale_price, quantity, subtotal, created_at);
+    CREATE TABLE H5_cart (cart_id, phone_id);
+    CREATE TABLE invoice_sequences (sequence_date, type_suffix, current_sequence, PRIMARY KEY (sequence_date, type_suffix));
+    INSERT INTO phones VALUES (7, 'in_stock', 0, 1, 1, 1, 1, 0), (8, 'in_stock', 0, 1, 1, 1, 1, 0);
+    INSERT INTO H5_product VALUES (7, 1, 1200), (8, 1, 1000);
+  `)
+  let queue = Promise.resolve()
+  let waiting = 0
+
+  const query = async (sql, params = []) => {
+    const statement = sqlite.prepare(sql
+      .replace(/\s+FOR UPDATE$/, '')
+      .replace('INSERT IGNORE', 'INSERT OR IGNORE')
+      .replace('AS UNSIGNED', 'AS INTEGER')
+      .replace('DATE_ADD(NOW(), INTERVAL 24 HOUR)', "datetime(NOW(), '+1 day')")
+      .replace(/"(pending|paid|cancelled)"/g, "'$1'"))
+    if (/^SELECT/i.test(sql.trim())) return [statement.all(...params.map(value => value ?? null))]
+    const result = statement.run(...params)
+    return [{ affectedRows: result.changes, insertId: result.lastInsertRowid }]
+  }
+  const getConnection = () => {
+    let releaseTransaction
+    return {
+      async beginTransaction() {},
+      async execute(sql, params) {
+        if (sql.includes('CREATE TABLE IF NOT EXISTS invoice_sequences')) return [{}]
+        return query(sql, params)
+      },
+      async query(sql, params) {
+        // 本地 SQL 替身在锁定读处排队，并在提交时释放。
+        if (sql.endsWith(' FOR UPDATE') && !releaseTransaction) {
+          const previous = queue
+          queue = new Promise(resolve => { releaseTransaction = resolve })
+          waiting += 1
+          await previous
+          waiting -= 1
+          sqlite.exec('BEGIN')
+        }
+        assert.ok(releaseTransaction, '先锁定记录，再读取或写入订单数据')
+        return query(sql, params)
+      },
+      async commit() {
+        await beforeCommit?.()
+        sqlite.exec('COMMIT')
+        releaseTransaction()
+        releaseTransaction = null
+      },
+      async rollback() {
+        if (!releaseTransaction) return
+        sqlite.exec('ROLLBACK')
+        releaseTransaction()
+        releaseTransaction = null
+      },
+      release() { assert.equal(Boolean(releaseTransaction), false) }
+    }
+  }
+  const database = { getDatabase: () => ({ getConnection, query }) }
+  const service = new RealShopPublicService({ database, now: () => new Date(now.replace(' ', 'T')) })
+  service.getPublicConfig = async () => ({})
+  const routes = loadShopPublicRouter(database, service)
+  const place = (phoneIds, buyer = 'A') => invoke(routes, 'POST', '/orders/create', {
+    body: {
+      customerName: buyer === 'A' ? '测试买家甲' : '测试买家乙',
+      customerPhone: buyer === 'A' ? '13800000000' : '13900000000',
+      customerAddress: '',
+      cartId: `cart_${buyer.toLowerCase().repeat(32)}`,
+      items: phoneIds.map(phoneId => ({ phoneId, quantity: 1 }))
+    }
+  })
+  return { sqlite, service, routes, place, setNow: value => { now = value }, waiting: () => waiting }
+}
+
+test('两位买家结算同一台设备只创建一张订单，后提交方保留购物车', async t => {
+  const commitStarted = Promise.withResolvers()
+  const allowCommit = Promise.withResolvers()
+  const fixture = createCheckoutDatabase(t, { beforeCommit: async () => {
+    commitStarted.resolve()
+    await allowCommit.promise
+  } })
+  fixture.sqlite.exec(`
+    INSERT INTO H5_cart VALUES ('cart_${'a'.repeat(32)}', 7), ('cart_${'b'.repeat(32)}', 7), ('cart_${'b'.repeat(32)}', 8);
+  `)
+
+  const first = fixture.place([7])
+  await Promise.race([commitStarted.promise, first.then(() => assert.fail('首单必须进入提交阶段'))])
+  const second = fixture.place([8, 7], 'B')
+  try {
+    await new Promise(resolve => setImmediate(resolve))
+    assert.equal(fixture.waiting(), 1)
+  } finally {
+    allowCommit.resolve()
+  }
+  const [success, conflict] = await Promise.all([first, second])
+  assert.equal(success.statusCode, 201)
+  assert.equal(conflict.statusCode, 409)
+  assert.equal(conflict.body.args[2], 'SHOP_ORDER_ITEM_UNAVAILABLE')
+  assert.equal(fixture.sqlite.prepare('SELECT COUNT(*) AS total FROM H5_orders').get().total, 1)
+  assert.deepEqual(fixture.sqlite.prepare('SELECT phone_id FROM H5_order_items').all().map(row => row.phone_id), [7])
+  assert.deepEqual(fixture.sqlite.prepare('SELECT cart_id, phone_id FROM H5_cart ORDER BY phone_id').all()
+    .map(row => [row.cart_id, row.phone_id]), [[`cart_${'b'.repeat(32)}`, 7], [`cart_${'b'.repeat(32)}`, 8]])
+  assert.equal((await fixture.place([8], 'B')).statusCode, 201)
+})
+
+test('不同设备取得独立订单，编号接续历史最高序号', async t => {
+  const fixture = createCheckoutDatabase(t)
+  fixture.sqlite.exec("INSERT INTO H5_orders (order_number, status) VALUES ('H5202612030021', 'cancelled')")
+  const results = await Promise.all([fixture.place([7]), fixture.place([8], 'B')])
+  assert.deepEqual(results.map(result => result.statusCode), [201, 201])
+  assert.deepEqual(fixture.sqlite.prepare('SELECT order_number FROM H5_orders ORDER BY order_number').all()
+    .map(row => row.order_number), ['H5202612030021', 'H5202612030022', 'H5202612030023'])
+})
+
+test('待支付在期限内占用，取消后释放且管理员不能重新激活已取消订单', async t => {
+  const fixture = createCheckoutDatabase(t)
+  assert.equal((await fixture.place([7])).statusCode, 201)
+  assert.equal((await fixture.place([7], 'B')).statusCode, 409)
+  const cancelled = await invoke(fixture.routes, 'PUT', '/orders/:id/cancel', {
+    params: { id: '1' },
+    body: { access_token: 'valid-order-token' }
+  })
+  assert.equal(cancelled.statusCode, 200)
+  assert.equal((await fixture.place([7], 'B')).statusCode, 201)
+  await assert.rejects(fixture.service.updateOrderStatus(1, 'paid'), { code: 'SHOP_ORDER_STATE_CONFLICT' })
+})
+
+test('待审核订单在原付款期限后仍占用，超时未付款订单可重新下单', async t => {
+  const fixture = createCheckoutDatabase(t)
+  assert.equal((await fixture.place([7])).statusCode, 201)
+  assert.equal((await fixture.place([8])).statusCode, 201)
+  const [paid, unpaid] = fixture.sqlite.prepare('SELECT order_number FROM H5_orders ORDER BY id').all()
+  assert.equal((await fixture.service.confirmUserPayment(paid.order_number)).status, 'paid')
+
+  fixture.setNow('2026-12-04 12:00:00')
+  assert.equal((await fixture.place([7], 'B')).statusCode, 409)
+  assert.equal((await fixture.place([8], 'B')).statusCode, 201)
+  await assert.rejects(fixture.service.confirmUserPayment(unpaid.order_number), { code: 'SHOP_ORDER_STATE_CONFLICT' })
+})
 
 test('并发取消同一待支付订单只允许一次状态转换', async () => {
   const fixture = createTransactionalDatabase({

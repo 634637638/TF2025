@@ -55,6 +55,7 @@ class SalesAvailablePhonesController {
         actor: req.user
       })
       const totalPages = Math.ceil(result.total / requestedPageSize)
+      res.setHeader('Cache-Control', 'private, no-store')
       return res.json({
         success: true,
         message: '获取可销售设备列表成功',
@@ -75,7 +76,6 @@ class SalesAvailablePhonesController {
       })
     } catch (error) {
       if ([400, 403].includes(error.statusCode)) return res.status(error.statusCode).json({ success: false, message: error.message })
-      if (error.statusCode === 400) return ApiResponse.badRequest(res, error.message)
       if (error.statusCode === 404) return ApiResponse.notFound(res, error.message)
       this.logger.error('❌ 获取可销售手机列表失败:', error)
       return ApiResponse.serverError(res, '获取可销售设备列表失败', error)

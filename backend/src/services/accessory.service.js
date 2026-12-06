@@ -138,7 +138,8 @@ class AccessoryService extends BaseService {
     if (query.film_only !== undefined && ![true, false, 'true', 'false'].includes(query.film_only)) throw this.createError('贴膜筛选参数无效', 400, 'VALIDATION_ERROR')
     if (!validId(query.store_id)) throw this.createError('请先选择有效销售门店', 400, 'VALIDATION_ERROR')
     const storeId = Number(query.store_id)
-    assertStoreInScope(resolveStoreScope(actor, null), storeId)
+    const storeScope = resolveStoreScope(actor, null)
+    assertStoreInScope(storeScope, storeId)
     const filmFreeOnly = query.film_free_only === undefined ? undefined : query.film_free_only === true || query.film_free_only === 'true'
     if (filmFreeOnly !== undefined && !await this.accessoryRepository.filmReady()) throw this.createError('贴膜服务结构尚未就绪，请先完成部署迁移', 409, 'FILM_SERVICE_NOT_READY')
     if (['page', 'page_size'].some(key => query[key] !== undefined && !validId(query[key]))) throw this.createError('商品分页参数无效', 400, 'VALIDATION_ERROR')
@@ -146,7 +147,7 @@ class AccessoryService extends BaseService {
     if (query.match_mode !== undefined && (query.match_mode !== 'exact' || !query.search?.trim() || !['regular', 'serial'].includes(query.search_mode))) throw this.createError('商品精确检索参数无效', 400, 'VALIDATION_ERROR')
     const search = query.search?.trim() || ''
     return this.accessoryRepository.getSaleOptions({ storeId, search: query.search_mode === 'serial' ? search.toUpperCase() : search, searchFields,
-      ...(includePurchaseCost ? { includePurchaseCost: true } : {}),
+      ...(includePurchaseCost ? { purchaseCostScope: storeScope } : {}),
       ...(filmFreeOnly !== undefined ? { filmFreeOnly } : {}),
       ...(query.search_mode ? { searchMode: query.search_mode } : {}),
       ...(query.match_mode === 'exact' ? { exactMatch: true } : {}),

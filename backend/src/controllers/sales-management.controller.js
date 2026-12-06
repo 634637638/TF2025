@@ -74,6 +74,7 @@ class SalesManagementController {
       if (!result) return ApiResponse.notFound(res, '订单不存在')
       return ApiResponse.success(res, result, '订单审核通过成功')
     } catch (error) {
+      if (error.statusCode === 409) return ApiResponse.error(res, error.message, 409, error.code)
       this.logger.error('审核订单失败:', error)
       return ApiResponse.error(res, error.message || '审核订单失败', 500)
     }
@@ -87,6 +88,7 @@ class SalesManagementController {
       if (!result) return ApiResponse.notFound(res, '订单不存在')
       return ApiResponse.success(res, result, '订单已拒绝')
     } catch (error) {
+      if (error.statusCode === 409) return ApiResponse.error(res, error.message, 409, error.code)
       this.logger.error('拒绝订单失败:', error)
       return ApiResponse.error(res, error.message || '拒绝订单失败', 500)
     }
@@ -101,6 +103,7 @@ class SalesManagementController {
       if (!result) return ApiResponse.notFound(res, '订单不存在')
       return ApiResponse.success(res, result, '订单发货成功')
     } catch (error) {
+      if (error.statusCode === 409) return ApiResponse.error(res, error.message, 409, error.code)
       this.logger.error('订单发货失败:', error)
       return ApiResponse.error(res, error.message || '订单发货失败', 500)
     }
@@ -112,6 +115,7 @@ class SalesManagementController {
       if (!result) return ApiResponse.notFound(res, '订单不存在')
       return ApiResponse.success(res, result, '订单已完成')
     } catch (error) {
+      if (error.statusCode === 409) return ApiResponse.error(res, error.message, 409, error.code)
       this.logger.error('完成订单失败:', error)
       return ApiResponse.error(res, error.message || '完成订单失败', 500)
     }
@@ -123,6 +127,7 @@ class SalesManagementController {
       if (!result) return ApiResponse.notFound(res, '订单不存在')
       return ApiResponse.success(res, result, '订单已取消')
     } catch (error) {
+      if (error.statusCode === 409) return ApiResponse.error(res, error.message, 409, error.code)
       this.logger.error('取消订单失败:', error)
       return ApiResponse.error(res, error.message || '取消订单失败', 500)
     }

@@ -270,7 +270,7 @@ export function searchProducts(keyword: string, params?: { page?: number; page_s
  * 获取购物车
  */
 export function getCart(cartId: string) {
-  return publicApi.get<CartData>(`/public/cart/${cartId}`).then((response) => unwrapData<CartData>(response))
+  return publicApi.get<CartData>(`/public/cart/${cartId}`, { useCache: false }).then((response) => unwrapData<CartData>(response))
 }
 
 /**
@@ -303,7 +303,7 @@ interface CreateOrderResult {
  * 创建订单
  */
 export function createOrder(orderData: OrderData) {
-  return publicApi.post<CreateOrderResult>('/public/orders/create', orderData)
+  return publicApi.post<CreateOrderResult>('/public/orders/create', orderData, { showError: false })
     .then((response) => unwrapData<CreateOrderResult>(response))
 }
 

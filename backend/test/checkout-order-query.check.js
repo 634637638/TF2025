@@ -203,6 +203,16 @@ test('隐藏商品单号不能从手机行或关联手机单号绕回', async ()
   assert.ok(res.body.data.items.every(row => row.sale_no === null && row.linked_phone_sale_no === null))
 })
 
+test('隐藏商品参考售价时遮蔽原参考价及优惠快照，保留实际收款及积分', async () => {
+  const res = await read(controllerFor({ query_goods: ['price_info.sale_price'] }))
+  const item = res.body.data.items[1]
+  assert.equal(item.reference_unit_price, null)
+  assert.equal(item.reference_total_amount, null)
+  assert.equal(item.discount_amount, null)
+  assert.equal(item.total_amount, 15)
+  assert.equal(item.points_used, 500)
+})
+
 test('任何模块字段权限读取故障均关闭整单响应，不能返回部分未脱敏事实', async () => {
   for (const module of ['query_goods', 'query_queryview']) {
     const controller = new Controller({ service: serviceFor(fixture()), masking: {

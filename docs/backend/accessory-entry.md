@@ -201,6 +201,10 @@ SN明细额外受配件模块 `basic_info.serial_number` 控制。字段隐藏�
 
 自动赠膜启用多台手机逐条历史前，先执行 `npm --prefix backend run migrate:film-template-matching`，再执行 `npm --prefix backend run migrate:film-order-phone-index` 预览并按停写、完整备份和独占摘要流程执行。该迁移把 `uq_film_order(order_id)` 替换为 `uq_film_order_phone(order_id, phone_id)`，只改唯一索引，不改服务数据；重复订单/手机事实、已有多台记录回退或结构冲突均停止。执行必须提供新的 `-- --apply --backup-file=<路径>`，回退只在没有一单多台服务事实时允许。迁移完成后重启后端，再验证自动赠膜、客户贴膜历史和同单多手机明细。
 
+如果仍使用旧索引，同单第二台自动赠膜写入触发 `uq_film_order` 冲突时，普通批量销售和共同结算均返回 `409 FILM_SERVICE_NOT_READY`，提示管理员完成索引迁移。原销售、库存、收款、积分及贴膜记录随事务回滚，共同结算跳过针对短暂数据库冲突的自动重试。专项回归复用 `backend/test/sales-checkout.check.js` 和 `backend/test/film-order-phone-index-migration.check.js`。
+
+2026-12-03 11:21:50（北京时间），当前云端库已获授权执行索引迁移。迁移前完成 106 张表的数据库备份和完整性校验，迁移时用 MySQL 表写锁阻止目标表并发写入。独立连接确认复合唯一索引就绪，原 159 条贴膜服务记录摘要一致。备份和迁移摘要存于 `backend/backups/.migrations/film-order-phone-index-20261203111959-cgoU9i/`。验证范围和业务验收状态见 [T22](../development/TECHNICAL_DEBT_PROGRESS.md#t22-配件商品业务闭环2026-11-12)。
+
 历史自动赠膜服务回填使用 `npm --prefix backend run repair:film-service-history` 默认只读预览。仅处理共同订单中存在真实手机销售ID关联、商品出库记录与销售客户/门店/员工一致、零价赠送、膜类目录且模板标记“免费专用”的明细；同一订单/手机多条候选停止，不按商品名称、时间或客户相似度猜测。不补库存、收款、积分、共同订单商品明细或其他缺失服务。执行需使用 `-- --apply --backup-file=<唯一绝对路径>`，脚本在事务前写权限600的独占备份，并复核来源摘要、订单唯一索引及新增记录的订单/客户/手机/型号/数量。历史未关联共同订单或手机、付费/手工赠品无明确贴膜用途的记录不自动回填，须人工核对。2026-11-23只读预览识别11条严格匹配记录并完成事务回填与逐条回读，备份位于 `backend/backups/film-service-history-repair-20261123.json`；其他历史待核对。
 
 前置为既有类型、客户、手机销售、共同结算及商品库存结构。确认目标、停写及完整备份后才可用 `-- --apply --backup-file=/绝对路径/独占备份.json`；脚本先独占创建0600结构/原类型记录备份，再执行DDL，回读核对结构、原类型摘要及空服务表。DDL中断保留备份和部分结构，新备份可幂等补齐；字段、索引、前缀或外键规则冲突不覆盖。空结构回退使用 `-- --rollback --apply --backup-file=/绝对路径/回退备份.json`，任一旧启用标记或服务历史禁止回退及重建缺失结构；本次扩展列尚在时须先按扩展迁移保护顺序处理。基础迁移已于2026-11-14授权执行并回读，不能替代本次5列扩展；结构变更后重启后端释放公共结构缓存，显式配置角色权限及目标模板。隔离替身测试不代表真实MySQL业务验收。

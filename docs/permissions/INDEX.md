@@ -19,6 +19,8 @@
 
 商品模式使用综合查询 `goods-view/goods-sell/goods-gift` 分别控制查询、销售及赠送；退货/换货沿用本页原动作，均不开放商品管理页面。
 
+销售管理的「配件价格」由角色按需授予，控制单台和批量出库的配件进价与利润。权限及候选接口边界见[手机与商品共同结算](../guides/sales-transfer-transaction-standards.md#手机与商品共同结算)。
+
 贴膜采用综合查询 `view/film` 独立授权，候选与提交不要求开放商品管理页面；具体接口和门店/字段边界见[手机详情办理与记录](../backend/accessory-entry.md#手机详情办理与记录)。单模块 `manage` 不提升为系统管理员，完整权限管理授权要求见[页面权限能力规范](../frontend/permission-capability-standards.md)。
 
 业务中检索/选择客户不授予档案写入；新建客户和修改已有客户分别用 `customers:create/edit`，无需为了开单授予客户管理查看。公共控件、销售事务及专用业务接口的完整边界见[客户操作权限](../frontend/customer-search-standard.md#客户操作权限)。

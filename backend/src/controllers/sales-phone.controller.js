@@ -18,7 +18,7 @@ class SalesPhoneController {
       if (result.apiError) return ApiResponse.badRequest(res, result.body.message)
       return res.status(result.status).json(result.body)
     } catch (error) {
-      if (error.statusCode >= 400 && error.statusCode < 500) return ApiResponse.error(res, error.message, error.statusCode)
+      if (error.statusCode >= 400 && error.statusCode < 500) return ApiResponse.error(res, error.message, error.statusCode, error.code)
       this.logger.error('手机销售失败:', { requestId: req.requestId, error })
       return res.status(500).json({
         success: false,

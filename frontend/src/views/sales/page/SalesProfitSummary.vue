@@ -1,13 +1,14 @@
 <template>
   <div
-    v-if="lines.length"
+    v-if="rows.length"
     class="sales-profit-summary"
   >
     <div class="sales-profit-summary__scroll">
       <div
         class="sales-profit-summary__table"
+        :class="{ 'sales-profit-summary__table--difference': showPriceDifference }"
         role="table"
-        aria-label="手机及商品利润明细"
+        aria-label="销售金额及利润明细"
       >
         <div
           class="sales-profit-summary__row sales-profit-summary__row--header"
@@ -15,12 +16,17 @@
         >
           <span role="columnheader">项目</span>
           <span role="columnheader">数量</span>
-          <span role="columnheader">进价</span>
-          <span role="columnheader">销售价</span>
+          <span role="columnheader">{{ showGoods && goods.length ? '参考进价' : '进价' }}</span>
+          <span role="columnheader">销售单价</span>
+          <span role="columnheader">销售小计</span>
+          <span
+            v-if="showPriceDifference"
+            role="columnheader"
+          >价格差额</span>
           <span role="columnheader">利润</span>
         </div>
         <div
-          v-for="line in lines"
+          v-for="line in rows"
           :key="line.key"
           class="sales-profit-summary__row"
           role="row"
@@ -30,72 +36,157 @@
             role="cell"
             :title="line.name"
           >
-            <strong>{{ line.type === 'phone' ? '手机' : '商品' }}</strong>
+            <strong>{{ line.saleType ? '商品' : '手机' }}</strong>
             <span>{{ line.name }}</span>
             <em
-              v-if="line.type === 'goods'"
-              :class="line.sale_type === 'gift' ? 'is-gift' : 'is-sale'"
+              v-if="line.saleType && showGoodsType"
+              :class="line.saleType === 'gift' ? 'is-gift' : 'is-sale'"
             >
-              {{ line.sale_type === 'gift' ? '赠送' : '购买' }}
+              {{ line.saleType === 'gift' ? '赠送' : '购买' }}
             </em>
           </span>
-          <span role="cell">{{ line.quantity }}</span>
-          <span role="cell">{{ money(line.purchase_cost) }}</span>
-          <span role="cell">{{ money(line.sale_price * line.quantity) }}</span>
+          <span role="cell">{{ line.quantity ?? '无权查看' }}</span>
+          <span role="cell">{{ money(line.unitCost, line.showCost) }}</span>
+          <span role="cell">{{ money(line.unitPrice, line.showPrice, '待填写') }}</span>
+          <span role="cell">{{ money(line.revenue, line.showRevenue, '待填写') }}</span>
+          <span
+            v-if="showPriceDifference"
+            role="cell"
+          >
+            <span
+              v-if="line.priceDifference"
+              :class="['status-badge', saleDifferenceBadgeClass(line.priceDifference)]"
+            >{{ priceDifferenceText(line.priceDifference) }}</span>
+            <template v-else>—</template>
+          </span>
           <span
             role="cell"
-            :class="profitClass(line)"
-          >{{ lineProfit(line) }}</span>
+            :class="profitClass(line.profit)"
+          >{{ money(line.profit, line.showProfit) }}</span>
         </div>
       </div>
     </div>
     <div class="sales-profit-summary__totals">
-      <span>总成本 <strong>{{ money(totalCost) }}</strong></span>
-      <span>总销售 <strong>{{ money(totalRevenue) }}</strong></span>
-      <span :class="totalProfit === null ? 'is-pending' : profitClass(totalProfit)">
-        总利润 <strong>{{ totalProfit === null ? '待核对' : money(totalProfit) }}</strong>
+      <span>总成本 <strong>{{ money(totalCost, showTotalCost) }}</strong></span>
+      <span>整单销售额 <strong>{{ money(totalRevenue, showRevenue, '待填写') }}</strong></span>
+      <span :class="profitClass(totalProfit)">
+        总利润 <strong>{{ money(totalProfit, showTotalProfit) }}</strong>
       </span>
-      <span :class="totalMargin === null ? 'is-pending' : profitClass(totalProfit || 0)">
-        利润率 <strong>{{ totalMargin === null ? '待核对' : `${totalMargin}%` }}</strong>
+      <span :class="profitClass(totalProfit)">
+        利润率 <strong>{{ !showTotalProfit ? '无权查看' : (totalMargin ?? '待核对') }}</strong>
       </span>
     </div>
     <p
-      v-if="totalProfit === null"
+      v-if="costHint"
       class="sales-profit-summary__hint"
     >
-      商品进价未授权或暂未读取，结算时按实际入库批次核算利润。
+      {{ costHint }}
     </p>
   </div>
 </template>
 
 <script setup lang="ts">
 import { computed } from 'vue'
+import { canViewAccessoryField, canViewCheckoutPriceDifference } from '@/components/accessory-field-permissions'
 import { formatAmount } from '@/utils/format'
+import { priceDifferenceText, saleDifferenceBadgeClass } from '@/utils/query-goods'
+import { checkoutGoodsPriceDifference, checkoutGoodsQuantity, checkoutGoodsSubtotalCents } from '@/utils/sales-checkout'
+import { isMoneyInput } from '@/utils/security'
+import type { CheckoutGoodsDraft } from '@/types/sales-checkout'
 import type { SalesProfitLine } from '../types'
 
-const props = defineProps<{ lines: SalesProfitLine[] }>()
-const money = (value: number | null) => value === null || !Number.isFinite(value) ? '待核对' : `¥${formatAmount(value)}`
-const lineCost = (line: SalesProfitLine) => line.purchase_cost === null || !Number.isFinite(line.purchase_cost) ? null : line.purchase_cost * line.quantity
-const lineProfit = (line: SalesProfitLine) => {
-  const cost = lineCost(line)
-  return cost === null ? '待核对' : money(line.sale_price * line.quantity - cost)
+const props = withDefaults(defineProps<{
+  lines: SalesProfitLine[]
+  goods?: CheckoutGoodsDraft[]
+  showPhoneSalePrice: boolean
+  showPhoneCost?: boolean
+  showGoods: boolean
+  showSalesAccessoryPrice?: boolean
+}>(), { goods: () => [], showPhoneCost: true })
+const goods = computed(() => props.goods.filter(row => row.option !== null))
+const showGoodsType = computed(() => canViewAccessoryField('usage_type'))
+const showGoodsQuantity = computed(() => props.showGoods && canViewAccessoryField('total_quantity'))
+const showGoodsCost = computed(() => props.showGoods && (props.showSalesAccessoryPrice || canViewAccessoryField('purchase_cost')))
+const showGoodsPrice = computed(() => props.showGoods && showGoodsType.value && canViewAccessoryField('unit_price'))
+const showGoodsRevenue = computed(() => showGoodsPrice.value && showGoodsQuantity.value && canViewAccessoryField('total_price'))
+const showGoodsProfit = computed(() => showGoodsCost.value && showGoodsRevenue.value &&
+  (props.showSalesAccessoryPrice || canViewAccessoryField('profit')))
+const showPriceDifference = computed(() => props.showGoods && canViewCheckoutPriceDifference(canViewAccessoryField) &&
+  goods.value.some(row => Boolean(checkoutGoodsPriceDifference(row))))
+const showTotalCost = computed(() => (!props.lines.length || props.showPhoneCost) &&
+  (!goods.value.length || showGoodsCost.value && showGoodsQuantity.value))
+const showRevenue = computed(() => props.showPhoneSalePrice && (!goods.value.length || showGoodsRevenue.value))
+const showTotalProfit = computed(() => showTotalCost.value && showRevenue.value && (!goods.value.length || showGoodsProfit.value))
+const toCents = (value: unknown) => isMoneyInput(value) ? Math.round(Number(value) * 100) : null
+const difference = (revenue: number | null, cost: number | null) => revenue === null || cost === null ? null : revenue - cost
+const money = (value: number | null, visible: boolean, empty = '待核对') => {
+  if (!visible) return '无权查看'
+  return value === null ? empty : `¥${formatAmount(value / 100)}`
 }
-const profitClass = (value: SalesProfitLine | number) => {
-  const profit = typeof value === 'number' ? value : lineCost(value) === null ? null : value.sale_price * value.quantity - lineCost(value)!
+const profitClass = (profit: number | null) => {
   if (profit === null) return 'is-pending'
   return profit > 0 ? 'is-positive' : profit < 0 ? 'is-negative' : 'is-zero'
 }
-const totalRevenue = computed(() => props.lines.reduce((sum, line) => sum + line.sale_price * line.quantity, 0))
-const totalCost = computed<number | null>(() => props.lines.every(line => lineCost(line) !== null)
-  ? props.lines.reduce((sum, line) => sum + lineCost(line)!, 0)
-  : null)
-const totalProfit = computed<number | null>(() => totalCost.value === null ? null : totalRevenue.value - totalCost.value)
-const totalMargin = computed<string | null>(() => totalCost.value === null || totalCost.value === 0 ? totalCost.value === 0 ? '0.0' : null : ((totalProfit.value! / totalCost.value) * 100).toFixed(1))
+const rows = computed(() => [
+  ...props.lines.map(line => {
+    const cost = props.showPhoneCost ? toCents(line.purchase_cost) : null
+    const revenue = props.showPhoneSalePrice ? toCents(line.sale_price) : null
+    return {
+      key: line.key, name: line.name, quantity: 1, saleType: null,
+      unitCost: cost, cost, unitPrice: revenue, revenue, profit: difference(revenue, cost), priceDifference: null,
+      showCost: props.showPhoneCost, showPrice: props.showPhoneSalePrice, showRevenue: props.showPhoneSalePrice,
+      showProfit: props.showPhoneCost && props.showPhoneSalePrice
+    }
+  }),
+  ...goods.value.flatMap(row => {
+    if (!props.showGoods || !row.option) return []
+    const quantity = checkoutGoodsQuantity(row)
+    const unitCost = showGoodsCost.value ? toCents(row.option.purchase_cost) : null
+    const cost = unitCost === null || !showGoodsQuantity.value ? null : unitCost * quantity
+    const revenue = showGoodsRevenue.value ? checkoutGoodsSubtotalCents(row) : null
+    const name = [
+      canViewAccessoryField('name') ? row.option.name : '',
+      canViewAccessoryField('product_model') ? row.option.product_model : '',
+      ...(canViewAccessoryField('serial_number') ? row.serial_numbers : [])
+    ].filter(Boolean).join(' · ')
+    return [{
+      key: `goods:${row.key}`, name: name || '商品明细', quantity: showGoodsQuantity.value ? quantity : null, saleType: row.sale_type,
+      unitCost, cost, unitPrice: showGoodsPrice.value ? toCents(row.sale_type === 'gift' ? 0 : row.unit_price) : null, revenue,
+      priceDifference: showPriceDifference.value ? checkoutGoodsPriceDifference(row) : null,
+      profit: showGoodsProfit.value ? difference(revenue, cost) : null,
+      showCost: showGoodsCost.value, showPrice: showGoodsPrice.value, showRevenue: showGoodsRevenue.value, showProfit: showGoodsProfit.value
+    }]
+  })
+])
+const sumRows = (field: 'revenue' | 'cost') => {
+  let sum = 0
+  for (const row of rows.value) {
+    const value = row[field]
+    if (value === null) return null
+    sum += value
+  }
+  return sum
+}
+const totalRevenue = computed(() => showRevenue.value ? sumRows('revenue') : null)
+const totalCost = computed(() => showTotalCost.value ? sumRows('cost') : null)
+const totalProfit = computed(() => showTotalProfit.value ? difference(totalRevenue.value, totalCost.value) : null)
+const totalMargin = computed(() => {
+  if (totalProfit.value === null || totalCost.value === null) return null
+  return totalCost.value === 0 ? '0.0%' : `${(totalProfit.value / totalCost.value * 100).toFixed(1)}%`
+})
+const costHint = computed(() => {
+  if (!props.showGoods || !goods.value.length) return ''
+  if (!showGoodsCost.value) return '当前角色的商品进价字段已隐藏，可通过销售管理的「配件价格」权限查看。'
+  return rows.value.some(row => row.saleType && row.unitCost === null)
+    ? '部分商品缺少参考进价，结算时按实际出库批次核算。'
+    : '商品成本为参考值，结算时按实际出库批次核算。'
+})
 </script>
 
 <style scoped lang="scss">
 .sales-profit-summary {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--tf-space-2);
   padding: var(--tf-space-3);
   border: 1px solid var(--tf-color-border-muted);
@@ -106,8 +197,11 @@ const totalMargin = computed<string | null>(() => totalCost.value === null || to
 .sales-profit-summary__scroll { min-width: 0; overflow-x: auto; }
 .sales-profit-summary__table {
   display: grid;
-  grid-template-columns: minmax(150px, max-content) max-content max-content max-content max-content;
+  grid-template-columns: minmax(150px, max-content) repeat(5, max-content);
   width: max-content;
+}
+.sales-profit-summary__table--difference {
+  grid-template-columns: minmax(150px, max-content) repeat(6, max-content);
 }
 .sales-profit-summary__row {
   display: contents;

@@ -113,11 +113,12 @@ async function generatePurchaseNumber(connection, purchaseDate = new Date()) {
   return allocation
 }
 
-async function generateDailyDocumentNumber(prefix, connection, date, digits) {
+async function generateDailyDocumentNumber(prefix, connection, date, digits, historicalSequence = 0) {
   if (!connection) throw new Error('生成单据编号需要数据库连接')
   const scope = transactionReservations.get(connection)
   if (!scope) throw new Error('请在开始业务事务前调用 prepareInvoiceNumberTransaction')
-  if (!['PS', 'RK', 'SO'].includes(prefix) || !Number.isInteger(digits) || digits < 1 || digits > 8) {
+  if (!['PS', 'RK', 'SO', 'H5'].includes(prefix) || !Number.isInteger(digits) || digits < 1 || digits > 8
+    || !Number.isSafeInteger(historicalSequence) || historicalSequence < 0) {
     throw new Error('单据编号规则无效')
   }
   const sequenceDate = getInvoiceDateKey(date)
@@ -125,8 +126,9 @@ async function generateDailyDocumentNumber(prefix, connection, date, digits) {
     sequenceDate,
     sequenceType: prefix,
     prefix,
-    displayDate: sequenceDate.slice(2),
+    displayDate: prefix === 'H5' ? sequenceDate : sequenceDate.slice(2),
     digits,
+    historicalSequence,
     limit: 10 ** digits - 1,
     reservations: scope.numbers
   }))
@@ -157,7 +159,9 @@ function getBeijingPurchaseTime(value) {
   return result
 }
 
-async function allocatePrefixedSequence(connection, { sequenceDate, sequenceType, prefix, displayDate, digits, limit, reservations }) {
+async function allocatePrefixedSequence(connection, {
+  sequenceDate, sequenceType, prefix, displayDate, digits, limit, reservations, historicalSequence = 0
+}) {
   const key = `${sequenceDate}:${sequenceType}`
   const reserved = reservations.get(key) || new Set()
   if (!reservations.has(key)) await ensureSequenceRow(connection, sequenceDate, sequenceType)
@@ -171,7 +175,7 @@ async function allocatePrefixedSequence(connection, { sequenceDate, sequenceType
   )
   if (!sequenceRow) throw new Error('单号序列表不存在，请先运行数据库结构迁移')
 
-  let sequence = Number(sequenceRow.current_sequence) || 0
+  let sequence = Math.max(Number(sequenceRow.current_sequence) || 0, historicalSequence)
   for (const value of reserved) sequence = Math.max(sequence, value)
   sequence += 1
   if (!Number.isSafeInteger(sequence) || sequence > limit) {

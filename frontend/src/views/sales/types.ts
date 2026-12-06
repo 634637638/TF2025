@@ -57,12 +57,9 @@ export interface BatchSaleItem {
 
 export interface SalesProfitLine {
   key: string
-  type: 'phone' | 'goods'
   name: string
-  quantity: number
   purchase_cost: number | null
-  sale_price: number
-  sale_type?: 'sale' | 'gift'
+  sale_price: number | null
 }
 
 export interface SalesNamedOption {

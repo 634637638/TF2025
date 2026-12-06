@@ -42,6 +42,7 @@ interface UseSalesCheckoutOptions {
   handleNoPermission: (_action: string) => unknown
   normalizeCustomerPhone: (_phone: unknown) => string
   resetCustomerForm: () => void
+  requestSaleModal: (_phone: Phone) => Promise<unknown>
   loadAvailablePhones: () => unknown
   showError: (_message: string) => unknown
   showSuccess: (_message: string) => unknown
@@ -69,6 +70,7 @@ export const useSalesCheckout = ({
   handleNoPermission,
   normalizeCustomerPhone,
   resetCustomerForm,
+  requestSaleModal,
   loadAvailablePhones,
   showError,
   showSuccess,
@@ -77,14 +79,6 @@ export const useSalesCheckout = ({
   const currentPreorderInfo = ref<{ preorder_id: string; advance_payment: number } | null>(null)
   const isPreorderDelivery = computed(() => currentPreorderInfo.value !== null)
   const saleCompleted = ref(false)
-
-  const profit = computed(() => {
-    if (!selectedPhone.value || !saleForm.sale_price || parseFloat(saleForm.sale_price) <= 0) {
-      return null
-    }
-    const cost = parseFloat(String(saleForm.purchase_cost || selectedPhone.value.purchase_cost || 0))
-    return formatAmount(parseFloat(saleForm.sale_price) - cost)
-  })
 
   const isCurrentUser = (operator: Operator) => {
     const currentUser = getCurrentUser()
@@ -115,22 +109,6 @@ export const useSalesCheckout = ({
     const price = saleForm.sale_price
     if (!price) return 0
     return formatAmount(parseFloat(price) - getTotalCost())
-  })
-
-  const profitMargin = computed(() => {
-    if (!selectedPhone.value || !saleForm.sale_price || parseFloat(saleForm.sale_price) <= 0) {
-      return '0.0'
-    }
-    const cost = parseFloat(String(saleForm.purchase_cost || selectedPhone.value.purchase_cost || 0))
-    if (cost === 0) return '0.0'
-    return ((parseFloat(saleForm.sale_price) - cost) / cost * 100).toFixed(1)
-  })
-
-  const profitClass = computed(() => {
-    const profitValue = parseFloat(profit.value || '0')
-    if (profitValue > 0) return 'positive'
-    if (profitValue < 0) return 'negative'
-    return 'zero'
   })
 
   const resetBatchSaleForm = () => {
@@ -215,7 +193,7 @@ export const useSalesCheckout = ({
     showSearchSection.value = false
     selectedPhone.value = phone
     saleForm.sale_price = ''
-    saleForm.purchase_cost = String(phone.purchase_cost || 0)
+    saleForm.purchase_cost = String(phone.purchase_cost ?? '')
     saleForm.store_id = ''
     saleForm.remarks = phone.remarks || ''
     resetCustomerForm()
@@ -231,7 +209,7 @@ export const useSalesCheckout = ({
 
     showSearchSection.value = false
     selectedPhone.value = phone
-    saleForm.purchase_cost = String(phone.purchase_cost || 0)
+    saleForm.purchase_cost = String(phone.purchase_cost ?? '')
     saleForm.store_id = ''
     saleForm.remarks = phone.remarks || ''
     saleForm.customer_name = normalizePersonName(preorderInfo.customer_name || '', 20)
@@ -270,7 +248,7 @@ export const useSalesCheckout = ({
 
   const togglePhoneSelection = (phone: Phone) => {
     if (getEffectivePhoneStatus(phone) === 'reserved') {
-      openSaleModal(phone)
+      void requestSaleModal(phone)
       return
     }
     if (!isPhoneSellable(phone)) {
@@ -290,7 +268,7 @@ export const useSalesCheckout = ({
     if (batchMode.value) {
       togglePhoneSelection(phone)
     } else {
-      openSaleModal(phone)
+      void requestSaleModal(phone)
     }
   }
 
@@ -573,9 +551,6 @@ export const useSalesCheckout = ({
   }
 
   return {
-    profit,
-    profitMargin,
-    profitClass,
     isPreorderDelivery,
     getTotalCost,
     getTotalProfit,

@@ -262,6 +262,32 @@ test('自动赠膜逐台追加贴膜历史；历史写入失败时共同销售�
   assert.deepEqual(failed.state, failed.initial)
 })
 
+test('旧贴膜订单唯一索引阻止第二台自动赠膜时整单回滚并提示迁移，不重复执行销售', async () => {
+  const f = fixture({ filmStock: true })
+  let legacyIndex = true
+  const films = new FilmService({ repository: {
+    async append(_connection, row) {
+      if (legacyIndex && f.state.filmServices.some(item => item.order_id === row.order_id)) {
+        const message = "Duplicate entry '1' for key 'customer_film_services.uq_film_order'"
+        throw Object.assign(new Error(message), { code: 'ER_DUP_ENTRY', sqlMessage: message })
+      }
+      return f.state.filmServices.push(row)
+    }
+  } })
+  f.service.films.appendAutomatic = films.appendAutomatic.bind(films)
+  const body = { ...request(), accessories: [], payment_info: { payment_method: 'cash', payment_amount: 300 } }
+
+  await assert.rejects(f.service.checkout(body, actor), { statusCode: 409, code: 'FILM_SERVICE_NOT_READY', message: /完成迁移后重试/ })
+  assert.deepEqual(f.events, ['prepare', 'begin', 'rollback', 'release'])
+  assert.deepEqual(f.state, f.initial)
+
+  legacyIndex = false
+  const result = await f.service.checkout(body, actor)
+  assert.deepEqual(f.state.filmServices.map(row => [row.order_id, row.phone_id]), [[result.order_id, 12], [result.order_id, 13]])
+  assert.deepEqual(await f.service.checkout(body, actor), result)
+  assert.equal(f.state.filmServices.length, 2)
+})
+
 test('共同结算先满足手选库存，剩余一张膜时只赠一台且整单照常结算', async () => {
   const f = fixture({ filmStock: true }), body = request()
   const quote = await f.service.quote(body, actor)

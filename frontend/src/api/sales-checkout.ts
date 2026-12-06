@@ -4,9 +4,11 @@ import type { CheckoutCustomerSummary, CheckoutGoodsOption, CheckoutPointsQuote,
   GoodsReturnContext, GoodsReturnInput, GoodsReturnQuote, GoodsReturnResult, PhoneReturnSource,
   PhoneReturnInput, PhoneReturnQuote, PhoneReturnResult, GoodsExchangeContext, GoodsExchangeInput, GoodsExchangeQuote, GoodsExchangeResult, FilmServiceContext } from '@/types/sales-checkout'
 
-export const getCheckoutGoods = (params: { store_id: number; search: string; page: number; page_size: number; film_only?: boolean; film_free_only?: boolean; film_model_id?: number; search_mode?: 'regular' | 'serial'; match_mode?: 'exact'; source?: 'accessories' | 'query' }, signal: AbortSignal) => {
+export const getCheckoutGoods = (params: { store_id: number; search: string; page: number; page_size: number; film_only?: boolean; film_free_only?: boolean; film_model_id?: number; search_mode?: 'regular' | 'serial'; match_mode?: 'exact'; source?: 'accessories' | 'query' | 'sales' }, signal: AbortSignal) => {
   const { source, ...query } = params
-  return unifiedApi.get<Pick<PaginatedResponse<CheckoutGoodsOption>, 'data'> & { pagination: Pick<PaginatedResponse['pagination'], 'total'> }>(source === 'query' ? '/query/goods/sale-options' : '/accessories/sale-options', {
+  const path = source === 'sales' ? '/sales/checkout/sale-options'
+    : source === 'query' ? '/query/goods/sale-options' : '/accessories/sale-options'
+  return unifiedApi.get<Pick<PaginatedResponse<CheckoutGoodsOption>, 'data'> & { pagination: Pick<PaginatedResponse['pagination'], 'total'> }>(path, {
     params: query, signal, useCache: false, showLoading: false, showError: false
   })
 }

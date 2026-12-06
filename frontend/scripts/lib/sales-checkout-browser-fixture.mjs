@@ -25,7 +25,7 @@ window.mockRead=(url,config)=>{
   if(url.startsWith('/query/goods/')&&url.endsWith('/order'))return {success:true,data:window.fixture.lastOrder};
   if(url==='/sales/customers'||url==='/customers/search')return {success:true,data:[{id:9,name:'样本客户',phone:'13900000001'}]};
   if(url==='/sales/checkout/customer-summary')return {success:true,data:{member_number:'VIP001',points:1000,available_points:1000,balance:25}};
-  if(!['/accessories/sale-options','/query/goods/sale-options'].includes(url))throw Error('未登记的隔离读取');
+  if(!['/accessories/sale-options','/query/goods/sale-options','/sales/checkout/sale-options'].includes(url))throw Error('未登记的隔离读取');
   window.fixture.reads.push(structuredClone(config.params));
   const rows=config.params.search_mode==='serial' ? ['00AAA','00BBB'].filter(sn=>!config.params.search||(config.params.match_mode==='exact'?sn===config.params.search:sn.includes(config.params.search))).map(serial_number=>({...goods[0],serial_number,quantity:1,serial_quantity:1})) : goods.filter(row=>!config.params.search||(config.params.match_mode==='exact'?row.barcode===config.params.search:[row.name,row.category,row.barcode,row.product_model].some(value=>value.includes(config.params.search))));
   return {success:true,data:{data:rows,pagination:{total:rows.length}}};
@@ -110,12 +110,26 @@ window.inventory=[11,12].map((id,index)=>({id,imei:index?'112345678901234':'0123
   is_new:1,status:'in_stock',store_id:1,store_name:'一店',supplier_id:1,supplier_name:'手机供应商',purchase_cost:80+index,
   created_at:'2026-11-14 09:00:00',remarks:'原库存备注',image_url:''}));
 window.fixture.pageReads=[];
+window.fixture.hidden.push('price_info.purchase_cost','price_info.profit');
+window.fixture.denied.push('accessories:create');
 const readGoods=window.mockRead,postGoods=window.mockPost;
 window.mockRead=(url,config={})=>{
   window.fixture.pageReads.push({url,config:JSON.parse(JSON.stringify(config))});
-  if(url==='/sales/phones/available')return {success:true,data:structuredClone(window.inventory),pagination:{total:window.inventory.length},stats:{}};
+  if(url==='/sales/phones/available'){
+    const ids=String(config.params.phone_ids||config.params.phone_id||'').split(',').filter(Boolean).map(Number);
+    const rows=ids.length?window.inventory.filter(phone=>ids.includes(phone.id)):window.inventory;
+    return {success:true,data:structuredClone(rows),pagination:{total:rows.length},stats:{}};
+  }
   if(url==='/sales/phones/available/stats')return {success:true,data:{today_sold:2-window.inventory.length}};
-  return readGoods(url,config);
+  const result=readGoods(url,config);
+  if(url.endsWith('/sale-options')){
+    if(url==='/sales/checkout/sale-options' && window.fixture.denied.includes('sales:accessory-price')) throw Error('无配件价格权限');
+    return {...result,data:{...result.data,data:result.data.data.map(row=>({
+      ...row,...(row.id===56?{sale_price:150}:{}),
+      ...(url==='/sales/checkout/sale-options'?{purchase_cost:row.id===56?20:2}:{})
+    }))}};
+  }
+  return result;
 };
 window.mockPost=async(url,data)=>{
   const response=await postGoods(url,data);
@@ -165,7 +179,8 @@ export function createSalesCheckoutMocks(root) {
     [resolve(root, 'src/composables/usePagePermissions.ts'), `import {computed} from 'vue';export const usePagePermissions=module=>({
       canView:computed(()=>!window.fixture.denied.includes(module+':view')),canCreate:computed(()=>!window.fixture.denied.includes(module+':create')),
       canSell:computed(()=>!window.fixture.denied.includes(module+':sell')),canEdit:computed(()=>Boolean(window.fixture.editable)),canDelete:computed(()=>false),canExport:computed(()=>false),
-      handleNoPermission:()=>{},hasPermission:action=>!window.fixture.denied.includes(module+':'+action)})`],
+      handleNoPermission:()=>{},hasPermission:action=>!window.fixture.denied.includes(module+':'+action),
+      hasFullPermission:permission=>!window.fixture.denied.includes(permission)})`],
     [resolve(root, 'src/composables/useFieldPermissions.ts'), 'export const fieldPermissions={init:async()=>{},isFieldEditable:()=>true,isFieldVisible:(_module,field)=>!window.fixture.hidden.includes(field),getHiddenFields:()=>window.fixture.hidden};export const shouldShowActionColumn=(visible,actions)=>visible||actions.some(Boolean)'],
     [resolve(root, 'src/composables/usePermissionPreload.ts'), 'export const usePermissionPreload=()=>({preloadPermissions:async()=>{}})'],
     [resolve(root, 'src/composables/useNotification.ts'), 'export const useNotification=()=>Object.fromEntries(["success","error","warning","info"].map(type=>[type,message=>window.fixture.notices.push({type,message})]));export const notifications=useNotification()'],
@@ -311,6 +326,31 @@ async function checkBoundaries(page) {
   assert.deepEqual(clipped, [], '公共数量与价格控件不得超出单元格')
 }
 
+export async function checkSettlementRow(page, expectedAction) {
+  const row = await page.waitForSelector('.checkout-settlement__primary', { visible: true })
+  await row.evaluate(element => element.scrollIntoView({ block: 'center' }))
+  const layout = await row.evaluate(element => {
+    const [amount, action] = element.children
+    const bounds = element.getBoundingClientRect()
+    const money = amount.getBoundingClientRect()
+    const button = action.getBoundingClientRect()
+    const hit = document.elementFromPoint(button.left + button.width / 2, button.top + button.height / 2)
+    return {
+      action: action.textContent.trim(),
+      sameRow: Math.abs(money.top + money.height / 2 - button.top - button.height / 2) < 2,
+      inside: money.left >= bounds.left && money.right < button.left && button.right <= bounds.right + 1,
+      complete: amount.scrollWidth <= amount.clientWidth + 1,
+      clickable: action.contains(hit),
+      amountBackground: getComputedStyle(amount).backgroundColor,
+      actionBackground: getComputedStyle(action).backgroundColor
+    }
+  })
+  assert.equal(layout.action, expectedAction)
+  assert.ok(layout.sameRow && layout.inside && layout.complete && layout.clickable, `金额与抵扣按钮须同行完整可见：${JSON.stringify(layout)}`)
+  assert.notEqual(layout.amountBackground, 'rgba(0, 0, 0, 0)', '实收使用有底色的徽章')
+  assert.notEqual(layout.actionBackground, 'rgba(0, 0, 0, 0)', '抵扣按钮保留底色')
+}
+
 export async function verifySalesCheckout(page, scenario, capture = async () => {}, { loadingOnly = false } = {}) {
   if (scenario !== 'goods') return verifyAdditionalCheckout(page, scenario, capture)
   await page.waitForSelector('.cashier-workspace')
@@ -369,7 +409,6 @@ export async function verifySalesCheckout(page, scenario, capture = async () => 
   const choose = async (name, keyword) => {
     await searchCatalog(keyword)
     await page.waitForFunction(name => [...document.querySelectorAll('.cashier-product button')].some(element => element.textContent.trim() === name), {}, name)
-    await clickButton(page, name)
     const cards = await page.$$('.cashier-product')
     for (const card of cards) if (await card.$eval('button', (element, name) => element.textContent.trim() === name, name)) {
       await clickVisible(await card.$('button[aria-label^="加入"]')); break
@@ -386,48 +425,10 @@ export async function verifySalesCheckout(page, scenario, capture = async () => 
   await choose('原装充电器', '充电头')
   assert.equal(await page.evaluate(() => window.fixture.reads.some(row => row.search === '充电头')), true, '商品类型未通过正式API检索')
   assert.equal(await page.$eval('.cashier-order', element => element.textContent.includes('MWVW3CH')), true, '右侧缺少商品规格')
-  const descriptionLayout = await page.$eval('.cashier-selection', section => {
-    const sectionBox = section.getBoundingClientRect()
-    const fields = [...section.querySelectorAll('.el-descriptions__label')].filter(field => field.textContent.trim())
-    const stockCells = ['条形码', '零售价', '可售数量'].map(label => fields.find(field => field.textContent.trim() === label)?.closest('td').getBoundingClientRect())
-    return {
-      wideLabels: fields.filter(field => field.closest('td').colSpan === 2).map(field => field.textContent.trim()),
-      labels: fields.map(field => field.textContent.trim()),
-      horizontal: fields.every(field => field.nextElementSibling?.classList.contains('el-descriptions__content')),
-      fontSize: Math.max(...fields.map(field => Number.parseFloat(getComputedStyle(field).fontSize))),
-      stockInline: stockCells.every(cell => cell && Math.abs(cell.top - stockCells[0].top) < 2) && stockCells.slice(1).every((cell, index) => cell.left >= stockCells[index].right - 1),
-      overflow: [...section.querySelectorAll('.el-descriptions__cell')].some(cell => {
-        const box = cell.getBoundingClientRect()
-        return box.left < sectionBox.left - 1 || box.right > sectionBox.right + 1 || cell.scrollWidth > cell.clientWidth + 1
-      })
-    }
-  })
-  assert.ok(['配件型号', '条形码'].every(label => descriptionLayout.wideLabels.includes(label)), '型号和条形码应整行展示，避免挤压其他字段')
-  assert.equal(descriptionLayout.horizontal, true, '商品资料标签与内容须横向同行展示')
-  assert.ok(['商品类型', '颜色', '品牌', '单位'].every(label => !descriptionLayout.labels.includes(label)), '类型、颜色、品牌和单位保留内容且不显示字段名')
-  assert.equal(await page.$eval('.cashier-selection', section => section.textContent.includes('实际品牌')), true, '移除品牌字段名后仍须保留品牌内容')
-  assert.ok(descriptionLayout.fontSize <= 13, '商品资料使用公共紧凑字号')
-  assert.equal(descriptionLayout.stockInline, true, '零售价和可售数量应位于条形码右侧并同排显示')
-  assert.equal(descriptionLayout.overflow, false, '商品资料字段不得超出详情容器或截断')
-  await page.$eval('.cashier-selection', element => element.scrollIntoView({ block: 'start' }))
-  await capture('selection')
-  const addButton = await button(page, '加入清单')
-  await addButton.scrollIntoView()
-  const addBox = await addButton.boundingBox(), saleBox = await (await (await field(page, '出库方式')).$('.el-select')).boundingBox()
-  assert.ok(addBox.x >= saleBox.x + saleBox.width && Math.abs(addBox.y + addBox.height / 2 - saleBox.y - saleBox.height / 2) < 2, '出库方式选择框和加入清单按钮须水平同行且不重叠')
-  assert.equal(await addButton.evaluate(element => {
-    const probe = document.createElement('span')
-    probe.style.cssText = 'position:absolute;visibility:hidden;height:var(--tf-button-height-small);background:var(--tf-button-primary-bg)'
-    element.append(probe)
-    try {
-      return element.classList.contains('tf-button--save') &&
-        Math.abs(element.getBoundingClientRect().height - probe.getBoundingClientRect().height) < 1 &&
-        getComputedStyle(element).backgroundColor === getComputedStyle(probe).backgroundColor
-    } finally { probe.remove() }
-  }), true, '加入清单须采用全局主操作按钮及small响应式尺寸')
-  assert.equal(await (await button(page, '清空')).evaluate(element => element.classList.contains('el-button--small')), true, '清空须采用公共small尺寸')
+  assert.equal(await page.$eval('.cashier-cart-line__identity', element => element.textContent.includes('实际品牌')), true, '订单行保留品牌内容')
+  assert.equal(await page.$$('.cashier-cart-line').then(rows => rows.length), 1, '直接加入一条商品')
   assert.equal(await page.$$eval('.cashier-order .el-form-item__label', labels => labels.some(label => label.textContent.trim() === '操作')), false, '独立收银不显示多余操作标签')
-  await capture('selection-actions')
+  await capture('selection')
   await select(page, '销售门店', '二店')
   await page.waitForFunction(() => document.querySelectorAll('.checkout-additional-goods .cashier-cart-line').length === 0)
   await scan('000123'); await scan('000123')
@@ -446,7 +447,9 @@ export async function verifySalesCheckout(page, scenario, capture = async () => 
     const card = cards.find(element => element.textContent.includes('摩登仕M200'))
     const model = card.querySelector('[title^="型号："]'), barcode = card.querySelector('[title^="条形码："]')
     const modelBox = model.getBoundingClientRect(), barcodeBox = barcode.getBoundingClientRect(), cardBox = card.getBoundingClientRect()
-    return { desktop: innerWidth > 1024, modelTop: modelBox.top, barcodeTop: barcodeBox.top,
+    const tags = model.parentElement
+    const room = tags.clientWidth - modelBox.width - barcodeBox.width - parseFloat(getComputedStyle(tags).columnGap)
+    return { room, modelTop: modelBox.top, barcodeTop: barcodeBox.top,
       code: barcode.textContent.trim(), inside: barcodeBox.right <= cardBox.right && barcodeBox.left >= cardBox.left }
   })
   assert.equal(productLayout.code, '6979263330138', '完整保留13位条形码')
@@ -460,15 +463,14 @@ export async function verifySalesCheckout(page, scenario, capture = async () => 
     return { expected, actual }
   })
   assert.equal(cartColor.actual, cartColor.expected, '购物车应显示公共橙色，不能被链接按钮默认蓝色覆盖')
-  if (productLayout.desktop) assert.ok(Math.abs(productLayout.modelTop - productLayout.barcodeTop) < 2, '紧凑卡片应利用右侧空间并列显示型号和13位条形码')
-  const saleTypeLayout = await page.$eval('.cashier-order .tf-form-field--inline', element => {
-    const label = element.querySelector('.el-form-item__label').getBoundingClientRect()
-    const control = element.querySelector('.el-select').getBoundingClientRect()
-    return { label: { right: label.right, center: label.top + label.height / 2 }, control: { left: control.left, center: control.top + control.height / 2, width: control.width } }
-  })
-  assert.ok(saleTypeLayout.label.right < saleTypeLayout.control.left && Math.abs(saleTypeLayout.label.center - saleTypeLayout.control.center) < 2,
-    '出库方式标签与选择框须同行且不重叠')
-  assert.ok(saleTypeLayout.control.width > 80, '出库方式选择框应保留可操作宽度')
+  if (productLayout.room >= 1) assert.ok(Math.abs(productLayout.modelTop - productLayout.barcodeTop) < 2, '空间足够时型号和条形码应同行')
+  const saleTypes = await page.$$eval('.cashier-cart-line__sale-type .el-radio-button__inner', controls => controls.map(control => {
+    const bounds = control.getBoundingClientRect()
+    return { text: control.textContent.trim(), width: bounds.width, left: bounds.left, right: bounds.right, top: bounds.top }
+  }))
+  assert.deepEqual(saleTypes.map(control => control.text), ['购买', '赠送'])
+  assert.ok(saleTypes[0].width > 0 && saleTypes[1].width > 0 && saleTypes[0].right <= saleTypes[1].left && Math.abs(saleTypes[0].top - saleTypes[1].top) < 1,
+    '购买和赠送按钮须同行且不重叠')
   const lineLayout = await page.$eval('.cashier-cart-line', element => {
     const fields = [...element.querySelectorAll('.cashier-cart-line__fields .el-form-item')].map(field => {
       const label = field.querySelector('.el-form-item__label').getBoundingClientRect(), input = field.querySelector('input').getBoundingClientRect()
@@ -505,12 +507,13 @@ export async function verifySalesCheckout(page, scenario, capture = async () => 
   assert.equal(await page.$$eval('.checkout-payment button', buttons => buttons.some(button => button.checkVisibility() && button.textContent.trim() === '积分试算')), false, '检索客户后直接提供积分抵扣，不要求单独试算')
   assert.equal(await page.$eval('.checkout-payment', payment => payment.textContent.includes('可用积分：1000')), true, '客户摘要加载后直接展示本次可用积分')
   assert.equal(await (await button(page, '积分抵扣')).evaluate(element => element.disabled), false, '有可用积分可直接点击抵扣')
+  await checkSettlementRow(page, '积分抵扣')
   assert.equal(await (await button(page, '积分抵扣')).evaluate(element => {
     const probe = document.createElement('span')
     probe.style.cssText = 'position:absolute;visibility:hidden;height:var(--tf-button-small-base-height)'
     element.append(probe)
     try {
-      return element.classList.contains('el-button--small') && Math.abs(element.getBoundingClientRect().height - probe.getBoundingClientRect().height) < 1
+      return Math.abs(element.getBoundingClientRect().height - probe.getBoundingClientRect().height) < 1
     } finally { probe.remove() }
   }), true, '积分抵扣须采用公共small尺寸，不被工具栏的默认高度覆盖')
   const cashInput = await page.$('input[aria-label="现金收取"]')
@@ -541,6 +544,7 @@ export async function verifySalesCheckout(page, scenario, capture = async () => 
   await fillInput(page, cashInput, '')
   await clickButton(page, '积分抵扣')
   await page.waitForFunction(() => document.body.textContent.includes('本单抵扣 10'))
+  await checkSettlementRow(page, '取消抵扣')
   const ordinary = await page.evaluate(() => JSON.parse(JSON.stringify(window.fixture.posts.at(-1).data.accessories[0])))
   assert.equal(ordinary.quantity, 2)
   assert.equal(ordinary.serial_numbers, undefined)
@@ -556,8 +560,9 @@ export async function verifySalesCheckout(page, scenario, capture = async () => 
   await page.waitForFunction(() => document.querySelectorAll('.checkout-additional-goods .cashier-cart-line').length === 2)
   assert.equal(await page.$eval('input[aria-label="原装充电器数量"]', element => element.disabled), true)
   assert.equal(await page.$('input[aria-label="原装充电器抵扣积分"]'), null, '选购阶段不提供积分输入')
-  await select(page, '出库方式', '赠送')
   await choose('赠膜', '钢化膜')
+  const filmRow = await page.$('button[aria-label="删除赠膜"]')
+  await clickVisible(await filmRow.evaluateHandle(element => element.closest('.cashier-cart-line').querySelector('.el-radio-button:has(input[value="gift"])')))
   assert.equal(await page.evaluate(() => document.body.textContent.includes('赠品未退回约定单价')), false)
   await clickButton(page, '确认结算')
   await input(page, '整单备注', '整批一个备注')
@@ -620,11 +625,12 @@ export async function verifySalesCheckout(page, scenario, capture = async () => 
   assert.deepEqual(submissions[0], submissions[1], '结果未知重试必须保留原幂等键和载荷')
   const submitted = submissions[0]
   assert.deepEqual(submitted.phones, [])
-  assert.deepEqual(submitted.accessories.map(row => [row.accessory_id, row.sale_type, row.quantity, row.unit_price, row.linked_phone_id]),
+  assert.deepEqual(submitted.accessories.toSorted((a, b) => a.accessory_id - b.accessory_id).map(row => [row.accessory_id, row.sale_type, row.quantity, row.unit_price, row.linked_phone_id]),
     [[56, 'sale', 1, 30, undefined], [56, 'sale', 1, 30, undefined], [57, 'gift', 1, 0, undefined]])
-  assert.deepEqual(submitted.accessories.slice(0, 2).flatMap(row => row.serial_numbers), ['00AAA', '00BBB'])
-  assert.equal(submitted.accessories[0].redeem_points, 10)
-  assert.equal(submitted.accessories[2].gift_return_unit_price, 5)
+  const salesRows = submitted.accessories.filter(row => row.sale_type === 'sale')
+  assert.deepEqual(salesRows.flatMap(row => row.serial_numbers).sort(), ['00AAA', '00BBB'])
+  assert.equal(salesRows[0].redeem_points, 10)
+  assert.equal(submitted.accessories.find(row => row.sale_type === 'gift').gift_return_unit_price, 5)
   assert.equal(submitted.remarks, '整批一个备注')
   assert.equal(submitted.store_id, 2)
   assert.equal(submitted.operator_id, 7)
@@ -681,7 +687,7 @@ async function verifyCashierLoading(page, searchCatalog) {
 async function verifyAdditionalCheckout(page, scenario, capture) {
   await page.waitForSelector('.checkout-additional-goods')
   await checkInheritedSaleFields(page)
-  await select(page, '附加商品', '原装充电器', undefined, '000123')
+  await select(page, '商品检索', '原装充电器', undefined, '000123')
   if (scenario === 'batch') {
     await clickButton(page, '确认')
     await page.waitForFunction(() => window.fixture.notices.at(-1)?.message.includes('关联手机'))
@@ -712,16 +718,16 @@ async function verifyAdditionalCheckout(page, scenario, capture) {
   await clickVisible(remove)
   await page.waitForFunction(() => document.querySelectorAll('.checkout-additional-goods .el-table__row').length === 0)
   for (const sn of ['00AAA', '00BBB']) {
-    await select(page, '附加商品', sn, undefined, sn)
+    await select(page, '商品检索', sn, undefined, sn)
     await clickButton(page, '确认')
     if (sn === '00AAA') {
-      await select(page, '附加商品', sn, undefined, sn)
+      await select(page, '商品检索', sn, undefined, sn)
       await clickButton(page, '确认')
       await page.waitForFunction(() => window.fixture.notices.at(-1)?.message.includes('已加入清单'))
     }
   }
   assert.equal(await page.$eval('input[aria-label="原装充电器数量"]', element => element.disabled), true)
-  await select(page, '附加商品', '赠膜', undefined, '赠膜')
+  await select(page, '商品检索', '赠膜', undefined, '赠膜')
   await select(page, '出库方式', '赠送')
   if (scenario === 'batch') await select(page, '关联手机', '手机乙')
   await clickButton(page, '确认')
@@ -818,7 +824,7 @@ export async function verifySalesPage(page, scenario, capture = async () => {}) 
     label, height: '28px', padding: toolbar.mobile ? '6px' : '10px', fontSize: toolbar.mobile ? '12px' : '13px'
   })), '库存操作和设备视图切换共用紧凑按钮尺寸')
   assert.equal(await page.evaluate(() => [...document.querySelectorAll('button')].some(element => element.checkVisibility() && element.textContent.trim() === '销售商品')), false, '销售页不提供独立商品开单')
-  {
+  const openSaleFromList = async () => {
     if (scenario === 'batch') {
       await clickButton(page, '单台')
       await clickButton(page, '表格')
@@ -837,6 +843,28 @@ export async function verifySalesPage(page, scenario, capture = async () => {}) 
         await clickVisible(sale)
       }
     }
+  }
+  await page.evaluate(() => { window.inventory = window.inventory.filter(phone => phone.id !== 11) })
+  await openSaleFromList()
+  await page.waitForFunction(() => window.fixture.notices.some(notice => notice.message.includes('已出库或当前不可销售')))
+  assert.equal(await page.$$eval('.sales-batch-sale-dialog, .sales-sale-dialog', dialogs => dialogs.some(dialog => dialog.checkVisibility())), false, '旧库存行不得打开出库弹窗')
+  await page.waitForFunction(() => document.querySelector('.sales-view .record-count')?.textContent.includes('共 1 条'))
+  const checkedMissingPhone = await page.evaluate(batch => window.fixture.pageReads.some(({ url, config }) =>
+    url === '/sales/phones/available' && config.useCache === false && (batch
+      ? config.params.phone_ids?.split(',').includes('11')
+      : config.params.phone_id === 11)), scenario === 'batch')
+  assert.equal(checkedMissingPhone, true, '按设备 ID 无缓存核对库存')
+  assert.equal(await postCount(page, '/sales/checkout'), 0)
+  assert.equal(await postCount(page, '/sales/phone'), 0)
+  if (scenario === 'batch') {
+    assert.ok(await page.$eval('.sales-view .selection-count', element => element.textContent.includes('已选 1 台')), '保留仍可售的批量设备，等待重新确认')
+    await clickButton(page, '批量销售')
+    await page.waitForSelector('.sales-batch-sale-dialog input')
+  }
+  await page.reload()
+  await page.waitForSelector('.sales-view .device-card, .sales-view .el-table__row')
+  {
+    await openSaleFromList()
     const scope = scenario === 'batch' ? '.sales-batch-sale-dialog' : '.sales-sale-dialog'
     await page.waitForSelector(`${scope} input`)
     await fillInput(page, await page.$(`${scope} input[placeholder="请输入用户手机号"]`), '13900000001', { blur: false })
@@ -849,9 +877,20 @@ export async function verifySalesPage(page, scenario, capture = async () => {}) 
     if (scenario === 'batch') {
       const prices = await page.$$(`${scope} .batch-price-input input, ${scope} input[aria-label="销售价格"], ${scope} input[id^="batch-price-"]`)
       assert.equal(prices.length, 2, '必须逐台输入售价')
+      const unifiedPrice = await page.$(`${scope} input[placeholder="统一售价"]`)
+      await fillInput(page, unifiedPrice, '320')
+      await clickButton(page, '应用')
+      for (const price of prices) assert.equal(await price.evaluate(element => element.value), '320', '统一售价应用后逐台显示整数')
+      await fillInput(page, prices[1], '319.99')
+      await clickVisible(prices[1])
+      await page.keyboard.press('ArrowUp')
+      assert.equal(await prices[1].evaluate(element => element.value), '320', '逐台售价使用方向键加到整数时不补零')
+      await page.keyboard.press('Tab')
+      assert.equal(await prices[1].evaluate(element => element.value), '320', '失焦后仍显示整数')
       for (const [index, control] of prices.entries()) await fillInput(page, control, index ? '200.02' : '100.01')
+      assert.deepEqual(await Promise.all(prices.map(price => price.evaluate(element => element.value))), ['100.01', '200.02'])
     } else {
-      await fillInput(page, await page.$(`${scope} input[placeholder="请输入销售价格"]`), '100.01')
+      await fillInput(page, await page.$(`${scope} input[placeholder="请输入销售价格"]`), '9400')
     }
     await fillInput(page, await page.$(`${scope} textarea`), '原表单整批备注')
     const posts = await postCount(page, '/sales/checkout')
@@ -874,10 +913,36 @@ export async function verifySalesPage(page, scenario, capture = async () => {}) 
   if (scenario === 'batch') await select(page, '关联手机', '手机乙')
   await clickButton(page, '确认')
   await page.waitForFunction(() => document.querySelectorAll('.checkout-additional-goods .el-table__row').length === 2)
+  const goodsPrice = await page.waitForSelector('input[aria-label="原装充电器价格"]', { visible: true })
+  assert.equal(await goodsPrice.evaluate(element => element.value), '150')
+  await fillInput(page, goodsPrice, '160')
+  assert.equal(await page.$eval('.checkout-additional-goods .status-badge.status-success', element => element.textContent.trim()), '溢价 +¥10')
+  await fillInput(page, goodsPrice, '100')
+  assert.equal(await goodsPrice.evaluate(element => element.value), '100')
+  assert.equal(await page.$eval('.checkout-additional-goods .status-badge.status-danger', element => element.textContent.trim()), '优惠 -¥50')
+  await select(page, '商品检索', '赠膜')
+  if (scenario === 'batch') {
+    const linked = await field(page, '关联手机')
+    await clickVisible(await linked.$('.el-select'))
+    const listId = await linked.$eval('input[aria-controls]', element => element.getAttribute('aria-controls'))
+    const choices = await page.$$eval(`#${listId} .el-select-dropdown__item`, options => options.map(option => option.textContent.trim()))
+    assert.equal(choices.length, 1)
+    assert.match(choices[0], /手机甲/)
+    await page.keyboard.press('Escape')
+    await select(page, '商品检索', '原装充电器')
+    await clickVisible(await linked.$('.el-select'))
+    const otherChoices = await page.$$eval(`#${listId} .el-select-dropdown__item`, options => options.map(option => option.textContent.trim()))
+    assert.equal(otherChoices.length, 2)
+    assert.ok(otherChoices.some(choice => choice.includes('手机乙')), '切换到其他赠品后，已收过赠膜的手机应恢复可选')
+    await page.keyboard.press('Escape')
+  } else {
+    await page.waitForFunction(() => document.querySelector('.checkout-additional-goods [role="status"]')?.textContent.includes('可在清单原行修改数量'))
+  }
   const count = await page.evaluate(() => window.fixture.pageReads.filter(row => row.url === '/sales/phones/available').length)
   const goodsReads = await page.evaluate(() => JSON.parse(JSON.stringify(window.fixture.reads)))
   assert.ok(goodsReads.length > 0, '必须实际检索商品候选')
   assert.ok(goodsReads.every(row => row.store_id === 2), '名称及SN候选必须读取销售二店，不能使用手机来源一店')
+  await checkSettlementRow(page, '积分抵扣')
   await checkBoundaries(page)
   await capture()
   await clickButton(page, '确认添加')
@@ -886,11 +951,38 @@ export async function verifySalesPage(page, scenario, capture = async () => {}) 
   assert.deepEqual(await page.evaluate(() => window.inventory.map(row => row.id)), [11,12])
   const scope = scenario === 'batch' ? '.sales-batch-sale-dialog' : '.sales-sale-dialog'
   assert.equal(await page.$eval(scope, element => element.checkVisibility()), true, '外层销售表单须继续显示')
-  await page.evaluate(() => window.fixture.denied.push('accessories:create', 'query:goods-sell'))
-  await clickButton(page, scenario === 'batch' ? '确认销售' : '确认出库')
-  await page.waitForFunction(() => window.fixture.notices.at(-1)?.message.includes('权限已变更'))
-  assert.equal(await postCount(page, '/sales/checkout'), 0, '确认后撤权不能提交，也不能回落手机单卖')
-  await page.evaluate(() => { window.fixture.denied = [] })
+  const summary = await page.waitForSelector(`${scope} .sales-profit-summary`, { visible: true })
+  const amounts = await summary.evaluate(element => {
+    const goodsRow = [...element.querySelectorAll('[role="row"]')].find(row => row.textContent.includes('原装充电器'))
+    return {
+      row: [...goodsRow.querySelectorAll('[role="cell"]')].slice(1).map(cell => cell.textContent.trim()),
+      totals: [...element.querySelectorAll('.sales-profit-summary__totals > span')].map(total => total.textContent.trim().replace(/\s+/g, ' '))
+    }
+  })
+  assert.deepEqual(amounts.row, ['1', '¥20', '¥100', '¥100', '优惠 -¥50', '¥80'])
+  assert.ok(amounts.totals.includes(scenario === 'batch' ? '整单销售额 ¥400.03' : '整单销售额 ¥9500'))
+  assert.ok(amounts.totals.includes(scenario === 'batch' ? '总成本 ¥183' : '总成本 ¥102'))
+  assert.ok(amounts.totals.includes(scenario === 'batch' ? '总利润 ¥217.03' : '总利润 ¥9398'))
+  assert.ok(await page.evaluate(() => window.fixture.pageReads.some(({ url, config }) =>
+    url === '/sales/checkout/sale-options' && config.useCache === false)))
+  await page.evaluate(() => window.fixture.denied.push('sales:accessory-price'))
+  await page.waitForFunction(scope => document.querySelector(`${scope} .sales-profit-summary__totals`)?.textContent.includes('无权查看'), {}, scope)
+  assert.equal(await summary.evaluate(element => element.textContent.includes('¥80') &&
+    [...element.querySelectorAll('[role="row"]')].find(row => row.textContent.includes('原装充电器')).textContent.includes('¥80')), false)
+  await checkBoundaries(page)
+  for (const action of ['accessories:sell', 'accessories:gift']) {
+    await page.evaluate(permission => {
+      window.fixture.notices = []
+      window.fixture.denied.push(permission)
+    }, action)
+    await clickButton(page, scenario === 'batch' ? '确认销售' : '确认出库')
+    await page.waitForFunction(() => window.fixture.notices.at(-1)?.message.includes('权限已变更'))
+    assert.equal(await postCount(page, '/sales/checkout'), 0, '缺少任一已选出库方式的权限时不能提交')
+    assert.equal(await postCount(page, '/sales/phone'), 0, '不能回落手机单卖')
+    await page.evaluate(permission => {
+      window.fixture.denied = window.fixture.denied.filter(item => item !== permission)
+    }, action)
+  }
   await clickButton(page, '配件')
   await page.waitForFunction(() => document.querySelectorAll('.checkout-additional-goods .el-table__row').length === 2)
   await clickButton(page, '取消')
@@ -906,18 +998,20 @@ export async function verifySalesPage(page, scenario, capture = async () => {}) 
     remaining: window.inventory.map(row => row.id)
   })))
   assert.equal(result.posted.length, 1)
+  assert.equal(await page.evaluate(() => window.fixture.denied.includes('accessories:create')), true, '配件出库不要求档案新增权限')
   const data = result.posted[0].data
   assert.equal(data.store_id, 2, '共同结算必须沿用销售二店')
-  const expectedPhones = [{ phone_id: 11, sale_price: 100.01, purchase_cost: 80 }]
+  const expectedPhones = [{ phone_id: 11, sale_price: scenario === 'batch' ? 100.01 : 9400, purchase_cost: 80 }]
   if (scenario === 'batch') expectedPhones.push({ phone_id: 12, sale_price: 200.02, purchase_cost: 81 })
   assert.deepEqual(data.phones, expectedPhones)
   assert.deepEqual(data.accessories.map(row => row.linked_phone_id), scenario === 'batch' ? [11,12] : [11,11])
-  assert.deepEqual(data.accessories.map(row => [row.accessory_id,row.quantity,row.sale_type,row.unit_price]), [[56,1,'sale',30],[57,1,'gift',0]])
+  assert.deepEqual(data.accessories.map(row => [row.accessory_id,row.quantity,row.sale_type,row.unit_price]), [[56,1,'sale',100],[57,1,'gift',0]])
+  assert.equal(data.payment_info.payment_amount, scenario === 'batch' ? 400.03 : 9500)
   assert.deepEqual(data.customer_info, { name:'样本客户',phone:'13900000001' })
   assert.equal(data.remarks, '外层最终备注')
   assert.equal(result.lastRead.config.useCache, false, '成功后必须跳过旧库存缓存')
   assert.deepEqual(result.remaining, scenario === 'batch' ? [] : [12])
-  await page.evaluate(() => window.fixture.denied.push('accessories:create', 'accessories:gift', 'query:goods-sell', 'query:goods-gift'))
+  await page.evaluate(() => window.fixture.denied.push('accessories:sell', 'accessories:gift', 'query:goods-sell', 'query:goods-gift'))
   await page.waitForFunction(() => ![...document.querySelectorAll('button')].some(element => element.checkVisibility() && element.textContent.trim() === '销售商品'))
 }
 
@@ -950,18 +1044,19 @@ export async function verifyQuickSale(page, capture = async () => {}) {
   await input(page, '销售价格', '150.03')
   await clickButton(page, '配件')
   await checkInheritedSaleFields(page)
-  await select(page, '附加商品', '原装充电器')
+  await select(page, '商品检索', '原装充电器')
   await clickButton(page, '确认')
-  await select(page, '附加商品', '赠膜')
+  await select(page, '商品检索', '赠膜')
   await select(page, '出库方式', '赠送')
   await clickButton(page, '确认')
+  await checkSettlementRow(page, '积分抵扣')
   await checkBoundaries(page)
   await capture()
   await clickButton(page, '确认添加')
   await page.waitForFunction(() => ![...document.querySelectorAll('.el-dialog')].some(element => element.checkVisibility() && element.querySelector('.el-dialog__title')?.textContent.trim() === '附加商品'))
   assert.equal(await postCount(page, '/sales/checkout'), 0, '快速出库附加确认不得提前出库')
   assert.equal(await page.$eval('.quick-sale-dialog', element => element.checkVisibility()), true)
-  await page.evaluate(() => window.fixture.denied.push('accessories:create', 'query:goods-sell'))
+  await page.evaluate(() => window.fixture.denied.push('accessories:sell', 'query:goods-sell'))
   await clickButton(page, '确认出库')
   await page.waitForFunction(() => window.fixture.notices.at(-1)?.message.includes('权限已变更'))
   assert.equal(await postCount(page, '/sales/checkout'), 0, '快速出库确认后撤权不能提交或回落旧接口')

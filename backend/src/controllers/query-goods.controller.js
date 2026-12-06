@@ -23,7 +23,7 @@ const responseKeys = {
   'stock_info.distribution': ['store_id', 'store_name'],
   'stock_info.total_quantity': ['quantity', 'period_quantity', 'returned_quantity', 'remaining_quantity', 'gift_charge_quantity', 'purchase_cost', ...financialKeys],
   'price_info.unit_price': ['unit_price', ...financialKeys],
-  'price_info.sale_price': ['reference_unit_price', 'reference_total_price'],
+  'price_info.sale_price': ['reference_unit_price', 'reference_total_price', 'discount_amount'],
   'price_info.total_price': financialKeys,
   'price_info.purchase_cost': ['purchase_cost', 'profit'], 'price_info.profit': ['profit'],
   'customer_info.customer_name': ['customer_name'], 'customer_info.customer_phone': ['customer_phone'],
@@ -47,6 +47,7 @@ const orderGoodsKeys = {
   'basic_info.usage_type': ['sale_type', 'quantity', ...orderMoney],
   'stock_info.total_quantity': ['quantity', ...orderMoney],
   'price_info.unit_price': orderMoney,
+  'price_info.sale_price': ['reference_unit_price', 'reference_total_amount', 'discount_amount'],
   'price_info.total_price': orderMoney
 }
 // 综合查询的权威字段ID；兼容既有展示别名，但不依赖别名代替正式权限。

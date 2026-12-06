@@ -1,6 +1,7 @@
 import { getRequestErrorPayload, getRequestErrorStatus } from '@/utils/api-response'
-import { isValidMobilePhone, normalizePersonName, normalizePhoneDigits } from '@/utils/security'
+import { isMoneyInput, isValidMobilePhone, normalizePersonName, normalizePhoneDigits } from '@/utils/security'
 import { isValidAccessorySerial, normalizeAccessorySerial } from '@/utils/accessory-serial'
+import { signedSaleDifference } from '@/utils/query-goods'
 import type { CheckoutCustomerForm, CheckoutGoodsDraft, CheckoutPhone, CheckoutQuickPhone, SalesCheckoutInput,
   GoodsReturnContext, GoodsReturnInput, GoodsReturnQuote, PhoneReturnSource, PhoneReturnChecklist,
   PhoneReturnInput, PhoneReturnQuote, GoodsExchangeContext, GoodsExchangeInput, GoodsExchangeQuote, GoodsExchangeResult } from '@/types/sales-checkout'
@@ -179,6 +180,25 @@ const cents = (value: unknown) => {
   return Math.round(amount * 100)
 }
 
+export const checkoutGoodsQuantity = (row: CheckoutGoodsDraft) => row.serial_mode ? row.serial_numbers.length : row.quantity
+
+export const checkoutGoodsSubtotalCents = (row: CheckoutGoodsDraft): number | null => {
+  if (row.sale_type === 'gift') return 0
+  const quantity = checkoutGoodsQuantity(row)
+  const price = row.unit_price
+  if (price === null || price === undefined || !Number.isFinite(price) || !Number.isSafeInteger(quantity) || quantity <= 0) return null
+  return Math.round(price * 100) * quantity
+}
+
+/** 购买价差按草稿数量和原商品零售价计算，积分抵扣仍在独立试算中处理。 */
+export const checkoutGoodsPriceDifference = (row: CheckoutGoodsDraft) => {
+  const reference = row.option?.sale_price
+  const subtotal = checkoutGoodsSubtotalCents(row)
+  if (row.sale_type !== 'sale' || !isMoneyInput(reference) || Number(reference) < 0 || subtotal === null || subtotal <= 0) return null
+  const referenceCents = Math.round(Number(reference) * 100) * checkoutGoodsQuantity(row)
+  return signedSaleDifference(referenceCents / 100, subtotal / 100, row.sale_type)
+}
+
 /** 销售与换货共用实际库存/SN/价格预检；不替代后端库存锁及积分规则。 */
 export const buildCheckoutGoods = (drafts: CheckoutGoodsDraft[], phones: CheckoutPhone[] = []) => {
   if (!drafts.length) throw new Error('请至少添加一条商品')
@@ -189,7 +209,7 @@ export const buildCheckoutGoods = (drafts: CheckoutGoodsDraft[], phones: Checkou
     if (numbers.some(serial => !isValidAccessorySerial(serial) || serials.has(serial))) throw new Error('SN格式无效或同一单存在重复SN')
     numbers.forEach(serial => serials.add(serial))
     if (new Set(numbers).size !== numbers.length) throw new Error('同一单存在重复SN')
-    const quantity = row.serial_mode ? numbers.length : row.quantity
+    const quantity = checkoutGoodsQuantity(row)
     if (!Number.isSafeInteger(quantity) || quantity < 1 || quantity > 999999) throw new Error('请填写正整数数量或录入实际SN')
     // 精确SN候选的库存为该件1件；不能把同商品其他SN累计后与这1件比较。
     const pickedSerial = row.option.serial_number

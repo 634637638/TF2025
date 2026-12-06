@@ -199,9 +199,14 @@ class ShopManagementController {
 
   async updateOrderStatus(req, res) {
     try {
-      await this.service.updateOrderStatus(req.params.id, req.body.status, req.user.id)
+      const order = await this.service.updateOrderStatus(req.params.id, req.body.status, req.user.id)
+      if (order === null) return this.response.notFound(res, '订单不存在')
       return this.response.success(res, null, '更新订单状态成功')
     } catch (error) {
+      if (error.statusCode === 409) {
+        return this.response.error(res, error.message, 409, error.code)
+      }
+      if (error.statusCode === 400) return this.response.badRequest(res, error.message)
       this.logger.error('更新订单状态失败:', error)
       return this.response.error(res, error.message || '更新订单状态失败', 500)
     }

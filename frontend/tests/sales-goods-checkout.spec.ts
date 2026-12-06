@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { computed, reactive } from 'vue'
 import { useAdditionalGoodsCheckout } from '@/composables/useAdditionalGoodsCheckout'
 import { flushPromises, mount } from '@vue/test-utils'
-import ElementPlus, { ElForm, ElSelect } from 'element-plus'
+import ElementPlus, { ElForm, ElOption, ElSelect } from 'element-plus'
 import { PaymentMethodSelect, PaymentChannelSelect } from '@/components/payment'
 import SalesGoodsCheckoutDialog from '@/views/sales/page/SalesGoodsCheckoutDialog.vue'
 import SalesGoodsLine from '@/views/sales/page/SalesGoodsLine.vue'
@@ -36,6 +36,7 @@ vi.mock('@/composables/useFieldPermissions', () => ({ fieldPermissions: { isFiel
 const Dialog = { props: { modelValue: Boolean, beforeClose: Function, title: String, width: String }, emits: ['update:modelValue'],
   template: '<div v-if="modelValue" class="checkout-dialog" @keydown.esc="beforeClose(() => $emit(\'update:modelValue\', false))"><button aria-label="关闭" @click="beforeClose(() => $emit(\'update:modelValue\', false))">关闭</button><slot /><slot name="footer" /></div>' }
 const option = { id: 56, name: '充电宝', brand_name: '品牌乙', product_model: 'P10', category: '充电设备', color_name: '白色', unit: '个', barcode: '0123', sale_price: 30, quantity: 125, serial_quantity: 2 }
+const otherOption = { ...option, id: 57, name: '充电线', barcode: '0456' }
 const form = (): CheckoutCustomerForm => ({ customer_name: '测试客户', customer_phone: '13800138000', store_id: 1, operator_id: 7, sale_time: '2026-11-13', payment_method: 'cash', payment_channel: '', transaction_no: '', remarks: '整批一个备注' })
 const draft = (): CheckoutGoodsDraft => ({ key: 'goods1', option, quantity: 2, unit_price: 30, sale_type: 'sale', linked_phone_id: null, serial_mode: false, serial_numbers: [], gift_return_unit_price: null })
 const wrappers: ReturnType<typeof mount>[] = []
@@ -783,13 +784,19 @@ it.each([
 
 describe('附加商品清单与一键抵扣', () => {
   const phone = [{ phone_id: 12, sale_price: 100, label: '手机甲' }]
-  const pick = async (wrapper: Awaited<ReturnType<typeof render>>, key = 'goods:56', type = 'sale') => {
+  const selectGoods = async (wrapper: Awaited<ReturnType<typeof render>>, key: string, type: string) => {
     const editor = wrapper.findComponent(SalesAdditionalGoods)
     const selects = editor.findAllComponents(ElSelect)
     await selects[0].props('remoteMethod')?.(key.startsWith('sn:') ? '00AA' : '充电宝')
     await flushPromises()
     selects[0].vm.$emit('update:modelValue', key)
     selects[1].vm.$emit('update:modelValue', type)
+    await flushPromises()
+    return editor
+  }
+  const pick = async (wrapper: Awaited<ReturnType<typeof render>>, key = 'goods:56', type = 'sale', phoneId?: number) => {
+    const editor = await selectGoods(wrapper, key, type)
+    if (phoneId !== undefined) editor.findAllComponents(ElSelect)[2].vm.$emit('update:modelValue', phoneId)
     await flushPromises()
     await button(editor, '确认').trigger('click'); await flushPromises()
     return editor
@@ -819,17 +826,54 @@ describe('附加商品清单与一键抵扣', () => {
     expect(mocks.checkout).not.toHaveBeenCalled()
     expect(confirmed(wrapper).goods).toHaveLength(1)
   })
-  it('同一商品同一出库方式再次添加只增加数量，购买与赠送分别保留计价行', async () => {
+  it('单台手机同一商品按购买与赠送分别关联，数量在原行修改', async () => {
     const wrapper = await render(phone), editor = await pick(wrapper)
     await pick(wrapper)
     expect(editor.props('modelValue')).toHaveLength(1)
-    expect(editor.props('modelValue')[0]).toMatchObject({ quantity: 2, sale_type: 'sale' })
+    expect(editor.props('modelValue')[0]).toMatchObject({ quantity: 1, sale_type: 'sale' })
+    expect(button(editor, '确认').attributes('disabled')).toBeDefined()
     await pick(wrapper, 'goods:56', 'gift')
     await pick(wrapper, 'goods:56', 'gift')
     expect(editor.props('modelValue')).toHaveLength(2)
+    expect(editor.props('modelValue').find(row => row.sale_type === 'gift')).toMatchObject({ quantity: 1 })
+    expect(button(editor, '确认').attributes('disabled')).toBeDefined()
+    expect(editor.text()).toContain('可在清单原行修改数量')
+    const quantity = editor.findAll('input[aria-label="充电宝数量"]')[1]
+    await quantity.setValue('2'); await quantity.trigger('change'); await flushPromises()
     expect(editor.props('modelValue').find(row => row.sale_type === 'gift')).toMatchObject({ quantity: 2 })
     expect(editor.text()).toContain('购买')
     expect(editor.text()).toContain('赠送')
+  })
+  it('批量按所选商品和方式隐藏已关联设备，同型号另一台仍可选，删除后恢复', async () => {
+    mocks.options.mockResolvedValue({ success: true, data: { data: [option, otherOption], pagination: { total: 2 } } })
+    const wrapper = await render([...phone, { phone_id: 13, sale_price: 120, label: '手机乙' }])
+    const editor = await pick(wrapper, 'goods:56', 'gift', 12)
+    const selects = editor.findAllComponents(ElSelect)
+    const candidates = () => selects[2].findAllComponents(ElOption).map(option => option.props('value'))
+    await selectGoods(wrapper, 'goods:56', 'gift')
+    expect(candidates()).toEqual([13])
+    expect(selects[2].props('modelValue')).toBeUndefined()
+    await pick(wrapper, 'goods:56', 'gift', 12)
+    expect(editor.props('modelValue')).toHaveLength(1)
+    expect(mocks.error).toHaveBeenCalledWith('该手机已关联当前商品，请在清单原行修改数量')
+    await pick(wrapper, 'goods:56', 'gift', 13)
+    await selectGoods(wrapper, 'goods:56', 'gift')
+    expect(candidates()).toEqual([])
+    expect(selects[2].props('disabled')).toBe(true)
+    expect(button(editor, '确认').attributes('disabled')).toBeDefined()
+    await selectGoods(wrapper, 'goods:57', 'gift')
+    expect(candidates()).toEqual([12, 13])
+    await pick(wrapper, 'goods:57', 'gift', 12)
+    expect(editor.props('modelValue')).toContainEqual(expect.objectContaining({ option: otherOption, linked_phone_id: 12, sale_type: 'gift' }))
+    await selectGoods(wrapper, 'goods:56', 'sale')
+    expect(candidates()).toEqual([12, 13])
+    await pick(wrapper, 'goods:56', 'sale', 12)
+    await selectGoods(wrapper, 'goods:56', 'sale')
+    expect(candidates()).toEqual([13])
+    await selectGoods(wrapper, 'goods:56', 'gift')
+    await editor.findAll('button[aria-label="删除充电宝"]')[0].trigger('click'); await flushPromises()
+    expect(candidates()).toEqual([12])
+    expect(selects[2].props('disabled')).toBe(false)
   })
   it('赠品自动冻结本次零售价，界面不再提供约定单价，缺价拒绝加入', async () => {
     const wrapper = await render(phone), editor = await pick(wrapper, 'goods:56', 'gift')
@@ -1025,7 +1069,7 @@ describe('商品收银台检索与连续扫码', () => {
     await flushPromises(); await flushPromises()
   }
   const exactOptions = () => mocks.options.mockImplementation(async params => ({ success: true, data: {
-    data: params.match_mode === 'exact' && params.search_mode === 'serial' ? [] : [option],
+    data: params.match_mode === 'exact' && params.search_mode === 'serial' ? [] : [params.search === otherOption.barcode ? otherOption : option],
     pagination: { total: params.match_mode === 'exact' && params.search_mode === 'serial' ? 0 : 1 }
   } }))
   it('按类型检索，点击商品直接加入清单且不展开额外资料面板', async () => {
@@ -1041,10 +1085,12 @@ describe('商品收银台检索与连续扫码', () => {
     const wrapper = await render(), editor = wrapper.findComponent(SalesAdditionalGoods)
     await populate(wrapper, { ...draft(), quantity: 2, unit_price: 25.5 })
     expect(editor.find('.cashier-cart-line__subtotal').text()).toContain('51 元')
+    expect(editor.get('.status-badge.status-danger').text()).toBe('优惠 -¥9')
     mocks.quote.mockResolvedValueOnce({ success: true, data: { available_points: 10, balance: 10, points_used: 10, points_awarded: 0, deduction_cents: 100, gross_cents: 5100, payable_cents: 5000, redemption_ready: true, lines: [{ key: 'goods:goods1', points_used: 10 }] } })
     await redeem(wrapper)
     expect(wrapper.text()).toContain('本单实收：¥50')
     expect(editor.find('.cashier-cart-line__subtotal').text()).toContain('51 元')
+    expect(editor.get('.status-badge.status-danger').text()).toBe('优惠 -¥9')
   })
   it('连续扫相同条码保持前导零并累加普通数量，最终按数量收款', async () => {
     exactOptions()
@@ -1064,15 +1110,40 @@ describe('商品收银台检索与连续扫码', () => {
     mocks.options.mockImplementationOnce(() => new Promise(resolve => { resolveFirst = resolve }))
     await scan(wrapper, '0123')
     expect(submitButton(wrapper).attributes('disabled')).toBeDefined()
-    await scan(wrapper, '0123')
+    await scan(wrapper, '0456')
     const saleTypeSelect = editor.findAllComponents(ElSelect).find(select => select.props('modelValue') === 'sale')
     if (!saleTypeSelect) throw new Error('未找到出库方式下拉框')
     saleTypeSelect.vm.$emit('update:modelValue', 'gift'); await flushPromises()
     resolveFirst({ success: true, data: { data: [option], pagination: { total: 1 } } }); await flushPromises(); await flushPromises()
-    expect(editor.props('modelValue')[0]).toMatchObject({ quantity: 2, sale_type: 'sale' })
+    expect(editor.props('modelValue')).toEqual([
+      expect.objectContaining({ option, quantity: 1, sale_type: 'sale' }),
+      expect.objectContaining({ option: otherOption, quantity: 1, sale_type: 'sale' })
+    ])
     await scan(wrapper, '0123')
-    expect(editor.props('modelValue')[1]).toMatchObject({ quantity: 1, sale_type: 'gift', unit_price: 0, gift_return_unit_price: 30 })
+    expect(editor.props('modelValue')[2]).toMatchObject({ quantity: 1, sale_type: 'gift', unit_price: 0, gift_return_unit_price: 30 })
     expect(submitButton(wrapper).attributes('disabled')).toBeUndefined()
+  })
+  it('同一手机连续扫码拒绝重复赠品，仍可扫码赠送另一种商品', async () => {
+    exactOptions()
+    const wrapper = await render([{ phone_id: 12, sale_price: 100, label: '手机甲' }])
+    const editor = wrapper.findComponent(SalesAdditionalGoods)
+    editor.findAllComponents(ElSelect)[1].vm.$emit('update:modelValue', 'gift')
+    await flushPromises()
+    let resolveFirst!: (value: unknown) => void
+    mocks.options.mockImplementationOnce(() => new Promise(resolve => { resolveFirst = resolve }))
+    await scan(wrapper, '0123'); await scan(wrapper, '0123')
+    resolveFirst({ success: true, data: { data: [option], pagination: { total: 1 } } })
+    await flushPromises(); await flushPromises()
+    expect(editor.props('modelValue')).toEqual([expect.objectContaining({ quantity: 1, linked_phone_id: 12, sale_type: 'gift' })])
+    expect(mocks.error).toHaveBeenCalledWith('该手机已关联当前商品，请在清单原行修改数量')
+    const goodsSelect = editor.findAllComponents(ElSelect)[0]
+    await goodsSelect.props('remoteMethod')?.('充电宝')
+    goodsSelect.vm.$emit('update:modelValue', 'goods:56')
+    await flushPromises()
+    expect(button(editor, '确认').attributes('disabled')).toBeDefined()
+    await scan(wrapper, '0456')
+    expect(editor.props('modelValue')).toHaveLength(2)
+    expect(editor.props('modelValue')[1]).toMatchObject({ option: otherOption, linked_phone_id: 12, sale_type: 'gift' })
   })
   it('扫码SN逐件管理，重复SN及超过库存均不重复加入', async () => {
     mocks.options.mockImplementation(async params => ({ success: true, data: {

@@ -256,6 +256,7 @@
         type="primary"
         class="submit-btn tf-button--h5-action tf-button--h5-action-primary"
         :loading="submitting"
+        :disabled="loading || orderConflict"
         @click="handleSubmit"
       >
         提交订单
@@ -352,7 +353,8 @@ import { H5_STORAGE_KEYS } from '@/constants/storage'
 import { tokenManager, userManager, getUserProfile, type AuthUser } from '@/api/auth'
 import { formatCustomerAddress } from '@/services/region-options'
 import { logger } from '@/utils/logger'
-import { getRequestErrorMessage, getRequestErrorStatus } from '@/utils/api-response'
+import { unifiedApi } from '@/utils/unified-api'
+import { getRequestErrorMessage, getRequestErrorPayload, getRequestErrorStatus } from '@/utils/api-response'
 import { getShopPaymentOptions, isOnlinePaymentMethod } from '@/utils/shop-payment'
 import { useNotification } from '@/composables/useNotification'
 const globalNotifications = useNotification()
@@ -360,6 +362,7 @@ const globalNotifications = useNotification()
 
 type CheckoutItem = Partial<CartItem> & {
   phoneId: number
+  cartItemId?: number
   salePrice: number | string
   store_id?: number
   store_name?: string
@@ -535,6 +538,7 @@ const _formRules = {
 const orderItems = ref<CheckoutItem[]>([])
 const loading = ref(true)
 const submitting = ref(false)
+const orderConflict = ref(false)
 const shopConfig = ref<Partial<ShopConfig>>({})
 const paymentMethodOptions = computed(() => getShopPaymentOptions(shopConfig.value))
 
@@ -666,6 +670,7 @@ const totalAmount = computed(() => {
 const resetCheckoutState = () => {
   loading.value = true
   submitting.value = false
+  orderConflict.value = false
   orderItems.value = []
   availableStores.value = []
   selectedStore.value = null
@@ -700,7 +705,7 @@ const loadOrderItems = async (force = false) => {
             const productResponse = await getProductDetail(item.phoneId)
             const productDetail = productResponse as CheckoutProductDetail
             return {
-              phoneId: item.phoneId,
+              ...item,
               quantity: item.quantity || 1,
               brand_name: productDetail.brand_name || '',
               model_name: productDetail.model_name || '',
@@ -717,7 +722,7 @@ const loadOrderItems = async (force = false) => {
           } catch (error) {
             logger.error('[Checkout] 获取商品详情失败:', error)
             return {
-              phoneId: item.phoneId,
+              ...item,
               quantity: item.quantity || 1,
               brand_name: '未知',
               model_name: '未知',
@@ -800,7 +805,8 @@ const loadConfig = async () => {
 
 // 提交订单
 const handleSubmit = async () => {
-  if (submitting.value) return
+  if (loading.value || submitting.value || orderConflict.value) return
+  submitting.value = true
   try {
     deliveryForm.value.phone = normalizeCustomerPhone(deliveryForm.value.phone)
     addressForm.value.phone = normalizeCustomerPhone(addressForm.value.phone)
@@ -843,8 +849,6 @@ const handleSubmit = async () => {
       syncGuestDeliveryToOrder()
     }
 
-    submitting.value = true
-
     const orderData: OrderData = {
       customerName: form.value.customerName,
       customerPhone: normalizeCustomerPhone(form.value.customerPhone),
@@ -879,6 +883,14 @@ const handleSubmit = async () => {
       path: '/m/order/success'
     })
   } catch (error: unknown) {
+    if (getRequestErrorStatus(error) === 409 && getRequestErrorPayload(error)?.code === 'SHOP_ORDER_ITEM_UNAVAILABLE') {
+      orderConflict.value = true
+      const destination = orderItems.value.some(item => typeof item.cartItemId === 'number') ? '/m/cart' : '/m/products'
+      unifiedApi.clearCache('/public/')
+      globalNotifications.warning(getRequestErrorMessage(error, '商品已被占用，请重新选购'))
+      await router.replace(destination)
+      return
+    }
     logger.error('提交订单失败:', error)
     globalNotifications.error(getRequestErrorMessage(error, '提交订单失败'))
   } finally {

@@ -174,7 +174,11 @@ class AccessoryController {
     return this.readSaleOptions(req, res, next, this.batchFields)
   }
 
-  async readSaleOptions(req, res, next, fields) {
+  salesCheckoutOptions(req, res, next) {
+    return this.readSaleOptions(req, res, next, this.batchFields, { allowSalesCost: true })
+  }
+
+  async readSaleOptions(req, res, next, fields, { allowSalesCost = false } = {}) {
     try {
       const permissions = await fields.getPermissions(req.user.id)
       const hidden = new Set(permissions.hiddenFields || [])
@@ -193,7 +197,11 @@ class AccessoryController {
         ['basic_info.brand_name', 'brand_name'], ['basic_info.specifications', 'product_model'],
         ['basic_info.serial_number', 'serial_number']].filter(([field]) => !hidden.has(field)).map(([, key]) => key)
       const includePurchaseCost = !hidden.has('price_info.purchase_cost')
-      return this.response.success(res, await this.mask(req, await this.service.getSaleOptions(req.user, req.query, searchFields, includePurchaseCost), permissions))
+      const data = await this.service.getSaleOptions(req.user, req.query, searchFields, includePurchaseCost || allowSalesCost)
+      const responsePermissions = allowSalesCost && !includePurchaseCost
+        ? { ...permissions, hiddenFields: permissions.hiddenFields.filter(field => field !== 'price_info.purchase_cost') }
+        : permissions
+      return this.response.success(res, await this.mask(req, data, responsePermissions))
     } catch (error) {
       if (isDatabaseAvailabilityError(error)) return next(error)
       if (!error.statusCode) this.logger.error('读取商品销售候选失败:', error)

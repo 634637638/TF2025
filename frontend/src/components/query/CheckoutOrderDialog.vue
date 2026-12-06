@@ -171,7 +171,7 @@
 import { computed, ref, watch } from 'vue'
 import { printElement } from '@/utils/print'
 import { useNotification } from '@/composables/useNotification'
-import { isCheckoutOrderDetail, giftReturnAgreementText, totalDiscountAmount } from '@/utils/query-goods'
+import { isCheckoutOrderDetail, giftReturnAgreementText, formatTotalSaleDifference } from '@/utils/query-goods'
 import { getCheckoutOrder } from '@/api/query-goods'
 import { useLatestRequest } from '@/composables/useLatestRequest'
 import { usePagePermissions } from '@/composables/usePagePermissions'
@@ -240,6 +240,7 @@ const itemFields = (row: CheckoutOrderItem): RecordDetailField[] => {
   const phone = row.item_type === 'phone'
   const visible = (goodsField: Parameters<typeof goodsVisible>[0], phoneField: string) => phone ? phoneVisible(phoneField) : goodsVisible(goodsField)
   const amounts = phone ? phoneVisible('basic_info.sale_price') : goodsMoneyVisible()
+  const referencePrice = !phone && amounts && goodsVisible('sale_price')
   return [
     { key: 'sale_no', label: props.receipt ? '商品单号' : '销售单号', value: text(row.sale_no), wide: true, visible: goodsVisible('sequence') },
     { key: 'name', label: phone ? '手机型号' : '商品名称', value: text(row.name), wide: true, visible: visible('name', 'basic_info.model') },
@@ -253,11 +254,11 @@ const itemFields = (row: CheckoutOrderItem): RecordDetailField[] => {
     { key: 'sale_type', label: '购买 / 赠送', value: row.sale_type === null ? '-' : row.sale_type === 'gift' ? '赠送' : '购买', visible: phone || goodsVisible('usage_type') },
     { key: 'quantity', label: '数量', value: text(row.quantity), visible: phone || goodsVisible('total_quantity') && goodsVisible('usage_type') },
     { key: 'unit', label: '单位', value: text(row.unit), visible: phone || goodsVisible('unit') },
-    { key: 'reference_unit_price', label: '销售价格', value: money(row.reference_unit_price), visible: amounts && row.reference_unit_price !== undefined },
+    { key: 'reference_unit_price', label: '销售价格', value: money(row.reference_unit_price), visible: referencePrice && row.reference_unit_price !== undefined },
     { key: 'unit_price', label: '成交单价', value: money(row.unit_price), visible: amounts },
-    { key: 'reference_total_amount', label: '销售价格合计', value: money(row.reference_total_amount), visible: amounts && row.reference_total_amount !== undefined },
+    { key: 'reference_total_amount', label: '销售价格合计', value: money(row.reference_total_amount), visible: referencePrice && row.reference_total_amount !== undefined },
     { key: 'gross_amount', label: '成交金额', value: money(row.gross_amount), visible: amounts },
-    { key: 'discount_amount', label: '总优惠', value: money(totalDiscountAmount(row.discount_amount, row.deduction_amount)), visible: amounts && row.discount_amount !== undefined },
+    { key: 'discount_amount', label: '总优惠', value: formatTotalSaleDifference(row.reference_total_amount, row.total_amount, row.sale_type), visible: referencePrice && row.discount_amount !== undefined },
     { key: 'deduction_amount', label: '积分抵扣', value: money(row.deduction_amount), visible: amounts },
     { key: 'total_amount', label: props.receipt ? '实收小计' : '原成交净额', value: money(row.total_amount), visible: amounts },
     { key: 'points_used', label: '消耗积分', value: text(row.points_used), visible: amounts },

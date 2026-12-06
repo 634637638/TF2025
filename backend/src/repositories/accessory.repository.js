@@ -25,10 +25,11 @@ const ACCESSORY_SELECT_FIELDS = (purchaseCost = 'a.purchase_cost') => `
 `
 
 // 展示进价取授权范围内最近一笔有效采购；不改商品主档或历史交易成本。
-function purchaseCostProjection(scope) {
+function purchaseCostProjection(scope, { currentStore = false } = {}) {
   if (!scope) return { sql: 'a.purchase_cost', params: [] }
   const conditions = ['si.accessory_id = a.id', "si.status = 'completed'"], params = []
   appendPurchaseStoreScope(scope, 'si', conditions, params)
+  if (currentStore) conditions.push('si.store_id = st.store_id')
   return { sql: `COALESCE((SELECT si.purchase_cost FROM accessory_stock_in si
     WHERE ${conditions.join(' AND ')} ORDER BY si.inventory_time DESC, si.id DESC LIMIT 1), a.purchase_cost)`, params }
 }
@@ -94,8 +95,8 @@ class AccessoryRepository extends BaseRepository {
     return rows
   }
 
-  /** 销售候选只读取所选授权门店，不返回采购成本或其他门店库存。 */
-  async getSaleOptions({ storeId, search, searchFields, page, pageSize, filmOnly = false, filmFreeOnly, filmModelId, searchMode, exactMatch = false, includePurchaseCost = false }) {
+  /** 销售候选只读取所选授权门店；获权时返回本店参考进价。 */
+  async getSaleOptions({ storeId, search, searchFields, page, pageSize, filmOnly = false, filmFreeOnly, filmModelId, searchMode, exactMatch = false, purchaseCostScope }) {
     const category = `COALESCE(sale_category.name, ${templateField('category')})`
     const columns = { name: templateField('name'), category, barcode: templateField('barcode'), brand_name: 'b.name', product_model: templateField('product_model') }
     const conditions = ['st.store_id = ?', 'st.quantity > 0', `${ACCESSORY_STATUS} = 1`]
@@ -141,14 +142,15 @@ class AccessoryRepository extends BaseRepository {
       ${searchMode === 'serial' ? 'JOIN accessory_serials picked_sn ON picked_sn.accessory_id = a.id AND picked_sn.store_id = st.store_id AND picked_sn.status = \'in_stock\'' : ''}
       WHERE ${conditions.join(' AND ')}`
     const [count] = await this.queryRows(`SELECT COUNT(*) AS total ${from}`, params)
+    const cost = purchaseCostProjection(purchaseCostScope, { currentStore: true })
     const data = await this.queryRows(`SELECT a.id, ${templateField('name')} AS name,
       ${templateField('barcode')} AS barcode, ${category} AS category, b.name AS brand_name, ${templateField('product_model')} AS product_model,
       sale_color.name AS color_name, COALESCE(sale_unit.name, ${templateField('unit')}) AS unit,
-      ${templateField('sale_price')} AS sale_price${includePurchaseCost ? ', a.purchase_cost AS purchase_cost' : ''},
+      ${templateField('sale_price')} AS sale_price${purchaseCostScope ? `, ${cost.sql} AS purchase_cost` : ''},
       ${searchMode === 'regular' ? `st.quantity - ${serialCount}` : searchMode === 'serial' ? '1' : 'st.quantity'} AS quantity,
       ${searchMode === 'regular' ? '0' : searchMode === 'serial' ? '1' : serialCount} AS serial_quantity
       ${searchMode === 'serial' ? ', picked_sn.serial_number' : ''}
-      ${from} ORDER BY ${templateField('name')}, b.name, a.id${searchMode === 'serial' ? ', picked_sn.serial_number' : ''} LIMIT ${pageSize} OFFSET ${(page - 1) * pageSize}`, params)
+      ${from} ORDER BY ${templateField('name')}, b.name, a.id${searchMode === 'serial' ? ', picked_sn.serial_number' : ''} LIMIT ${pageSize} OFFSET ${(page - 1) * pageSize}`, [...cost.params, ...params])
     return { data, pagination: { page, page_size: pageSize, total: Number(count.total) } }
   }
 

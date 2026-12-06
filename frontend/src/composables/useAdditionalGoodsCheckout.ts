@@ -1,7 +1,7 @@
 import { computed, ref } from 'vue'
 import { checkoutSale } from '@/api/sales-checkout'
 import { useNotification } from '@/composables/useNotification'
-import { buildCheckoutInput, checkoutPointsContext, createCheckoutKey, isCheckoutSubmissionRejected } from '@/utils/sales-checkout'
+import { buildCheckoutInput, checkoutGoodsQuantity, checkoutGoodsSubtotalCents, checkoutPointsContext, createCheckoutKey, isCheckoutSubmissionRejected } from '@/utils/sales-checkout'
 import { formatAmount } from '@/utils/format'
 import type { CheckoutAdditionalGoodsDraft, CheckoutCustomerForm, CheckoutPhone, CheckoutQuickPhone, SalesCheckoutInput } from '@/types/sales-checkout'
 
@@ -16,8 +16,8 @@ export const useAdditionalGoodsCheckout = () => {
   const summary = computed(() => {
     const draft = selection.value
     if (!draft?.goods.length) return ''
-    const count = draft.goods.reduce((sum, row) => sum + row.quantity, 0)
-    const cents = draft.goods.reduce((sum, row) => sum + Math.round(Number(row.unit_price || 0) * 100) * row.quantity, 0)
+    const count = draft.goods.reduce((sum, row) => sum + checkoutGoodsQuantity(row), 0)
+    const cents = draft.goods.reduce((sum, row) => sum + (checkoutGoodsSubtotalCents(row) ?? 0), 0)
     return `附加商品金额 ¥${formatAmount(cents / 100)} · ${count} 件商品 · 抵扣 ${draft.points_quote?.points_used || 0} 积分；点击最终确认后统一结算。`
   })
   const save = (draft: CheckoutAdditionalGoodsDraft | null) => {

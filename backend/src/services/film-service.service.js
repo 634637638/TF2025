@@ -163,13 +163,21 @@ class FilmService {
       !phone || !validId(phone.model_id) || !validId(issuedQuantity ?? request.quantity)) {
       reject('自动赠膜记录资料不完整', 409, 'FILM_SERVICE_INVALID')
     }
-    const id = await this.repository.append(connection, {
-      order_id: Number(orderId), customer_id: Number(customerId), qualification_sale_id: null,
-      phone_id: Number(request.linked_phone_id), model_id: Number(phone.model_id),
-      phone_snapshot: { model_name: phone.model_name ?? null, sale_id: Number(saleId), automatic: true },
-      store_id: Number(storeId), operator_id: Number(operatorId), created_by: Number(createdBy),
-      quantity: Number(issuedQuantity ?? request.quantity), business_time: businessTime, created_at: this.now()
-    })
+    let id
+    try {
+      id = await this.repository.append(connection, {
+        order_id: Number(orderId), customer_id: Number(customerId), qualification_sale_id: null,
+        phone_id: Number(request.linked_phone_id), model_id: Number(phone.model_id),
+        phone_snapshot: { model_name: phone.model_name ?? null, sale_id: Number(saleId), automatic: true },
+        store_id: Number(storeId), operator_id: Number(operatorId), created_by: Number(createdBy),
+        quantity: Number(issuedQuantity ?? request.quantity), business_time: businessTime, created_at: this.now()
+      })
+    } catch (error) {
+      if (error.code === 'ER_DUP_ENTRY' && /for key '(?:customer_film_services\.)?uq_film_order'$/.test(error.sqlMessage || error.message)) {
+        reject('批量赠膜所需的数据库索引尚未升级，请联系管理员完成迁移后重试', 409, 'FILM_SERVICE_NOT_READY')
+      }
+      throw error
+    }
     if (!validId(id)) reject('自动赠膜记录保存失败', 409, 'FILM_SERVICE_CONFLICT')
     return Number(id)
   }

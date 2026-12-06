@@ -279,7 +279,7 @@
                 v-else-if="column.key === 'discount_amount'"
                 :class="['status-badge', 'sale-difference-badge', discountBadgeClass(row.reference_total_price, row.total_price, row.sale_type)]"
               >
-                {{ discountDisplay(row.reference_total_price, row.total_price, row.sale_type) }}
+                {{ formatTotalSaleDifference(row.reference_total_price, row.total_price, row.sale_type) }}
               </span>
               <span
                 v-else-if="column.key === 'quantity'"
@@ -449,7 +449,11 @@
                 >
                   <span>{{ column.label }}</span>
                   <strong :class="{ 'goods-detail__long-value': ['store_name', 'operator_name'].includes(column.key) }">
-                    {{ column.key === 'discount_amount' ? display(totalDiscountAmount(detail.discount_amount, detail.deduction_amount), column.format) : display(detail[column.key], column.format) }}
+                    <span
+                      v-if="column.key === 'discount_amount'"
+                      :class="['status-badge', 'sale-difference-badge', discountBadgeClass(detail.reference_total_price, detail.total_price, detail.sale_type)]"
+                    >{{ formatTotalSaleDifference(detail.reference_total_price, detail.total_price, detail.sale_type) }}</span>
+                    <template v-else>{{ display(detail[column.key], column.format) }}</template>
                   </strong>
                 </div>
               </div>
@@ -703,10 +707,10 @@ import { getGoodsFilterOptions, getGoodsProductNameOptions, getStores, searchOpe
 import { useLatestRequest } from '@/composables/useLatestRequest'
 import { usePagePermissions } from '@/composables/usePagePermissions'
 import { useMobile } from '@/composables/mobile'
-import { canViewQueryGoodsField as visible, canViewQueryGoodsStat, ACCESSORY_FIELD_IDS, QUERY_GOODS_STAT_FIELD_IDS, type AccessoryFieldName, type QueryGoodsStatField } from '@/components/accessory-field-permissions'
+import { canViewCheckoutPriceDifference, canViewQueryGoodsField as visible, canViewQueryGoodsStat, ACCESSORY_FIELD_IDS, QUERY_GOODS_STAT_FIELD_IDS, type AccessoryFieldName, type QueryGoodsStatField } from '@/components/accessory-field-permissions'
 import { getAdaptiveActionColumnWidth } from '@/utils/table-layout'
 import { formatAmount, formatCurrency, formatDateTime, formatNumber } from '@/utils/format'
-import { signedSaleDifference, totalDiscountAmount } from '@/utils/query-goods'
+import { formatTotalSaleDifference, saleDifferenceBadgeClass, signedSaleDifference } from '@/utils/query-goods'
 import { TIME_FORMATS } from '@/utils/time'
 import UnifiedSearchPanel from '@/components/search/UnifiedSearchPanel.vue'
 import CheckoutOrderDialog from '@/components/query/CheckoutOrderDialog.vue'
@@ -862,7 +866,8 @@ const allColumns: Column[] = [
   { key: 'points_awarded', label: '获得积分', field: 'total_price', width: 100 },
   { key: 'operator_name', label: '销售员', field: 'operator_name', width: 110 }
 ]
-const columns = computed(() => allColumns.filter(column => visible(column.field)))
+const columns = computed(() => allColumns.filter(column => visible(column.field) &&
+  (column.key !== 'discount_amount' || canViewCheckoutPriceDifference(visible))))
 const tableColumnOrder: Column['key'][] = ['store_name', 'sale_time', 'brand_name', 'name', 'category', 'sale_type', 'customer_name', 'customer_phone']
 const hiddenTableColumnKeys: Column['key'][] = ['sale_no', 'remaining_quantity', 'returned_quantity', 'unit_price', 'product_model', 'profit', 'points_used']
 const tableColumns = computed(() => {
@@ -889,22 +894,9 @@ const tableCellDisplay = (row: AccessorySaleRecord, column: Column) => {
   }
   return display(row[column.key], column.format)
 }
-const signedDifferenceDisplay = (referenceTotal: unknown, receivedTotal: unknown, saleType: unknown) => {
-  const difference = signedSaleDifference(referenceTotal, receivedTotal, saleType)
-  if (difference === null) return '-'
-  if (difference === 0) return '¥0'
-  return `${difference < 0 ? '-' : '+'}¥${formatAmount(Math.abs(difference))}`
-}
-const signedDifferenceBadgeClass = (referenceTotal: unknown, receivedTotal: unknown, saleType: unknown) => {
-  const difference = signedSaleDifference(referenceTotal, receivedTotal, saleType)
-  return difference === null ? 'status-disabled' : difference < 0 ? 'status-danger' : difference > 0 ? 'status-success' : 'status-disabled'
-}
-const discountDisplay = (referenceTotal: unknown, receivedTotal: unknown, saleType: unknown) => saleType === 'gift'
-  ? '免费'
-  : signedDifferenceDisplay(referenceTotal, receivedTotal, saleType)
 const discountBadgeClass = (referenceTotal: unknown, receivedTotal: unknown, saleType: unknown) => saleType === 'gift'
   ? 'status-info'
-  : signedDifferenceBadgeClass(referenceTotal, receivedTotal, saleType)
+  : saleDifferenceBadgeClass(signedSaleDifference(referenceTotal, receivedTotal, saleType))
 const saleTypeLabel = (value: unknown) => value === 'gift' ? '赠送' : value === 'sale' ? '销售' : '-'
 const saleTypeBadgeClass = (value: unknown) => value === 'gift' ? 'status-warning' : value === 'sale' ? 'status-success' : 'status-disabled'
 const load = async () => {

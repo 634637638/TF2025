@@ -5,13 +5,13 @@
     v-bind="$attrs"
     class="price-input-number"
     :model-value="normalizedValue"
-    :precision="inputPrecision"
+    :precision="undefined"
     :controls="false"
     inputmode="decimal"
     @update:model-value="updateValue"
     @input="handleInput"
     @change="handleChange"
-    @blur="handleBlur"
+    @blur="emit('blur', $event)"
     @focus="emit('focus', $event)"
   >
     <template
@@ -41,7 +41,6 @@ const emit = defineEmits<{
   focus: [event: FocusEvent]
 }>()
 const inputRef = ref<InstanceType<typeof ElInputNumber> | null>(null)
-const inputPrecision = ref<number>()
 const normalize = (value: number | null | undefined): number | null | undefined => (
   value === null || value === undefined
     ? value
@@ -94,18 +93,12 @@ onBeforeUnmount(() => {
   nativeEvents.forEach(type => nativeRoot?.removeEventListener(type, guardNativeInput, true))
 })
 
-// 编辑时保留组件库的两位小数校验；完成编辑后按数值展示，避免补 .00。
+// 组件库保留输入原文，金额精度统一在对外传递数值时处理。
 const handleInput = (value: number | null | undefined) => {
-  inputPrecision.value = 2
   emit('input', normalize(value))
 }
 const handleChange = (value: number | null | undefined, previous: number | null | undefined) => {
-  inputPrecision.value = undefined
   emit('change', normalize(value), normalize(previous))
-}
-const handleBlur = (event: FocusEvent) => {
-  inputPrecision.value = undefined
-  emit('blur', event)
 }
 
 defineExpose({

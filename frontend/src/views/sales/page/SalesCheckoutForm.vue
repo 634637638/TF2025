@@ -234,8 +234,13 @@
       </div>
 
       <SalesProfitSummary
-        v-if="profitLines.length && canViewPrice"
+        v-if="profitLines.length && (canViewPrice || showSalesAccessoryPrice && additionalGoods?.length)"
         :lines="profitLines"
+        :goods="additionalGoods"
+        :show-phone-sale-price="canViewField('sale_price')"
+        :show-phone-cost="canViewPrice"
+        :show-goods="showGoods"
+        :show-sales-accessory-price="showSalesAccessoryPrice"
       />
     </el-form>
   </div>
@@ -249,6 +254,7 @@ import CustomerNameLockInput from '@/components/common/CustomerNameLockInput.vue
 import CustomerSearchDropdown from '@/components/common/CustomerSearchDropdown.vue'
 import { PaymentChannelSelect, PaymentMethodSelect } from '@/components/payment'
 import { hasPaymentChannelOptions, requiresTransactionNumber } from '@/constants/paymentMethods'
+import { isMoneyInput } from '@/utils/security'
 import SalesProfitSummary from './SalesProfitSummary.vue'
 import type { CheckoutGoodsDraft } from '@/types/sales-checkout'
 import type { Operator, Phone, Store } from '@/types'
@@ -275,12 +281,11 @@ const props = defineProps<{
   operators: Operator[]
   selectedPhone: Phone | null
   batchMode: boolean
-  profit: string | null
-  profitMargin: string
-  profitClass: string
   additionalGoods?: CheckoutGoodsDraft[]
   canViewField: (_fieldName: string) => boolean
   canViewPrice: boolean
+  showGoods: boolean
+  showSalesAccessoryPrice?: boolean
   isCurrentUser: (_operator: Operator) => boolean
 }>()
 
@@ -312,17 +317,14 @@ const updatePrice = (field: 'purchase_cost' | 'sale_price', value: number | null
 const profitLines = computed<SalesProfitLine[]>(() => {
   const lines: SalesProfitLine[] = []
   const salePrice = Number(saleForm.sale_price)
-  if (props.selectedPhone && Number.isFinite(salePrice) && salePrice > 0) {
-    const rawCost = saleForm.purchase_cost === '' ? props.selectedPhone.purchase_cost : Number(saleForm.purchase_cost)
-    lines.push({ key: `phone:${props.selectedPhone.id}`, type: 'phone', name: [props.selectedPhone.brand, props.selectedPhone.model, props.selectedPhone.memory].filter(Boolean).join(' · ') || `设备 #${props.selectedPhone.id}`, quantity: 1,
-      purchase_cost: Number.isFinite(Number(rawCost)) ? Number(rawCost) : null, sale_price: salePrice })
-  }
-  for (const row of props.additionalGoods || []) {
-    if (!row.option) continue
-    const rawCost = row.option.purchase_cost
-    lines.push({ key: `goods:${row.key}`, type: 'goods', name: [row.option.name, row.option.product_model, ...row.serial_numbers].filter(Boolean).join(' · '), quantity: row.quantity,
-      purchase_cost: rawCost === null || rawCost === undefined || !Number.isFinite(Number(rawCost)) ? null : Number(rawCost),
-      sale_price: row.sale_type === 'gift' ? 0 : Number(row.unit_price || 0), sale_type: row.sale_type })
+  if (props.selectedPhone && (salePrice > 0 || props.additionalGoods?.length)) {
+    const rawCost = saleForm.purchase_cost === '' ? props.selectedPhone.purchase_cost : saleForm.purchase_cost
+    lines.push({
+      key: `phone:${props.selectedPhone.id}`,
+      name: [props.selectedPhone.brand, props.selectedPhone.model, props.selectedPhone.memory].filter(Boolean).join(' · ') || `设备 #${props.selectedPhone.id}`,
+      purchase_cost: isMoneyInput(rawCost) ? Number(rawCost) : null,
+      sale_price: isMoneyInput(saleForm.sale_price) && salePrice > 0 ? salePrice : null
+    })
   }
   return lines
 })

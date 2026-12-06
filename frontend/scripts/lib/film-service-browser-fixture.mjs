@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { salesEnvironment, button, clickButton, clickVisible, field, input, select, checkBoundaries } from './sales-checkout-browser-fixture.mjs'
+import { salesEnvironment, button, clickButton, clickVisible, field, input, select, checkBoundaries, checkSettlementRow } from './sales-checkout-browser-fixture.mjs'
 
 // 真实组件与键鼠操作；仅内存服务替身，全部业务网络访问拒绝。
 export const filmServiceEntry = `${salesEnvironment}
@@ -14,9 +14,11 @@ window.filmState={holdRead:true,stocks:{1:{56:100,57:100},2:{56:80,57:80}},order
 window.fixture.filmReads=[];
 window.fixture.denied.push('accessories:view','accessories:create','accessories:gift','query:goods-view','query:goods-sell','query:goods-gift');
 const quotePost=window.mockPost;
+const summaryRead=window.mockRead;
 window.mockRead=(url,config)=>{
   window.fixture.filmReads.push({url,config:JSON.parse(JSON.stringify(config))});
   const state=window.filmState;
+  if(url==='/query/customers/9/film-services/customer-summary')return summaryRead('/sales/checkout/customer-summary',config);
   if(url==='/query/customers/9/film-services'){
     if(config.params.phone_id!==11)throw Error('缺少当前手机关联');
     const {page,page_size:size,sale_type:saleType}=config.params,total=state.rows.length;
@@ -75,13 +77,19 @@ async function paidMode(page) {
   const radio = await page.$('.el-radio-button input[value="paid"]')
   await clickVisible(await radio.evaluateHandle(element => element.closest('.el-radio-button')))
 }
-async function openCheckout(page) {
+async function openCheckout(page, store, product) {
   await paidMode(page)
-  await clickButton(page, '选择商品并收款')
-  await page.waitForFunction(() => document.body.textContent.includes('确认办理贴膜') && !document.body.textContent.includes('正在读取销售门店'))
-  for (const [label, value] of [['客户姓名', '样本客户'], ['客户手机号', '13900000001']]) {
-    assert.deepEqual(await (await field(page, label)).$eval('input', element => ({ value: element.value, readonly: element.readOnly })), { value, readonly: true })
+  const storeField = await field(page, '服务门店')
+  if (!await storeField.$eval('.el-select', (element, name) => element.textContent.includes(name), store)) {
+    await select(page, '服务门店', store)
   }
+  const productField = await field(page, '选择商品')
+  await page.waitForFunction(element => element.querySelector('.el-select input'), {}, productField)
+  if (!await productField.$eval('.el-select', (element, name) => element.textContent.includes(name), product)) {
+    await select(page, '选择商品', product)
+  }
+  await clickButton(page, '选择商品并收款')
+  await page.waitForSelector('.checkout-settlement__primary', { visible: true })
 }
 async function counts(page) {
   return page.evaluate(() => ({ services: window.filmState.rows.length, quantity: window.filmState.rows.reduce((sum, row) => sum + row.quantity, 0),
@@ -93,7 +101,7 @@ async function expectHistory(page, services, quantity) {
     const labels = [...summary.querySelectorAll('dt')], values = [...summary.querySelectorAll('dd')]
     const read = label => values[labels.findIndex(element => element.textContent.trim() === label)]?.textContent.trim()
     const deviceRows = window.filmState.rows.filter(row => row.phone_id === 11)
-    return !document.body.textContent.includes('确认办理贴膜') && read('累计总贴膜') === `${services} 次 · ${quantity} 张` &&
+    return !document.querySelector('.checkout-settlement__primary') && read('累计总贴膜') === `${services} 次 · ${quantity} 张` &&
       read('本机累计贴膜') === `${deviceRows.length} 次 · ${deviceRows.reduce((sum, row) => sum + row.quantity, 0)} 张`
   }, {}, services, quantity)
   const latest = await page.evaluate(() => JSON.parse(JSON.stringify(window.fixture.filmReads.filter(row => row.url.endsWith('/film-services')).at(-1))))
@@ -153,7 +161,12 @@ export async function verifyFilmService(page, capture = async () => {}) {
     const segments=[...document.querySelectorAll('.film-history-filter .el-radio-button__inner')]
     const segmentRects=segments.map(element=>element.getBoundingClientRect())
     const publicHeight=parseFloat(getComputedStyle(segments[0]).getPropertyValue(innerWidth<=767?'--mobile-control-height':'--input-height-default'))
-    const controlHeight=segments.every(element=>Math.abs(element.getBoundingClientRect().height-publicHeight)<1)
+    const heightSample=document.createElement('span')
+    heightSample.style.cssText='position:absolute;visibility:hidden;height:var(--tf-tabs-height)'
+    segments[0].append(heightSample)
+    const segmentHeight=heightSample.getBoundingClientRect().height
+    heightSample.remove()
+    const controlHeight=segments.every(element=>Math.abs(element.getBoundingClientRect().height-(innerWidth<=767?publicHeight:segmentHeight))<1)
     const displayControlsEqual=[...document.querySelectorAll('.film-history-sort')]
       .filter(element=>element.checkVisibility())
       .every(element=>Math.abs(element.getBoundingClientRect().height-publicHeight)<1)
@@ -170,7 +183,7 @@ export async function verifyFilmService(page, capture = async () => {}) {
       product:sameLine(product,['.film-history-product__name','.film-history-product__details']),
       overflow:document.documentElement.scrollWidth>innerWidth+1 }
   })
-  assert.deepEqual(lines,{ compactControlsEqual:true,displayControlsEqual:true,metaSingleLine:true,controlHeight:true,equalSegments:true,headingFits:true,modeLabel:false,header:true,product:true,overflow:false },'筛选与排序30px、标签与单号20px，复制图标不溢出且设备和商品分别同行')
+  assert.deepEqual(lines,{ compactControlsEqual:true,displayControlsEqual:true,metaSingleLine:true,controlHeight:true,equalSegments:true,headingFits:true,modeLabel:false,header:true,product:true,overflow:false },'筛选与排序沿用各自公共高度、标签与单号20px，复制图标不溢出且设备和商品分别同行')
   const filter=async value=>{
     await clickVisible(await (await page.$('.film-history-filter input[value="'+value+'"]')).evaluateHandle(element=>element.closest('.el-radio-button')))
     await page.waitForFunction(value=>window.fixture.filmReads.filter(row=>row.url.endsWith('/film-services')).at(-1)?.config.params.sale_type===(value==='free'?'gift':value==='paid'?'sale':undefined),{},value)
@@ -212,11 +225,9 @@ export async function verifyFilmService(page, capture = async () => {}) {
   await page.waitForFunction(() => document.querySelectorAll('.film-history-card').length===20)
   await page.evaluate(() => { const list=document.querySelector('.film-history-list'); list.scrollTop=list.scrollHeight })
   await page.waitForFunction(() => document.body.textContent.includes('历史免费膜20'))
-  await openCheckout(page)
-  await select(page, '销售门店', '一店')
-  await select(page, '商品名称', '免费普通膜', 0, '000457')
+  await openCheckout(page, '一店', '免费普通膜')
   await clickButton(page, '取消')
-  await page.waitForFunction(() => !document.body.textContent.includes('确认办理贴膜'))
+  await page.waitForSelector('.checkout-settlement__primary', { hidden: true })
   assert.deepEqual(await counts(page), initial, '收费选品取消不扣库')
   await clickVisible(await (await page.$('.el-radio-button input[value="free"]')).evaluateHandle(element => element.closest('.el-radio-button')))
   await select(page, '服务门店', '二店')
@@ -245,19 +256,16 @@ export async function verifyFilmService(page, capture = async () => {}) {
   assert.deepEqual((await counts(page)).stocks, { 1: { 56: 100, 57: 100 }, 2: { 56: 80, 57: 77 } })
 
   await reopenFilm(page)
-  await openCheckout(page)
-  await select(page, '销售门店', '二店')
-  await select(page, '商品名称', '收费高清膜', 0)
-  await select(page, '支付方式', '现金')
-  assert.equal(await (await field(page, '出库方式', 0)).$eval('.el-select', element => element.textContent.trim()), '销售', '收费默认正常销售')
-  await input(page, '本条抵扣积分', '10', 0)
-  await clickButton(page, '确认办理贴膜')
-  await page.waitForFunction(() => window.fixture.notices.at(-1)?.message.includes('积分试算'))
+  await openCheckout(page, '二店', '收费高清膜')
+  await select(page, '收款方式', '现金')
+  await page.waitForFunction(() => document.querySelector('.checkout-settlement')?.textContent.includes('可用积分：1000'))
+  await checkSettlementRow(page, '积分抵扣')
   assert.equal((await counts(page)).posts, 2)
-  await clickButton(page, '积分试算')
-  await page.waitForFunction(() => document.body.textContent.includes('可用积分 1000'))
+  await clickButton(page, '积分抵扣')
+  await page.waitForFunction(() => document.querySelector('.checkout-settlement__amount')?.textContent.includes('¥19'))
+  await checkSettlementRow(page, '取消抵扣')
   await checkBoundaries(page)
-  await clickButton(page, '确认办理贴膜')
+  await clickButton(page, '确认收款')
   await expectHistory(page, 23, 46)
   const paid = await page.evaluate(() => JSON.parse(JSON.stringify(window.fixture.posts.at(-1).data)))
   assert.notEqual(paid.request_key, free[0].data.request_key)
@@ -266,9 +274,9 @@ export async function verifyFilmService(page, capture = async () => {}) {
   assert.equal(paid.payment_info.payment_amount, 19)
   assert.deepEqual((await counts(page)).stocks, { 1: { 56: 100, 57: 100 }, 2: { 56: 79, 57: 77 } })
   await reopenFilm(page)
-  await openCheckout(page)
+  await openCheckout(page, '二店', '收费高清膜')
   await page.evaluate(() => window.fixture.hidden.push('price_info.total_price'))
-  await page.waitForFunction(() => !document.body.textContent.includes('确认办理贴膜'))
+  await page.waitForSelector('.checkout-settlement__primary', { hidden: true })
   assert.equal((await counts(page)).posts, 3)
   await page.evaluate(() => window.fixture.denied.push('query:film'))
   await page.waitForFunction(() => document.body.textContent.includes('缺少贴膜权限'))

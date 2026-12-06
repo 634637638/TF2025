@@ -235,14 +235,14 @@
               </div>
             </div>
             <div
-              v-if="canViewPrice"
+              v-if="canViewPrice && canViewField('sale_price')"
               class="batch-item-profit"
             >
               <span>单台利润</span>
               <span
                 class="item-profit"
                 :class="{ negative: isLoss(item) }"
-              >¥{{ itemProfit(item) }}</span>
+              >{{ formatItemProfit(item) }}</span>
             </div>
           </article>
         </div>
@@ -303,7 +303,7 @@
               </template>
             </el-table-column>
             <el-table-column
-              v-if="canViewPrice"
+              v-if="canViewPrice && canViewField('sale_price')"
               label="单台利润"
               width="110"
             >
@@ -311,7 +311,7 @@
                 <span
                   class="item-profit"
                   :class="{ negative: isLoss(row) }"
-                >¥{{ itemProfit(row) }}</span>
+                >{{ formatItemProfit(row) }}</span>
               </template>
             </el-table-column>
           </el-table>
@@ -363,11 +363,18 @@
       </div>
 
       <div
-        v-if="batchItems.length > 0 && batchItems.some(item => Number(item.sale_price) > 0) && canViewPrice"
+        v-if="batchItems.length > 0 && (canViewPrice && batchItems.some(item => Number(item.sale_price) > 0) || additionalGoods?.length && (canViewPrice || showSalesAccessoryPrice))"
         class="form-section"
       >
         <h4>利润计算</h4>
-        <SalesProfitSummary :lines="profitLines" />
+        <SalesProfitSummary
+          :lines="profitLines"
+          :goods="additionalGoods"
+          :show-phone-sale-price="canViewField('sale_price')"
+          :show-phone-cost="canViewPrice"
+          :show-goods="showGoods"
+          :show-sales-accessory-price="showSalesAccessoryPrice"
+        />
       </div>
 
       <div class="form-section">
@@ -395,6 +402,7 @@ import CustomerSearchDropdown from '@/components/common/CustomerSearchDropdown.v
 import { PaymentChannelSelect, PaymentMethodSelect } from '@/components/payment'
 import { hasPaymentChannelOptions, requiresTransactionNumber } from '@/constants/paymentMethods'
 import { formatAmount } from '@/utils/format'
+import { isMoneyInput } from '@/utils/security'
 import { useMobile } from '@/composables/mobile'
 import SalesProfitSummary from './SalesProfitSummary.vue'
 import type { CheckoutGoodsDraft } from '@/types/sales-checkout'
@@ -419,9 +427,9 @@ const props = defineProps<{
   submitting: boolean
   canViewField: (_fieldName: string) => boolean
   canViewPrice: boolean
+  showGoods: boolean
+  showSalesAccessoryPrice?: boolean
   isCurrentUser: (_operator: Operator) => boolean
-  totalCost: number
-  totalProfit: string | number
   additionalGoods?: CheckoutGoodsDraft[]
 }>()
 
@@ -471,25 +479,22 @@ const showCustomerSearch = computed({
   get: () => props.showCustomerSearch,
   set: value => emit('update:showCustomerSearch', value)
 })
-const profitLines = computed<SalesProfitLine[]>(() => [
-  ...props.batchItems.map(item => ({
-    key: `phone:${item.phone_id}`, type: 'phone' as const, name: deviceName(item), quantity: 1,
-    purchase_cost: Number.isFinite(Number(item.purchase_cost)) ? Number(item.purchase_cost) : null,
-    sale_price: Number(item.sale_price) || 0
-  })),
-  ...(props.additionalGoods || []).filter(row => row.option).map(row => ({
-    key: `goods:${row.key}`, type: 'goods' as const, name: [row.option!.name, row.option!.product_model, ...row.serial_numbers].filter(Boolean).join(' · '), quantity: row.quantity,
-    purchase_cost: row.option!.purchase_cost === null || row.option!.purchase_cost === undefined || !Number.isFinite(Number(row.option!.purchase_cost)) ? null : Number(row.option!.purchase_cost),
-    sale_price: row.sale_type === 'gift' ? 0 : Number(row.unit_price || 0), sale_type: row.sale_type
-  }))
-])
+const profitLines = computed<SalesProfitLine[]>(() => props.batchItems.map(item => ({
+  key: `phone:${item.phone_id}`,
+  name: deviceName(item),
+  purchase_cost: isMoneyInput(item.purchase_cost) ? Number(item.purchase_cost) : null,
+  sale_price: isMoneyInput(item.sale_price) && Number(item.sale_price) > 0 ? Number(item.sale_price) : null
+})))
 
-const itemProfit = (item: BatchSaleItem) => (
-  formatAmount((Number.parseFloat(item.sale_price) || 0) - (Number.parseFloat(item.purchase_cost) || 0))
-)
-const isLoss = (item: BatchSaleItem) => (
-  (Number.parseFloat(item.sale_price) || 0) < (Number.parseFloat(item.purchase_cost) || 0)
-)
+const itemProfit = (item: BatchSaleItem) => {
+  if (!isMoneyInput(item.purchase_cost) || !isMoneyInput(item.sale_price) || Number(item.sale_price) <= 0) return null
+  return (Math.round(Number(item.sale_price) * 100) - Math.round(Number(item.purchase_cost) * 100)) / 100
+}
+const formatItemProfit = (item: BatchSaleItem) => {
+  const profit = itemProfit(item)
+  return profit === null ? '待核对' : `¥${formatAmount(profit)}`
+}
+const isLoss = (item: BatchSaleItem) => (itemProfit(item) ?? 0) < 0
 const deviceName = (item: BatchSaleItem) => (
   [item.brand, item.model, item.memory].filter(Boolean).join(' ') || '未命名设备'
 )

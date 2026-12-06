@@ -22,6 +22,9 @@ export const ACCESSORY_FIELD_IDS = {
 
 export type AccessoryFieldName = keyof typeof ACCESSORY_FIELD_IDS
 
+export const canViewCheckoutPriceDifference = (visible: (field: AccessoryFieldName) => boolean) =>
+  (['usage_type', 'sale_price', 'unit_price', 'total_quantity', 'total_price'] as const).every(visible)
+
 const canViewField = (moduleKey: string, field: AccessoryFieldName) => {
   const visible = (key: AccessoryFieldName) => fieldPermissions.isFieldVisible(moduleKey, ACCESSORY_FIELD_IDS[key])
   if (!visible(field)) return false

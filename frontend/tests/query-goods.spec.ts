@@ -106,6 +106,11 @@ it('商品列表按销售价合计与实收显示带符号优惠，优惠红色�
   await button(wrapper, '搜索').trigger('click'); await flushPromises()
   expect(wrapper.text()).toContain('+¥30')
   expect(wrapper.find('.sale-difference-badge.status-success').text()).toBe('+¥30')
+  const detail = row({ sale_type: 'sale', unit_price: '57.50', total_price: '110.00',
+    reference_unit_price: '40.00', reference_total_price: '80.00', discount_amount: '0.00', deduction_amount: '5.00' })
+  mocks.get.mockResolvedValueOnce({ data: { ...detail, serial_numbers: [], batches: [] } })
+  await button(wrapper, '详情').trigger('click'); await flushPromises()
+  expect(wrapper.get('.dialog .sale-difference-badge.status-success').text()).toBe('+¥30')
 })
 
 it('切换商品模式每页条数后回到第一页并提交新的页大小', async () => {

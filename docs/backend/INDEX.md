@@ -65,6 +65,7 @@
 - [导航站接口](guide-navigation-api.md) - `/DH` 公开导航、`/guide` 管理接口、密码策略和二维码存储
 - [安全文件访问](secure-file-access-standard.md) - 私有文件受控访问、短时签名、静态目录边界和生命周期
 - [商城地图与支付服务配置](shop-provider-config-standard.md) - provider 配置、密钥加密、公开字段白名单与支付接入边界
+- [商城手机占用与并发下单](shop-provider-config-standard.md#商城手机占用与并发下单) - 设备事务锁、付款截止、取消释放、冲突响应与商城单号
 - [站内公告](site-announcements.md) - 管理/员工 API、权限及数据库迁移
 - [备份管理](backup-management.md) - 数据库/完整备份、定时生成与本地保留数量、多账户阿里云盘自动上传、文件管理与下载恢复边界
 

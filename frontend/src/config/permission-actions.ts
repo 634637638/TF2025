@@ -3,6 +3,7 @@ import capabilities from '../../../backend/src/config/module-permission-capabili
 const icons: Record<string, string> = {
   view: 'eye', 'goods-view': 'search', 'goods-sell': 'shopping-cart', 'goods-gift': 'gift',
   create: 'plus', 'stock-in': 'boxes', sell: 'cash-register', gift: 'gift', transfer: 'exchange-alt',
+  'accessory-price': 'tags',
   'return-to-stock': 'undo-alt', exchange: 'exchange-alt', film: 'mobile-alt', wholesale: 'boxes',
   'proxy-transfer': 'exchange-alt', edit: 'edit', delete: 'trash', match: 'link', deliver: 'check-circle',
   'edit-history': 'history', cancel: 'ban', approve: 'check-circle', pay: 'money-bill-wave', 'return-check': 'clipboard-check',

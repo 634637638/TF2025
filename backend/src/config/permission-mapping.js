@@ -31,6 +31,7 @@ module.exports = Object.freeze({
   'sales:view': ['sales_salesview:view', 'sales_phonesaleview:view'],
   'sales:create': ['sales_salesview:create', 'sales_phonesaleview:create'],
   'sales:sell': ['sales_salesview:sell', 'sales_phonesaleview:sell'],
+  'sales:accessory-price': ['sales_salesview:accessory-price'],
   'sales:wholesale': ['sales_salesview:wholesale'],
   'sales:proxy-transfer': ['sales_salesview:proxy-transfer'],
   'sales:edit': ['sales_salesview:edit', 'sales_phonesaleview:edit'],

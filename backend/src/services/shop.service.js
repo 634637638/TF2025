@@ -6,6 +6,7 @@ const { withConnection } = require('../core/db/connection')
  */
 
 const db = require('../config/database')
+const ShopPublicService = require('./shop-public.service')
 const PhoneProductRepository = require('../repositories/phone-product.repository')
 const fs = require('fs').promises
 const path = require('path')
@@ -45,8 +46,9 @@ function getBannerImagePaths({ image_url, images }) {
 }
 
 class ShopService {
-  constructor({ phoneProducts = new PhoneProductRepository() } = {}) {
+  constructor({ phoneProducts = new PhoneProductRepository(), orderService = new ShopPublicService() } = {}) {
     this.phoneProducts = phoneProducts
+    this.orderService = orderService
   }
 
   async assertPhoneAccess(actor, phoneId, imageId = null) {
@@ -1016,13 +1018,8 @@ class ShopService {
   /**
    * 更新订单状态
    */
-  async updateOrderStatus(orderId, status, _userId) {
-    const query = `
-      UPDATE H5_orders
-      SET status = ?, updated_at = NOW()
-      WHERE id = ?
-    `
-    await db.getDatabase().query(query, [status, orderId])
+  async updateOrderStatus(orderId, status, userId) {
+    return this.orderService.updateOrderStatus(orderId, status, userId)
   }
 
   // ============================================================================

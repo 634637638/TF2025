@@ -45,9 +45,23 @@ afterEach(() => { wrappers.splice(0).forEach(wrapper => wrapper.unmount()); vi.r
 it('整单显示原手机、购买及赠品、SN和积分；请求复用统一接口且关闭缓存及全局Loading', async () => {
   const wrapper = await render()
   expect(wrapper.text()).not.toContain('以下为本次结算的原成交记录')
-  for (const value of ['原手机型号', '原充电器', '原赠膜', '赠送', '000SN1、000SN2', '整批公共备注', '本单现金入账', '¥115', '总优惠', '¥7.5', '500']) expect(wrapper.text()).toContain(value)
+  for (const value of ['原手机型号', '原充电器', '原赠膜', '赠送', '000SN1、000SN2', '整批公共备注', '本单现金入账', '¥115', '总优惠', '-¥7.5', '免费', '500']) expect(wrapper.text()).toContain(value)
   expect(mocks.get).toHaveBeenCalledWith('/query/goods/51/order', expect.objectContaining({ signal: expect.any(AbortSignal), useCache: false, showLoading: false, showError: false }))
   expect(wrapper.findAll('.el-descriptions').every(item => item.classes().includes('tf-record-descriptions'))).toBe(true)
+})
+
+it('整单总优惠显示抵扣后仍保留的溢价，隐藏参考价时不显示差额', async () => {
+  const data = order()
+  data.items[1] = line({ unit_price: 15, gross_amount: 30, total_amount: 25, discount_amount: 0 })
+  Object.assign(data, { total_amount: 130, final_amount: 125, paid_amount: 125 })
+  mocks.get.mockResolvedValue({ success: true, data })
+  const wrapper = await render()
+  expect(wrapper.text()).toContain('+¥2.5')
+  wrapper.unmount()
+  hidden.goods = ['price_info.sale_price']
+  const restricted = await render()
+  expect(restricted.text()).not.toContain('+¥2.5')
+  expect(restricted.text()).toContain('¥25')
 })
 
 it('切换手机来源废弃旧请求，旧单晚到不覆盖新单，关闭时清除结果及取消请求', async () => {

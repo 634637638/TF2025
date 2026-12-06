@@ -76,7 +76,7 @@
             @save-summary="saveInventorySummaryAsImage"
             @set-view-mode="viewMode = $event"
             @open-wholesale="openWholesaleModal"
-            @batch-sale="showBatchSaleModal = true"
+            @batch-sale="openBatchSaleModal"
             @clear-selection="clearBatchSelection"
           />
 
@@ -195,12 +195,11 @@
             :operators="operators"
             :selected-phone="selectedPhone"
             :batch-mode="batchMode"
-            :profit="profit"
-            :profit-margin="profitMargin"
-            :profit-class="profitClass"
             :additional-goods="singleAdditionalGoods.selection.value?.goods || []"
             :can-view-field="canViewSaleField"
             :can-view-price="canViewPrice"
+            :show-goods="goodsPermissions.canView.value"
+            :show-sales-accessory-price="canViewSalesAccessoryPrice"
             :is-current-user="isCurrentUser"
             @customer-search="handleCustomerSearch"
             @select-customer="selectCustomer"
@@ -283,9 +282,9 @@
         :submitting="submitting"
         :can-view-field="canViewSaleField"
         :can-view-price="canViewPrice"
+        :show-goods="goodsPermissions.canView.value"
+        :show-sales-accessory-price="canViewSalesAccessoryPrice"
         :is-current-user="isCurrentUser"
-        :total-cost="getTotalCost()"
-        :total-profit="getTotalProfit"
         :additional-goods="batchAdditionalGoods.selection.value?.goods || []"
         @clear-selection="clearBatchSelection"
         @continue-selection="showBatchSaleModal = false"
@@ -358,6 +357,8 @@
     <SalesGoodsCheckoutDialog
       v-if="showGoodsCheckout"
       v-model="showGoodsCheckout"
+      field-source="accessories"
+      :show-sales-accessory-price="canViewSalesAccessoryPrice"
       :phones="goodsCheckoutPhones"
       :defaults="goodsCheckoutDefaults"
       :initial-selection="goodsCheckoutSelection"
@@ -426,6 +427,7 @@ import { useNotification } from '@/composables/useNotification'
 import { useImportExport } from '@/composables/useImportExport'
 import { usePagePermissions } from '@/composables/usePagePermissions'
 import { useRefreshData } from '@/composables/useRefreshData'
+import { useLatestRequest } from '@/composables/useLatestRequest'
 import { useLoadingState, useDebounce } from '@/composables'
 import { fieldPermissions } from '@/composables/useFieldPermissions'
 import { useAuthStore } from '@/stores/auth'
@@ -448,12 +450,13 @@ import { storage } from '@/services/storage'
 import { createTableImage } from '@/utils/table-image'
 import { toCanonicalPhoneUpdatePayload } from '@/utils/phone-update-payload'
 import { resolvePhoneReferenceIds } from '@/utils/phone-reference-ids'
-import { PHONE_EDIT_STATUS_OPTIONS } from '@/constants/phoneStatuses'
+import { isPhoneSaleActionAvailable, isPhoneSellable, PHONE_EDIT_STATUS_OPTIONS } from '@/constants/phoneStatuses'
 import { sortAvailableSalesPhones } from './sales-sort'
 import { isCurrentMobileViewport } from '@/utils/device-detection'
 import { useSalesBaseOptions } from './useSalesBaseOptions'
 import { useSalesCheckout } from './useSalesCheckout'
 import { useAdditionalGoodsCheckout } from '@/composables/useAdditionalGoodsCheckout'
+import { useGoodsPermissions } from '@/composables/useGoodsPermissions'
 import { canViewAccessoryField } from '@/components/accessory-field-permissions'
 import { useSalesCustomers } from './useSalesCustomers'
 import { useSalesInventorySummary } from './useSalesInventorySummary'
@@ -461,7 +464,6 @@ import { getSalesFieldKey } from './sales-field-permissions'
 import type { CheckoutAdditionalGoodsDraft, CheckoutCustomerForm, CheckoutPhone } from '@/types/sales-checkout'
 import {
   detectEditNoImeiMode as detectEditNoIMEIMode,
-  findPhoneByRouteId,
   formatSalesDate as formatDate,
   getPhoneImageSrc,
   normalizeSalesPhone
@@ -494,10 +496,13 @@ const {
   canEdit,
   canDelete,
   canExport,
+  hasFullPermission,
   handleNoPermission
 } = usePagePermissions('sales')
-const goodsPermissions = usePagePermissions('accessories')
-const canSellGoods = computed(() => goodsPermissions.canView.value && (goodsPermissions.canCreate.value || goodsPermissions.hasPermission('gift')))
+const goodsPermissions = useGoodsPermissions('accessories')
+const canSellGoods = computed(() => goodsPermissions.canCreate.value || goodsPermissions.canGift.value)
+const canViewSalesAccessoryPrice = computed(() => canView.value && canSell.value && canSellGoods.value &&
+  hasFullPermission('sales:accessory-price'))
 const { refreshing, refresh } = useRefreshData()
 const { exportFile, saveBlobFile, buildDateFilename } = useImportExport()
 const authStore = useAuthStore()
@@ -595,6 +600,8 @@ const viewMode = ref<'grid' | 'table' | 'summary'>('table') // 默认列表模�
 const showSaleModal = ref(false)
 const showBatchSaleModal = ref(false)
 const selectedPhone = ref<Phone | null>(null)
+const saleAvailabilityRequest = useLatestRequest()
+let checkingSaleAvailability = false
 
 // 编辑弹窗相关
 const showEditModal = ref(false)
@@ -771,6 +778,12 @@ const batchSaleItems = ref<BatchSaleItem[]>([])
 const showGoodsCheckout = ref(false)
 const goodsCheckoutMode = ref<'single' | 'batch'>('single')
 const singleAdditionalGoods = useAdditionalGoodsCheckout(), batchAdditionalGoods = useAdditionalGoodsCheckout()
+watch(canViewSalesAccessoryPrice, visible => {
+  if (visible || canViewAccessoryField('purchase_cost') && goodsPermissions.canView.value) return
+  for (const state of [singleAdditionalGoods, batchAdditionalGoods]) {
+    for (const row of state.selection.value?.goods || []) if (row.option) delete row.option.purchase_cost
+  }
+})
 const goodsCheckoutSelection = computed(() => (goodsCheckoutMode.value === 'single' ? singleAdditionalGoods : batchAdditionalGoods).selection.value)
 const saveAdditionalGoods = (draft: CheckoutAdditionalGoodsDraft | null) => {
   const state = goodsCheckoutMode.value === 'single' ? singleAdditionalGoods : batchAdditionalGoods
@@ -1027,9 +1040,6 @@ const {
 })
 
 const {
-  profit,
-  profitMargin,
-  profitClass,
   getTotalCost,
   getTotalProfit,
   isCurrentUser,
@@ -1066,6 +1076,7 @@ const {
   handleNoPermission,
   normalizeCustomerPhone,
   resetCustomerForm,
+  requestSaleModal: phone => openCheckedSaleModal(phone.id),
   // 出库完成后必须绕过列表 GET 缓存，立即展示剩余商品。
   loadAvailablePhones: () => loadAvailablePhones(true, false, true),
   showError,
@@ -1246,7 +1257,80 @@ const clearRouteAutoOpenSaleQuery = async () => {
   }
 }
 
-const handleRouteAutoOpenSale = async (records: Phone[] = []) => {
+const readSalePhoneRows = (data: unknown): Phone[] => {
+  const rows: unknown = Array.isArray(data) ? data : data && typeof data === 'object' && 'records' in data ? data.records : null
+  if (!Array.isArray(rows) || rows.some(row => !row || typeof row !== 'object' || !Number.isSafeInteger(Number(row.id)) || typeof row.status !== 'string')) {
+    throw new Error('可售设备资料不完整')
+  }
+  return rows.filter(isPhoneSaleActionAvailable).map(normalizeSalesPhone)
+}
+
+const checkSaleAvailability = async (ids: number[]) => {
+  if (checkingSaleAvailability || showSaleModal.value || showBatchSaleModal.value || showWholesaleModal.value) return null
+  if (!canSell.value || !canView.value) { handleNoPermission('sell'); return null }
+  checkingSaleAvailability = true
+  const request = saleAvailabilityRequest.nextRequest()
+  try {
+    const checks = []
+    for (let offset = 0; offset < ids.length; offset += 500) {
+      const group = ids.slice(offset, offset + 500)
+      checks.push(api.get('/sales/phones/available', {
+        params: {
+          page: 1,
+          page_size: group.length,
+          ...(group.length === 1 ? { phone_id: group[0] } : { phone_ids: group.join(',') })
+        },
+        signal: request.signal,
+        useCache: false,
+        showError: false
+      }))
+    }
+    const responses = await Promise.all(checks)
+    if (!request.isLatest() || !canSell.value || !canView.value || showWholesaleModal.value) return null
+    const phones = responses.flatMap(response => {
+      if (!response.success) throw new Error('读取可售设备失败')
+      return readSalePhoneRows(extractResponseData(response))
+    })
+    return new Map(phones.map(phone => [phone.id, phone]))
+  } catch {
+    if (request.isLatest()) showError('暂时无法核对设备库存，请稍后重试')
+    return null
+  } finally {
+    checkingSaleAvailability = false
+  }
+}
+
+const openCheckedSaleModal = async (id: number) => {
+  const phones = await checkSaleAvailability([id])
+  if (!phones) return false
+  const phone = phones.get(id)
+  if (phone) return openSaleModal(phone)
+  showWarning('该设备已出库或当前不可销售，正在刷新库存列表')
+  await loadAvailablePhones(true)
+  return false
+}
+
+const openBatchSaleModal = async () => {
+  const ids = selectedPhones.value.map(phone => phone.id)
+  if (!batchMode.value || !ids.length) return
+  const phones = await checkSaleAvailability(ids)
+  if (!phones || !batchMode.value || ids.length !== selectedPhones.value.length || ids.some((id, index) => id !== selectedPhones.value[index].id)) return
+  const sellable = ids.flatMap(id => {
+    const phone = phones.get(id)
+    return phone && isPhoneSellable(phone) ? [phone] : []
+  })
+  if (sellable.length === ids.length) {
+    selectedPhones.value = sellable
+    showBatchSaleModal.value = true
+    return
+  }
+  selectedPhones.value = sellable
+  selectAll.value = false
+  showWarning(`${ids.length - sellable.length} 台设备已出库或当前不可销售，已移出批量选择`)
+  await loadAvailablePhones(true)
+}
+
+const handleRouteAutoOpenSale = async () => {
   const routePhoneId = getRouteAutoOpenSalePhoneId()
   if (!routePhoneId || handledRouteSalePhoneId.value === routePhoneId) {
     logger.debug('跳过自动打开销售弹窗:', {
@@ -1256,64 +1340,11 @@ const handleRouteAutoOpenSale = async (records: Phone[] = []) => {
     return false
   }
 
-  logger.info('开始自动打开出库弹窗:', {
-    phoneId: routePhoneId,
-    currentRecords: records.length
-  })
-
-  let matchedPhone = findPhoneByRouteId(records, routePhoneId)
-
-  if (!matchedPhone) {
-    try {
-      logger.info('当前列表未找到目标商品，按ID重新请求:', { phoneId: routePhoneId })
-      const response = await api.get('/sales/phones/available', {
-        params: {
-          page: 1,
-          page_size: 1,
-          phone_id: routePhoneId
-        },
-        useCache: false
-      })
-
-      if (response.success) {
-        const responseData = extractResponseData<unknown>(response)
-        const payload = responseData && typeof responseData === 'object' && !Array.isArray(responseData) ? responseData as { records?: unknown[] } : null
-        const routeRecords = (Array.isArray(responseData) ? responseData : (payload?.records || [])).map(normalizeSalesPhone)
-        matchedPhone = findPhoneByRouteId(routeRecords, routePhoneId)
-        logger.info('自动出库商品ID请求完成:', {
-          phoneId: routePhoneId,
-          returnedCount: routeRecords.length,
-          matched: Boolean(matchedPhone)
-        })
-
-        if (matchedPhone) {
-          availablePhones.value = routeRecords
-          setTotal(Number(response.pagination?.total) || routeRecords.length || 0)
-        }
-      }
-    } catch (error) {
-      logger.error('自动打开出库商品失败:', error)
-    }
-  }
-
-  if (matchedPhone) {
-    await nextTick()
-    const opened = openSaleModal(matchedPhone)
-    if (opened) {
-      logger.info('自动打开出库弹窗成功:', { phoneId: routePhoneId })
-      handledRouteSalePhoneId.value = routePhoneId
-      await clearRouteAutoOpenSaleQuery()
-      return true
-    }
-
-    logger.warn('自动打开出库弹窗被权限或状态拦截:', { phoneId: routePhoneId })
-    return false
-  }
-
+  const id = Number(routePhoneId)
+  if (!Number.isSafeInteger(id) || id < 1 || checkingSaleAvailability) return false
   handledRouteSalePhoneId.value = routePhoneId
-  showWarning('未找到可出库商品，可能已售出或不在库')
   await clearRouteAutoOpenSaleQuery()
-  return false
+  return openCheckedSaleModal(id)
 }
 
 const exportAvailablePhones = async () => {
@@ -1386,7 +1417,7 @@ const loadAvailablePhones = async (_bustCache = false, silentError = false, show
     const response = await api.get('/sales/phones/available', {
       params,
       // 销售、删除和手动刷新后必须读取数据库最新库存。
-      useCache: !_bustCache && !getRouteAutoOpenSalePhoneId()
+      useCache: !_bustCache && !getRouteAutoOpenSalePhoneId() && !params.preorder_id
     })
 
     // 旧请求不能覆盖更新后的列表和加载状态。
@@ -1425,7 +1456,7 @@ const loadAvailablePhones = async (_bustCache = false, silentError = false, show
       const routeImei = String(route.query.imei || '').trim()
       const routePreorderId = String(route.query.preorder_id || '').trim()
       if (routeImei && routePreorderId && handledRouteSalePhoneId.value !== routeImei) {
-        const matchedPhone = records.find((phone: Phone) => String(phone.imei) === routeImei)
+        const matchedPhone = records.find(phone => String(phone.imei) === routeImei && String(phone.preorder_id) === routePreorderId && isPhoneSaleActionAvailable(phone))
         if (matchedPhone) {
           handledRouteSalePhoneId.value = routeImei
           await nextTick()
@@ -1444,7 +1475,7 @@ const loadAvailablePhones = async (_bustCache = false, silentError = false, show
       }
       // 处理原有的通过phone_id打开销售的方式
       else {
-        await handleRouteAutoOpenSale(records)
+        await handleRouteAutoOpenSale()
       }
     } else {
       showError(response.message || '加载数据失败')
@@ -1954,7 +1985,7 @@ onMounted(async () => {
   initialPhoneLoad.finally(() => {
     if (getRouteAutoOpenSalePhoneId()) {
       window.setTimeout(() => {
-        void handleRouteAutoOpenSale(availablePhones.value)
+        void handleRouteAutoOpenSale()
       }, 100)
     }
 

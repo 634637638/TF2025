@@ -73,6 +73,16 @@ test('客户及销售员筛选查询真实逐台销售，不再把共同订单�
   await assert.rejects(service.buildFilters({ sale_status: 'shipped' }), { statusCode: 400 })
 })
 
+test('按设备ID批量读取继续限制来源门店和已出库状态，并拒绝无效ID', async () => {
+  const service = new SalesAvailablePhonesService({ repository: createRepositoryStub() })
+  const filters = await service.buildFilters({ phone_ids: '81,79,81', store_id: '3' }, { actor: scopedActor })
+  assert.deepEqual(filters.whereConditions, ["COALESCE(p.status, '') NOT IN (?, ?, ?)", 'p.id IN (?, ?)', 'p.store_id IN (?)'])
+  assert.deepEqual(filters.queryParams, ['sold', 'peer_transfer', 'supplier_proxy', 81, 79, 3])
+  for (const phone_ids of ['', '81,0', '81,79.5', ['81', '79'], '9007199254740992', Array(501).fill('81').join(',')]) {
+    await assert.rejects(service.buildFilters({ phone_ids }, { actor: scopedActor }), { statusCode: 400 })
+  }
+})
+
 test('available phone service validates preorder delivery and normalizes list results', async () => {
   const calls = []
   const repository = createRepositoryStub({
@@ -248,8 +258,10 @@ test('available phone list validates page bounds and returns canonical paginatio
   assert.equal(invalid.statusCode, 400)
   assert.equal(calls.length, 0)
 
-  const response = { json(body) { this.body = body; return this } }
+  const headers = {}
+  const response = { setHeader(name, value) { headers[name] = value }, json(body) { this.body = body; return this } }
   await controller.getAvailablePhones({ query: { page: '2', page_size: '20' } }, response)
+  assert.equal(headers['Cache-Control'], 'private, no-store')
   assert.deepEqual(calls, [[{ page: '2', page_size: '20' }, { actor: undefined, page: 2, pageSize: 20, preorderId: null }]])
   assert.deepEqual(response.body.pagination, {
     page: 2,

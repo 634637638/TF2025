@@ -1,13 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
-import { AxiosError, AxiosHeaders, CanceledError } from 'axios'
+import axios, { AxiosError, AxiosHeaders, CanceledError } from 'axios'
 import type { AxiosResponse, InternalAxiosRequestConfig } from 'axios'
 import { unifiedApi } from '@/utils/unified-api'
 import { useLoadingStore } from '@/stores/loading'
 import { storage } from '@/services/storage'
 import { SECURITY_STORAGE_KEYS } from '@/constants/storage'
 import { H5_SESSION_EXPIRED_EVENT } from '@/utils/auth-session'
+import { globalErrorLogger } from '@/utils/error-logger'
 
 vi.mock('@/utils/element-feedback', () => ({
   showElementError: vi.fn(), showElementWarning: vi.fn(),
@@ -76,6 +77,52 @@ describe('商城会话失效', () => {
       window.removeEventListener(H5_SESSION_EXPIRED_EVENT, expired)
     }
   })
+})
+
+it.each(['success', 'server-failure', 'refresh-failure'] as const)('出库 CSRF 刷新后只记录最终失败（%s）', async outcome => {
+  const original = axios.defaults.adapter
+  const refresh = vi.fn(async (config: InternalAxiosRequestConfig): Promise<AxiosResponse> => {
+    if (outcome === 'refresh-failure') throw new AxiosError('模拟安全令牌获取失败')
+    return { config, status: 200, statusText: 'OK', headers: new AxiosHeaders(), data: { data: { csrfToken: 'synthetic-csrf-refresh' } } }
+  })
+  const log = vi.mocked(globalErrorLogger.logError)
+  log.mockClear()
+  axios.defaults.adapter = refresh
+  const path = '/sales/checkout'
+  const rejectCheckout = (status: number, code: string) => {
+    const request = pending.get(path)
+    if (!request) throw new Error('未登记结算请求')
+    pending.delete(path)
+    request.reject(new AxiosError('模拟结算失败', 'ERR_BAD_RESPONSE', request.config, undefined, {
+      config: request.config, status, statusText: 'Failure', headers: new AxiosHeaders(), data: { success: false, code }
+    }))
+    return request.config
+  }
+  try {
+    const request = unifiedApi.post(path, { request_key: 'synthetic-request-id' }, { showError: false })
+    const result = outcome === 'success' ? expect(request).resolves.toMatchObject({ success: true })
+      : expect(request).rejects.toMatchObject({ response: { status: outcome === 'server-failure' ? 500 : 403 } })
+    await flushPromises()
+    const first = rejectCheckout(403, 'CSRF_TOKEN_INVALID')
+    await flushPromises()
+    expect(refresh).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ url: '/csrf/token' }))
+    if (outcome !== 'refresh-failure') {
+      const retry = pending.get(path)?.config
+      expect(retry?.data).toEqual(first.data)
+      expect(retry?.headers.get('X-CSRF-Token')).toBe('synthetic-csrf-refresh')
+      if (outcome === 'success') succeed(path)
+      else rejectCheckout(500, 'INTERNAL_ERROR')
+    }
+    await result
+    expect(pending.has(path)).toBe(false)
+    if (outcome === 'success') expect(log).not.toHaveBeenCalled()
+    else expect(log).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      context: expect.objectContaining({ status: outcome === 'server-failure' ? 500 : 403 })
+    }))
+    expect(useLoadingStore().isLoading).toBe(false)
+  } finally {
+    axios.defaults.adapter = original
+  }
 })
 
 describe('统一 Axios Loading 生命周期与业务文案', () => {

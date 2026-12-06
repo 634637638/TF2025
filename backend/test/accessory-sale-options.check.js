@@ -68,6 +68,23 @@ test('候选计数与分页同条件，实际品牌商品保留独立ID，SN只�
   assert.doesNotMatch(calls[1].sql, /purchase_cost|supplier_name|customer_phone/)
 })
 
+test('授权的参考进价优先读取销售门店的有效采购，仍检查原采购分配范围', async () => {
+  const repository = new AccessoryRepository(), calls = []
+  repository.queryRows = async (sql, params) => {
+    calls.push({ sql, params })
+    return calls.length === 1 ? [{ total: 1 }] : [{ id: 56, purchase_cost: '0.00' }]
+  }
+  const service = new AccessoryService({ repository })
+  const result = await service.getSaleOptions(actor, { store_id: 2 }, ['name'], true)
+  assert.equal(result.data[0].purchase_cost, '0.00')
+  assert.doesNotMatch(calls[0].sql, /purchase_cost/)
+  assert.match(calls[1].sql, /si.accessory_id = a.id AND si.status = 'completed'/)
+  assert.match(calls[1].sql, /JSON_LENGTH\(si.distribution\)/)
+  assert.match(calls[1].sql, /si.store_id = st.store_id ORDER BY si.inventory_time DESC, si.id DESC LIMIT 1\), a.purchase_cost\)/)
+  assert.equal(calls[1].params.at(-1), 2)
+  assert.equal((calls[1].sql.match(/\?/g) || []).length, calls[1].params.length)
+})
+
 test('收费贴膜候选筛选膜类并允许免费专用，普通销售口径不变', async () => {
   const calls = []
   const service = new AccessoryService({ repository: { async getSaleOptions(input) { calls.push(input); return {} }, async filmReady() { return true } } })
@@ -119,17 +136,43 @@ test('隐藏字段不参与关键词匹配，候选价格、SN及品牌统一脱
 
 test('商品进价只在价格字段可见时随销售候选返回', async () => {
   let includePurchaseCost = false
+  let hiddenFields = []
   const controller = new AccessoryController({
     service: { async getSaleOptions(user, query, fields, includeCost) {
       includePurchaseCost = includeCost
-      return { data: [{ id: 56, name: '充电宝', purchase_cost: 20, sale_price: 30, quantity: 1, serial_quantity: 0 }], pagination: { total: 1 } }
+      return { data: [{ id: 56, name: '充电宝', ...(includeCost ? { purchase_cost: 20 } : {}), sale_price: 30, quantity: 1, serial_quantity: 0 }], pagination: { total: 1 } }
     } },
-    masking: { async getUserFieldPermissions() { return { hiddenFields: [] } }, filterSensitiveFields: rows => rows }
+    masking: { async getUserFieldPermissions() { return { hiddenFields } }, filterSensitiveFields: rows => rows }
   })
   const res = { status() { return this }, json(body) { this.body = body; return this } }
   await controller.saleOptions({ user: actor, query: { store_id: 1 } }, res)
   assert.equal(includePurchaseCost, true)
   assert.equal(res.body.data.data[0].purchase_cost, 20)
+  hiddenFields = ['price_info.purchase_cost', 'price_info.profit']
+  await controller.saleOptions({ user: actor, query: { store_id: 1 } }, res)
+  assert.equal(includePurchaseCost, false)
+  assert.equal(Object.hasOwn(res.body.data.data[0], 'purchase_cost'), false)
+  assert.equal(res.body.data.data[0].sale_price, 30)
+})
+
+test('销售出库特许候选仅解除进价隐藏，其余字段及普通候选仍保持原限制', async () => {
+  const hiddenFields = ['price_info.purchase_cost', 'price_info.profit', 'basic_info.barcode']
+  const controller = new AccessoryController({
+    service: { async getSaleOptions(_user, _query, fields, includeCost) {
+      assert.equal(fields.includes('barcode'), false)
+      return { data: [{ id: 56, name: '充电宝', barcode: '123', ...(includeCost ? { purchase_cost: 20 } : {}) }] }
+    } },
+    masking: { async getUserFieldPermissions() { return { hiddenFields } }, filterSensitiveFields: rows => rows }
+  })
+  const res = { status() { return this }, json(body) { this.body = body; return this } }
+  const req = { user: actor, query: { store_id: 1 } }
+  await controller.salesCheckoutOptions(req, res)
+  assert.deepEqual(res.body.data.data[0], { id: 56, name: '充电宝', barcode: null, purchase_cost: 20 })
+  assert.ok(hiddenFields.includes('price_info.purchase_cost'))
+  for (const read of [controller.saleOptions, controller.querySaleOptions]) {
+    await read.call(controller, req, res)
+    assert.equal(Object.hasOwn(res.body.data.data[0], 'purchase_cost'), false)
+  }
 })
 
 test('必要名称、门店或数量字段隐藏时禁止读取销售候选', async () => {

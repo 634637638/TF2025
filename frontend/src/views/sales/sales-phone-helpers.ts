@@ -70,11 +70,6 @@ export const getSaleStatusLabel = (phone: SalesStatusPhone): string => {
 
 export { isPhoneSaleActionAvailable, isPhoneSellable }
 
-export const findPhoneByRouteId = (
-  records: readonly Phone[],
-  routePhoneId: string
-): Phone | undefined => records.find(phone => String(phone.id) === routePhoneId)
-
 const phoneStatuses: Phone['status'][] = [
   'sold', 'reserved', 'maintenance', 'repair', 'rented', 'lost', 'damaged',
   'returned', 'in_stock', 'peer_transfer', 'supplier_proxy'

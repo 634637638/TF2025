@@ -26,8 +26,8 @@ const render = () => {
       form, selectedCount: items.length, batchItems: items, selectedCustomer: null,
       customerSearchResults: [], customerSearching: false, showCustomerSearch: false,
       customerCreating: false, customerNameEditing: false, stores: [], operators: [],
-      submitting: false, canViewField: () => true, canViewPrice: true,
-      isCurrentUser: () => false, totalCost: 19000, totalProfit: 0,
+      submitting: false, canViewField: () => true, canViewPrice: true, showGoods: true,
+      isCurrentUser: () => false,
       onUpdateBatchItem: ({ phoneId, field, value }) => {
         const item = items.find(entry => entry.phone_id === phoneId)
         if (item) item[field] = value

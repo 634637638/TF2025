@@ -8,6 +8,8 @@ const db = require('../config/database')
 const bcrypt = require('bcryptjs')
 const { createOrderAccessToken } = require('../utils/order-access')
 const { createCustomerToken, hashCustomerToken } = require('../utils/customer-token')
+const { generateDailyDocumentNumber, prepareInvoiceNumberTransaction } = require('../utils/invoice-number')
+const { formatBeijingDate } = require('../utils/time')
 const { generateMemberNumber } = require('../utils/member-number')
 const ShopPublicOrderRepository = require('../repositories/shop-public-order.repository')
 const CustomerRepository = require('../repositories/customer.repository')
@@ -41,6 +43,21 @@ const H5_ORDER_ITEM_FIELDS = [
   'id', 'order_id', 'phone_id', 'phone_info', 'sale_price', 'quantity',
   'subtotal', 'created_at'
 ]
+const SHOP_AVAILABLE_PHONE_SQL = `p.status = 'in_stock' AND COALESCE(p.is_preordered, 0) = 0 AND NOT EXISTS (
+  SELECT 1 FROM H5_order_items held_item
+  JOIN H5_orders held_order ON held_order.id = held_item.order_id
+  WHERE held_item.phone_id = p.id
+    AND (held_order.status = 'paid' OR (held_order.status = 'pending' AND (held_order.expires_at IS NULL OR held_order.expires_at > NOW())))
+)`
+
+const unavailableOrderItem = () => Object.assign(new Error('部分商品已被其他订单占用或已下架，请重新选购'), {
+  code: 'SHOP_ORDER_ITEM_UNAVAILABLE',
+  statusCode: 409
+})
+const orderStateConflict = (message = '订单状态已变化，请刷新后重试') => Object.assign(new Error(message), {
+  code: 'SHOP_ORDER_STATE_CONFLICT',
+  statusCode: 409
+})
 const selectFields = (fields, alias = '') => fields
   .map(field => `${alias ? `${alias}.` : ''}${field}`)
   .join(', ')
@@ -696,7 +713,7 @@ class ShopPublicService {
 
     // 二手机直接查询
     // 构建查询条件
-    let whereClause = 'WHERE p.status = "in_stock"'
+    let whereClause = `WHERE ${SHOP_AVAILABLE_PHONE_SQL}`
     const params = []
 
     // 🔧 修复：明确添加 is_new = 0 的条件
@@ -963,7 +980,7 @@ class ShopPublicService {
            AND (t.memory_ids IS NULL OR JSON_CONTAINS(t.memory_ids, CAST(pl.memory_id AS JSON)))
            AND pl.wholesale_price IS NOT NULL AND pl.wholesale_price > 0
         ) as min_wholesale_price,
-        (SELECT COUNT(*) FROM phones p LEFT JOIN H5_product h5 ON p.id = h5.phone_id WHERE p.brand_id = t.brand_id AND p.model_id = t.model_id AND p.color_id = t.color_id AND p.is_new = 1 AND p.status = "in_stock" AND (h5.is_published = 1 OR h5.is_published IS NULL)) as stock_count,
+        (SELECT COUNT(*) FROM phones p LEFT JOIN H5_product h5 ON p.id = h5.phone_id WHERE p.brand_id = t.brand_id AND p.model_id = t.model_id AND p.color_id = t.color_id AND p.is_new = 1 AND ${SHOP_AVAILABLE_PHONE_SQL} AND (h5.is_published = 1 OR h5.is_published IS NULL)) as stock_count,
         t.sort_order
       FROM H5_newtemplates t
       LEFT JOIN brands b ON t.brand_id = b.id
@@ -1102,7 +1119,7 @@ class ShopPublicService {
            AND (t.memory_ids IS NULL OR JSON_CONTAINS(t.memory_ids, CAST(pl.memory_id AS JSON)))
            AND pl.wholesale_price IS NOT NULL AND pl.wholesale_price > 0
         ) as min_wholesale_price,
-        (SELECT COUNT(*) FROM phones p LEFT JOIN H5_product h5 ON p.id = h5.phone_id WHERE p.brand_id = t.brand_id AND p.model_id = t.model_id AND p.color_id = t.color_id AND p.is_new = 1 AND p.status = "in_stock" AND (h5.is_published = 1 OR h5.is_published IS NULL)) as stock_count
+        (SELECT COUNT(*) FROM phones p LEFT JOIN H5_product h5 ON p.id = h5.phone_id WHERE p.brand_id = t.brand_id AND p.model_id = t.model_id AND p.color_id = t.color_id AND p.is_new = 1 AND ${SHOP_AVAILABLE_PHONE_SQL} AND (h5.is_published = 1 OR h5.is_published IS NULL)) as stock_count
       FROM H5_newtemplates t
       LEFT JOIN brands b ON t.brand_id = b.id
       LEFT JOIN models m ON t.model_id = m.id
@@ -1141,7 +1158,7 @@ class ShopPublicService {
                   LEFT JOIN H5_product h5 ON p.id = h5.phone_id
                   WHERE p.brand_id = t.brand_id AND p.model_id = t.model_id
                     AND p.color_id = t.color_id AND p.memory_id = mem.id
-                    AND p.is_new = 1 AND p.status = 'in_stock'
+                    AND p.is_new = 1 AND ${SHOP_AVAILABLE_PHONE_SQL}
                     AND (h5.is_published = 1 OR h5.is_published IS NULL)
                  ) as stock
           FROM memories mem
@@ -1211,7 +1228,7 @@ class ShopPublicService {
         AND pl.model_id = p.model_id
         AND pl.color_id = c.id
         AND pl.memory_id = mem.id
-      WHERE p.id = ? AND p.status = 'in_stock'
+      WHERE p.id = ? AND ${SHOP_AVAILABLE_PHONE_SQL}
         AND (h5.is_published = 1 OR h5.is_published IS NULL)
     `
 
@@ -1341,7 +1358,7 @@ class ShopPublicService {
       FROM H5_images media
       INNER JOIN phones p ON p.id = media.phone_id
       LEFT JOIN H5_product h5 ON h5.phone_id = p.id
-      WHERE p.id = ? AND media.id = ? AND p.is_new = 0 AND p.status = 'in_stock'
+      WHERE p.id = ? AND media.id = ? AND p.is_new = 0 AND ${SHOP_AVAILABLE_PHONE_SQL}
         AND (h5.is_published = 1 OR h5.is_published IS NULL)
     `, [productId, imageId])
     const image = images[0]
@@ -1398,7 +1415,7 @@ class ShopPublicService {
       LEFT JOIN memories mem ON p.memory_id = mem.id
       LEFT JOIN stores s ON p.store_id = s.id
       WHERE p.brand_id = ? AND p.model_id = ? AND p.color_id = ?
-        AND p.is_new = 1 AND p.status = 'in_stock' AND (h5.is_published = 1 OR h5.is_published IS NULL)
+        AND p.is_new = 1 AND ${SHOP_AVAILABLE_PHONE_SQL} AND (h5.is_published = 1 OR h5.is_published IS NULL)
       ORDER BY p.sale_price ASC
     `
 
@@ -1437,7 +1454,7 @@ class ShopPublicService {
       SELECT b.id, b.name, b.sort_order,
              COUNT(DISTINCT p.id) as product_count
       FROM brands b
-      LEFT JOIN phones p ON b.id = p.brand_id AND p.status = 'in_stock'
+      LEFT JOIN phones p ON b.id = p.brand_id AND ${SHOP_AVAILABLE_PHONE_SQL}
       WHERE b.status = 1 AND b.business_scope IN ('phone', 'both')
       GROUP BY b.id, b.name, b.sort_order
     `
@@ -1459,7 +1476,7 @@ class ShopPublicService {
       SELECT m.id, m.name, m.brand_id, m.sort_order,
              COUNT(DISTINCT p.id) as product_count
       FROM models m
-      LEFT JOIN phones p ON m.id = p.model_id AND p.status = 'in_stock'
+      LEFT JOIN phones p ON m.id = p.model_id AND ${SHOP_AVAILABLE_PHONE_SQL}
     `
 
     const params = []
@@ -1491,7 +1508,7 @@ class ShopPublicService {
       SELECT c.id, c.name, c.sort_order,
              COUNT(DISTINCT p.id) as product_count
       FROM colors c
-      LEFT JOIN phones p ON c.id = p.color_id AND p.status = 'in_stock'
+      LEFT JOIN phones p ON c.id = p.color_id AND ${SHOP_AVAILABLE_PHONE_SQL}
       GROUP BY c.id, c.name, c.sort_order
     `
 
@@ -1560,7 +1577,7 @@ class ShopPublicService {
           )
         END as image
       FROM H5_cart c
-      INNER JOIN phones p ON c.phone_id = p.id AND p.status = 'in_stock'
+      INNER JOIN phones p ON c.phone_id = p.id AND ${SHOP_AVAILABLE_PHONE_SQL}
       LEFT JOIN H5_product h5 ON h5.phone_id = p.id
       LEFT JOIN brands b ON p.brand_id = b.id
       LEFT JOIN models m ON p.model_id = m.id
@@ -1570,7 +1587,7 @@ class ShopPublicService {
         AND pl.model_id = p.model_id
         AND pl.color_id = p.color_id
         AND pl.memory_id = p.memory_id
-      WHERE c.cart_id = ?
+      WHERE c.cart_id = ? AND (h5.is_published = 1 OR h5.is_published IS NULL)
       ORDER BY c.created_at DESC
     `
 
@@ -1594,7 +1611,10 @@ class ShopPublicService {
   async addToCart(cartId, phoneId, quantity) {
     ;({ cartId, id: phoneId, quantity } = parseCartItemInput(cartId, phoneId, quantity))
     // 检查商品是否存在且在库
-    const [products] = await db.getDatabase().query('SELECT id FROM phones WHERE id = ? AND status = "in_stock"', [phoneId])
+    const [products] = await db.getDatabase().query(`SELECT p.id FROM phones p
+       LEFT JOIN H5_product h5 ON h5.phone_id = p.id
+       WHERE p.id = ? AND ${SHOP_AVAILABLE_PHONE_SQL}
+         AND (h5.is_published = 1 OR h5.is_published IS NULL)`, [phoneId])
     if (products.length === 0) {
       throw new Error('商品不存在或已下架')
     }
@@ -1660,14 +1680,18 @@ class ShopPublicService {
    */
   async createOrder(orderData) {
     const { customerName, customerPhone, customerAddress, items, paymentMethod: requestedPaymentMethod, remarks } = orderData
+    const phoneIds = items.map(item => Number(item.phoneId)).sort((a, b) => a - b)
 
     const paymentMethod = String(requestedPaymentMethod || 'pickup')
     await this.validatePaymentMethod(paymentMethod)
-    return withConnection(db.getDatabase(), async connection => {
+    return withConnection(this.database.getDatabase(), async connection => {
+      await prepareInvoiceNumberTransaction(connection)
       try {
         await connection.beginTransaction()
+        const lockedPhones = await this.orderRepository.lockPhonesForOrder(connection, phoneIds)
+        if (lockedPhones.length !== phoneIds.length) throw unavailableOrderItem()
 
-        // 计算订单金额
+        // 取得全部设备锁后才开始一致性读取，后到的事务能读到先提交的订单。
         let totalAmount = 0
         const orderItems = []
 
@@ -1698,13 +1722,12 @@ class ShopPublicService {
                AND pl.model_id = p.model_id
                AND pl.color_id = p.color_id
                AND pl.memory_id = p.memory_id
-             WHERE p.id = ? AND p.status = 'in_stock'`,
+             WHERE p.id = ? AND ${SHOP_AVAILABLE_PHONE_SQL}
+               AND (h5.is_published = 1 OR h5.is_published IS NULL)`,
             [phoneId]
           )
 
-          if (products.length === 0) {
-            throw new Error(`商品ID ${phoneId} 不存在或已下架`)
-          }
+          if (products.length === 0) throw unavailableOrderItem()
 
           const product = products[0]
 
@@ -2024,84 +2047,80 @@ class ShopPublicService {
   /**
    * 修改订单状态
    */
-  async updateOrderStatus(orderId, status) {
-    const [orders] = await db.getDatabase().query(
-      'SELECT * FROM H5_orders WHERE id = ?',
-      [orderId]
-    )
+  async updateOrderStatus(orderId, status, adminId) {
+    const order = await this.getH5OrderDetail(orderId)
+    if (!order || order.status === status) return order
 
-    if (orders.length === 0) {
-      return null
+    let result
+    switch (status) {
+    case 'paid':
+      result = await this.confirmUserPayment(order.order_number)
+      break
+    case 'pending':
+      result = await this.rejectH5Order(orderId, adminId)
+      break
+    case 'shipped':
+      result = await this.shipH5Order(orderId, { shipped_by: adminId })
+      break
+    case 'completed':
+      result = await this.completeH5Order(orderId, adminId)
+      break
+    case 'cancelled':
+      result = await this.cancelH5Order(orderId, adminId, '管理员取消')
+      break
+    case 'confirmed':
+      result = await this.confirmH5Order(orderId, adminId)
+      break
+    default:
+      throw Object.assign(new Error('无效的状态值'), { statusCode: 400 })
     }
-
-    await db.getDatabase().query(
-      'UPDATE H5_orders SET status = ?, updated_at = NOW() WHERE id = ?',
-      [status, orderId]
-    )
-
-    // 返回更新后的订单
-    const [updatedOrders] = await db.getDatabase().query(
-      'SELECT * FROM H5_orders WHERE id = ?',
-      [orderId]
-    )
-
-    return updatedOrders[0]
+    if (!result) throw orderStateConflict()
+    return result
   }
 
   /**
-   * 用户确认支付（用户端）
-   * 将订单状态从 pending 改为 paid（待审核），不锁定库存
-   * 库存将在后台审核通过后才锁定
+   * 用户确认付款后保留设备占用，直到审核或取消。
    */
   async confirmUserPayment(orderNumber) {
-    return withConnection(db.getDatabase(), async connection => {
+    const database = this.database.getDatabase()
+    return withConnection(database, async connection => {
       try {
         await connection.beginTransaction()
-
-        // 查询订单信息
         const [orders] = await connection.query(
           'SELECT * FROM H5_orders WHERE order_number = ? AND status = "pending" FOR UPDATE',
           [orderNumber]
         )
-
         if (orders.length === 0) {
           await connection.rollback()
           return null
         }
 
         const order = orders[0]
-
-        // 检查订单是否过期
-        if (order.expires_at && new Date(order.expires_at) < new Date()) {
-          await connection.rollback()
-          throw new Error('订单已过期，无法确认支付')
+        const [items] = await connection.query(
+          'SELECT phone_id FROM H5_order_items WHERE order_id = ?',
+          [order.id]
+        )
+        const phoneIds = items.map(item => item.phone_id)
+        if (phoneIds.length && (await this.orderRepository.lockPhonesForOrder(connection, phoneIds)).length !== phoneIds.length) {
+          throw orderStateConflict('订单商品已不可用')
         }
 
-        // 更新订单状态为已付款（待审核），不锁定库存
+        // 取得设备锁后按数据库时间校验，付款与过期后的重新下单共用设备锁。
         const [updateResult] = await connection.query(
-          'UPDATE H5_orders SET status = "paid", updated_at = NOW() WHERE id = ? AND status = "pending"',
+          'UPDATE H5_orders SET status = "paid", updated_at = NOW() WHERE id = ? AND status = "pending" AND (expires_at IS NULL OR expires_at > NOW())',
           [order.id]
         )
-
         if (updateResult.affectedRows !== 1) {
-          await connection.rollback()
-          return null
+          throw orderStateConflict('订单已过期，无法确认支付')
         }
 
+        const [updatedOrders] = await connection.query('SELECT * FROM H5_orders WHERE id = ?', [order.id])
         await connection.commit()
-
-        // 返回更新后的订单
-        const [updatedOrders] = await db.getDatabase().query(
-          'SELECT * FROM H5_orders WHERE id = ?',
-          [order.id]
-        )
-
         return updatedOrders[0]
       } catch (error) {
         await connection.rollback()
         throw error
       }
-
     })
   }
 
@@ -2109,21 +2128,13 @@ class ShopPublicService {
    * 生成订单号
    */
   async generateOrderNumber(connection) {
-    const date = new Date()
-    const dateStr = date.getFullYear().toString() +
-                   (date.getMonth() + 1).toString().padStart(2, '0') +
-                   date.getDate().toString().padStart(2, '0')
-
-    // 查询今天已有订单数
-    const [countResult] = await connection.query(
-      'SELECT COUNT(*) as count FROM H5_orders WHERE order_number LIKE ?',
-      [`H5${dateStr}%`]
+    const date = formatBeijingDate(this.now())
+    const prefix = `H5${date.replaceAll('-', '')}`
+    const [[history]] = await connection.query(
+      'SELECT MAX(CAST(SUBSTRING(order_number, 11) AS UNSIGNED)) AS sequence FROM H5_orders WHERE order_number LIKE ?',
+      [`${prefix}%`]
     )
-
-    const count = countResult[0].count + 1
-    const sequence = count.toString().padStart(4, '0')
-
-    return `H5${dateStr}${sequence}`
+    return generateDailyDocumentNumber('H5', connection, date, 4, Number(history.sequence || 0))
   }
 
   // ============================================================================
@@ -2168,7 +2179,7 @@ class ShopPublicService {
         FROM phones p
         LEFT JOIN brands b ON p.brand_id = b.id
         LEFT JOIN models m ON p.model_id = m.id
-        WHERE p.status = 'in_stock' AND p.is_new = 1
+        WHERE ${SHOP_AVAILABLE_PHONE_SQL} AND p.is_new = 1
         LIMIT 1000
       `
       const [diag] = await database.query(diagnosticQuery)
@@ -2190,7 +2201,7 @@ class ShopPublicService {
         LEFT JOIN brands b ON p.brand_id = b.id
         LEFT JOIN models m ON p.model_id = m.id
         LEFT JOIN colors c ON p.color_id = c.id
-        WHERE p.status = 'in_stock'
+        WHERE ${SHOP_AVAILABLE_PHONE_SQL}
           AND p.is_new = 1
           AND (b.name LIKE '%iPhone%' OR m.name LIKE '%16%' OR m.name LIKE '%17%' OR m.name LIKE '%17%')
         ORDER BY b.name, m.name, c.name
@@ -2225,7 +2236,7 @@ class ShopPublicService {
               SELECT 1 FROM phones p
               LEFT JOIN H5_product hp ON hp.phone_id = p.id
               WHERE p.brand_id = t.brand_id AND p.model_id = t.model_id AND p.color_id = t.color_id
-                AND p.memory_id = ? AND p.is_new = 1 AND p.status = 'in_stock'
+                AND p.memory_id = ? AND p.is_new = 1 AND ${SHOP_AVAILABLE_PHONE_SQL}
                 AND (hp.is_published = 1 OR hp.is_published IS NULL)
             )
           )
@@ -2265,7 +2276,7 @@ class ShopPublicService {
              AND p.model_id = t.model_id
              AND p.color_id = t.color_id
              AND p.is_new = 1
-             AND p.status = 'in_stock'
+             AND ${SHOP_AVAILABLE_PHONE_SQL}
              AND (hp.is_published = 1 OR hp.is_published IS NULL)
           ) as total_stock,
           (SELECT MIN(pl.wholesale_price)
@@ -2290,7 +2301,7 @@ class ShopPublicService {
              AND p.model_id = t.model_id
              AND p.color_id = t.color_id
              AND p.is_new = 1
-             AND p.status = 'in_stock'
+             AND ${SHOP_AVAILABLE_PHONE_SQL}
              AND (hp.is_published = 1 OR hp.is_published IS NULL)
            ORDER BY p.id ASC LIMIT 1
           ) as first_phone_id,
@@ -2332,7 +2343,7 @@ class ShopPublicService {
     } else if (is_new === false) {
       // 二手机：每台手机独立显示，不分组
       const conditions = []
-      conditions.push('p.status = "in_stock"')
+      conditions.push(SHOP_AVAILABLE_PHONE_SQL)
       conditions.push('p.is_new = 0')
       conditions.push('(h5.is_published = 1 OR h5.is_published IS NULL)')
 
@@ -2412,7 +2423,7 @@ class ShopPublicService {
              AND p.model_id = t.model_id
              AND p.color_id = t.color_id
              AND p.is_new = 1
-             AND p.status = 'in_stock'
+             AND ${SHOP_AVAILABLE_PHONE_SQL}
              AND (hp.is_published = 1 OR hp.is_published IS NULL)
           ) as total_stock,
           (SELECT MIN(pl.wholesale_price)
@@ -2437,7 +2448,7 @@ class ShopPublicService {
              AND p.model_id = t.model_id
              AND p.color_id = t.color_id
              AND p.is_new = 1
-             AND p.status = 'in_stock'
+             AND ${SHOP_AVAILABLE_PHONE_SQL}
              AND (hp.is_published = 1 OR hp.is_published IS NULL)
            ORDER BY p.id ASC LIMIT 1
           ) as first_phone_id,
@@ -2501,7 +2512,7 @@ class ShopPublicService {
         LEFT JOIN models m ON p.model_id = m.id
         LEFT JOIN colors c ON p.color_id = c.id
         LEFT JOIN memories mem ON p.memory_id = mem.id
-        WHERE p.status = 'in_stock' AND p.is_new = 0 AND (h5.is_published = 1 OR h5.is_published IS NULL)
+        WHERE ${SHOP_AVAILABLE_PHONE_SQL} AND p.is_new = 0 AND (h5.is_published = 1 OR h5.is_published IS NULL)
       `
 
       // 添加二手机的筛选条件
@@ -2701,7 +2712,7 @@ class ShopPublicService {
    */
   async getUsedProducts({ brand_id, model_id, color_id, page = 1, page_size = 20 }) {
     const offset = (page - 1) * page_size
-    const conditions = ['p.status = "in_stock"', 'p.is_new = 0']
+    const conditions = [SHOP_AVAILABLE_PHONE_SQL, 'p.is_new = 0']
     const queryParams = []
 
     if (brand_id) {
@@ -2770,7 +2781,7 @@ class ShopPublicService {
    * 获取二手机总数
    */
   async getUsedProductsCount({ brand_id, model_id, color_id }) {
-    const conditions = ['p.status = "in_stock"', 'p.is_new = 0']
+    const conditions = [SHOP_AVAILABLE_PHONE_SQL, 'p.is_new = 0']
     const queryParams = []
 
     if (brand_id) {
@@ -2802,7 +2813,7 @@ class ShopPublicService {
    * 获取聚合的二手机产品（已废弃，二手机不再聚合）
    */
   async getAggregatedUsedProducts({ brand_id, model_id, color_id }) {
-    const conditions = ['p.status = "in_stock"', 'p.is_new = 0']
+    const conditions = [SHOP_AVAILABLE_PHONE_SQL, 'p.is_new = 0']
     const queryParams = []
 
     if (brand_id) {
@@ -2863,7 +2874,7 @@ class ShopPublicService {
         LEFT JOIN H5_product h5 ON p.id = h5.phone_id
         LEFT JOIN memories mem ON p.memory_id = mem.id
         WHERE p.brand_id = ? AND COALESCE(p.model_id, 0) = COALESCE(?, 0) AND COALESCE(p.color_id, 0) = COALESCE(?, 0)
-          AND p.is_new = 0 AND p.status = 'in_stock'
+          AND p.is_new = 0 AND ${SHOP_AVAILABLE_PHONE_SQL}
           AND (h5.is_published = 1 OR h5.is_published IS NULL)
         GROUP BY p.memory_id, COALESCE(mem.size, '标准版')
         ORDER BY COALESCE(mem.sort_order, 999) ASC, COALESCE(mem.size, '标准版') ASC
@@ -2897,7 +2908,7 @@ class ShopPublicService {
     log.debug('[getAggregatedNewProducts] 查询参数:', { brand_id, model_id, color_id })
 
     // 第一步：从phones表查询所有在库的全新机（按品牌+型号+颜色分组）
-    const conditions = ['p.status = "in_stock"', 'p.is_new = 1']
+    const conditions = [SHOP_AVAILABLE_PHONE_SQL, 'p.is_new = 1']
     const queryParams = []
 
     if (brand_id) {
@@ -3124,7 +3135,7 @@ class ShopPublicService {
         ) as max_price,
         (SELECT COUNT(*) FROM phones p LEFT JOIN H5_product h5 ON p.id = h5.phone_id
          WHERE p.brand_id = t.brand_id AND p.model_id = t.model_id AND p.color_id = t.color_id
-           AND p.is_new = 1 AND p.status = 'in_stock' AND (h5.is_published = 1 OR h5.is_published IS NULL)) as total_stock,
+           AND p.is_new = 1 AND ${SHOP_AVAILABLE_PHONE_SQL} AND (h5.is_published = 1 OR h5.is_published IS NULL)) as total_stock,
         (SELECT image_url FROM H5_newimages ni
          WHERE ni.template_id = t.id AND ni.is_primary = 1
          LIMIT 1) as main_image,
@@ -3182,7 +3193,7 @@ class ShopPublicService {
                pl.wholesale_price as base_price,
                (SELECT COUNT(*) FROM phones p LEFT JOIN H5_product h5 ON p.id = h5.phone_id
                 WHERE p.brand_id = ? AND p.model_id = ? AND p.color_id = ? AND p.memory_id = pl.memory_id
-                  AND p.is_new = 1 AND p.status = 'in_stock' AND (h5.is_published = 1 OR h5.is_published IS NULL)) as stock_count
+                  AND p.is_new = 1 AND ${SHOP_AVAILABLE_PHONE_SQL} AND (h5.is_published = 1 OR h5.is_published IS NULL)) as stock_count
         FROM price_list pl
         LEFT JOIN memories mem ON pl.memory_id = mem.id
         WHERE 1=1 ${whereClause}
@@ -3220,7 +3231,7 @@ class ShopPublicService {
    * 获取二手机聚合总数
    */
   async getAggregatedUsedCount({ brand_id, model_id, color_id }) {
-    const conditions = ['p.status = "in_stock"', 'p.is_new = 0']
+    const conditions = [SHOP_AVAILABLE_PHONE_SQL, 'p.is_new = 0']
     const queryParams = []
 
     if (brand_id) {
@@ -3252,7 +3263,7 @@ class ShopPublicService {
    * 获取全新机聚合总数（从phones表查询在库全新机的分组数量）
    */
   async getAggregatedNewCount({ brand_id, model_id, color_id }) {
-    const conditions = ['p.status = "in_stock"', 'p.is_new = 1']
+    const conditions = [SHOP_AVAILABLE_PHONE_SQL, 'p.is_new = 1']
     const queryParams = []
 
     if (brand_id) {
@@ -3317,7 +3328,7 @@ class ShopPublicService {
    * 获取phones表全新机数量
    */
   async getNewPhoneCount({ brand_id, model_id, color_id }) {
-    const conditions = ['p.status = "in_stock"', 'p.is_new = 1']
+    const conditions = [SHOP_AVAILABLE_PHONE_SQL, 'p.is_new = 1']
     const queryParams = []
 
     if (brand_id) {
@@ -3349,7 +3360,7 @@ class ShopPublicService {
    * 从phones表获取全新机聚合数据
    */
   async getNewProductsFromPhones({ brand_id, model_id, color_id }) {
-    const conditions = ['p.status = "in_stock"', 'p.is_new = 1']
+    const conditions = [SHOP_AVAILABLE_PHONE_SQL, 'p.is_new = 1']
     const queryParams = []
 
     if (brand_id) {
@@ -3426,7 +3437,7 @@ class ShopPublicService {
           AND pl.color_id = p.color_id
           AND pl.memory_id = p.memory_id
         WHERE p.brand_id = ? AND COALESCE(p.model_id, 0) = COALESCE(?, 0) AND COALESCE(p.color_id, 0) = COALESCE(?, 0)
-          AND p.is_new = 1 AND p.status = 'in_stock' AND (h5.is_published = 1 OR h5.is_published IS NULL)
+          AND p.is_new = 1 AND ${SHOP_AVAILABLE_PHONE_SQL} AND (h5.is_published = 1 OR h5.is_published IS NULL)
         GROUP BY p.memory_id, COALESCE(mem.size, '标准版')
         ORDER BY COALESCE(mem.sort_order, 999) ASC, COALESCE(mem.size, '标准版') ASC
       `
@@ -3502,7 +3513,7 @@ class ShopPublicService {
         AND p.color_id = ?
         AND p.memory_id = ?
         AND p.is_new = ?
-        AND p.status = 'in_stock'
+        AND ${SHOP_AVAILABLE_PHONE_SQL}
         AND (h5.is_published = 1 OR h5.is_published IS NULL)
       ORDER BY s.name, p.quality_grade DESC
     `
@@ -3669,7 +3680,7 @@ class ShopPublicService {
    * 获取H5订单详情
    */
   async getH5OrderDetail(orderId) {
-    const [orders] = await db.getDatabase().query(
+    const [orders] = await this.database.getDatabase().query(
       `SELECT ${selectFields(H5_ORDER_FIELDS)} FROM H5_orders WHERE id = ?`,
       [orderId]
     )
@@ -3681,7 +3692,7 @@ class ShopPublicService {
     const order = orders[0]
 
     // 获取订单商品
-    const [items] = await db.getDatabase().query(
+    const [items] = await this.database.getDatabase().query(
       `SELECT ${selectFields(H5_ORDER_ITEM_FIELDS)} FROM H5_order_items WHERE order_id = ?`,
       [orderId]
     )
@@ -3700,19 +3711,18 @@ class ShopPublicService {
    * 将订单状态从 paid 改为 confirmed，并锁定库存
    */
   async confirmH5Order(orderId, _adminId, _remarks) {
-    return withConnection(db.getDatabase(), async connection => {
+    return withConnection(this.database.getDatabase(), async connection => {
       try {
         await connection.beginTransaction()
 
         // 查询订单信息
         const [orders] = await connection.query(
-          `SELECT ${selectFields(H5_ORDER_FIELDS)} FROM H5_orders WHERE id = ? AND status = "paid"`,
+          `SELECT ${selectFields(H5_ORDER_FIELDS)} FROM H5_orders WHERE id = ? AND status = "paid" FOR UPDATE`,
           [orderId]
         )
 
         if (orders.length === 0) {
-          await connection.rollback()
-          throw new Error('订单不存在或状态不正确')
+          throw orderStateConflict()
         }
 
         // 更新订单状态为已确认
@@ -3726,7 +3736,7 @@ class ShopPublicService {
           `UPDATE phones p
            INNER JOIN H5_order_items oi ON p.id = oi.phone_id
            SET p.status = 'sold', p.is_preordered = 0
-           WHERE oi.order_id = ? AND p.status = 'in_stock'`,
+           WHERE oi.order_id = ? AND p.status = 'in_stock' AND COALESCE(p.is_preordered, 0) = 0`,
           [orderId]
         )
         const [itemCountRows] = await connection.query(
@@ -3735,13 +3745,13 @@ class ShopPublicService {
         )
         const expectedItems = Number(itemCountRows[0]?.total || 0)
         if (expectedItems === 0 || Number(stockResult.affectedRows || 0) !== expectedItems) {
-          throw new Error('订单中有商品已被其他订单占用，请刷新后处理')
+          throw orderStateConflict('订单中有商品已不可用，请刷新后处理')
         }
 
         await connection.commit()
 
         // 返回更新后的订单
-        const [updatedOrders] = await db.getDatabase().query(
+        const [updatedOrders] = await this.database.getDatabase().query(
           `SELECT ${selectFields(H5_ORDER_FIELDS)} FROM H5_orders WHERE id = ?`,
           [orderId]
         )
@@ -3760,19 +3770,18 @@ class ShopPublicService {
    * 将订单状态从 paid 改回 pending
    */
   async rejectH5Order(orderId, _adminId, reason) {
-    return withConnection(db.getDatabase(), async connection => {
+    return withConnection(this.database.getDatabase(), async connection => {
       try {
         await connection.beginTransaction()
 
         // 查询订单信息
         const [orders] = await connection.query(
-          `SELECT ${selectFields(H5_ORDER_FIELDS)} FROM H5_orders WHERE id = ? AND status = "paid"`,
+          `SELECT ${selectFields(H5_ORDER_FIELDS)} FROM H5_orders WHERE id = ? AND status = "paid" FOR UPDATE`,
           [orderId]
         )
 
         if (orders.length === 0) {
-          await connection.rollback()
-          throw new Error('订单不存在或状态不正确')
+          throw orderStateConflict()
         }
 
         // 更新订单状态为待支付（可以重新支付）
@@ -3784,7 +3793,7 @@ class ShopPublicService {
         await connection.commit()
 
         // 返回更新后的订单
-        const [updatedOrders] = await db.getDatabase().query(
+        const [updatedOrders] = await this.database.getDatabase().query(
           `SELECT ${selectFields(H5_ORDER_FIELDS)} FROM H5_orders WHERE id = ?`,
           [orderId]
         )
@@ -3807,21 +3816,22 @@ class ShopPublicService {
     remarks,
     shipped_by: _shippedBy
   }) {
-    const [orders] = await db.getDatabase().query(
+    const [orders] = await this.database.getDatabase().query(
       `SELECT ${selectFields(H5_ORDER_FIELDS)} FROM H5_orders WHERE id = ? AND status = "confirmed"`,
       [orderId]
     )
 
     if (orders.length === 0) {
-      throw new Error('订单不存在或状态不正确')
+      throw orderStateConflict()
     }
 
-    await db.getDatabase().query(
-      'UPDATE H5_orders SET status = "shipped", remarks = ?, updated_at = NOW() WHERE id = ?',
-      [remarks, orderId]
+    const [result] = await this.database.getDatabase().query(
+      'UPDATE H5_orders SET status = "shipped", remarks = ?, updated_at = NOW() WHERE id = ? AND status = "confirmed"',
+      [remarks ?? null, orderId]
     )
+    if (result.affectedRows !== 1) throw orderStateConflict()
 
-    const [updatedOrders] = await db.getDatabase().query(
+    const [updatedOrders] = await this.database.getDatabase().query(
       `SELECT ${selectFields(H5_ORDER_FIELDS)} FROM H5_orders WHERE id = ?`,
       [orderId]
     )
@@ -3833,21 +3843,22 @@ class ShopPublicService {
    * 订单完成
    */
   async completeH5Order(orderId, _adminId, remarks) {
-    const [orders] = await db.getDatabase().query(
+    const [orders] = await this.database.getDatabase().query(
       `SELECT ${selectFields(H5_ORDER_FIELDS)} FROM H5_orders WHERE id = ? AND status = "shipped"`,
       [orderId]
     )
 
     if (orders.length === 0) {
-      throw new Error('订单不存在或状态不正确')
+      throw orderStateConflict()
     }
 
-    await db.getDatabase().query(
-      'UPDATE H5_orders SET status = "completed", remarks = ?, updated_at = NOW() WHERE id = ?',
-      [remarks, orderId]
+    const [result] = await this.database.getDatabase().query(
+      'UPDATE H5_orders SET status = "completed", remarks = ?, updated_at = NOW() WHERE id = ? AND status = "shipped"',
+      [remarks ?? null, orderId]
     )
+    if (result.affectedRows !== 1) throw orderStateConflict()
 
-    const [updatedOrders] = await db.getDatabase().query(
+    const [updatedOrders] = await this.database.getDatabase().query(
       `SELECT ${selectFields(H5_ORDER_FIELDS)} FROM H5_orders WHERE id = ?`,
       [orderId]
     )
@@ -3920,7 +3931,7 @@ class ShopPublicService {
   }
 
   async cancelH5Order(orderId, _adminId, reason) {
-    return withConnection(db.getDatabase(), async connection => {
+    return withConnection(this.database.getDatabase(), async connection => {
       try {
         await connection.beginTransaction()
 
@@ -3940,7 +3951,7 @@ class ShopPublicService {
         // 只有待支付、已支付（未审核）状态的订单可以取消
         if (!['pending', 'paid'].includes(order.status)) {
           await connection.rollback()
-          throw new Error('订单状态不允许取消')
+          throw orderStateConflict()
         }
 
         // 更新订单状态
@@ -3951,24 +3962,13 @@ class ShopPublicService {
 
         if (updateResult.affectedRows !== 1) {
           await connection.rollback()
-          throw new Error('订单状态已变化，无法取消')
-        }
-
-        // 如果订单已支付（paid状态），释放库存
-        if (order.status === 'paid') {
-          await connection.query(
-            `UPDATE phones p
-             INNER JOIN H5_order_items oi ON p.id = oi.phone_id
-             SET p.status = 'in_stock'
-             WHERE oi.order_id = ?`,
-            [orderId]
-          )
+          throw orderStateConflict()
         }
 
         await connection.commit()
 
         // 返回更新后的订单
-        const [updatedOrders] = await db.getDatabase().query(
+        const [updatedOrders] = await this.database.getDatabase().query(
           `SELECT ${selectFields(H5_ORDER_FIELDS)} FROM H5_orders WHERE id = ?`,
           [orderId]
         )

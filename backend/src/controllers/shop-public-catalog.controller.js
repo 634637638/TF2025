@@ -368,6 +368,9 @@ class ShopPublicCatalogController {
       if (!result) return this.response.notFound(res, '订单不存在')
       return this.response.success(res, result, '支付确认成功，订单状态已更新')
     } catch (error) {
+      if (error.statusCode === 409) {
+        return this.response.error(res, error.message, 409, error.code)
+      }
       this.logger.error('确认支付失败:', error)
       return this.response.error(res, error.message || '确认支付失败', 500)
     }
@@ -439,6 +442,9 @@ class ShopPublicCatalogController {
       if (!result) return this.response.notFound(res, '订单不存在')
       return this.response.success(res, result, '修改订单状态成功')
     } catch (error) {
+      if (error.statusCode === 409) {
+        return this.response.error(res, error.message, 409, error.code)
+      }
       this.logger.error('修改订单状态失败:', error)
       return this.response.error(res, error.message || '修改订单状态失败', 500)
     }
@@ -494,6 +500,9 @@ class ShopPublicCatalogController {
       })
       return this.response.created(res, '下单成功', { ...order, accessToken })
     } catch (error) {
+      if (error.statusCode === 409) {
+        return this.response.error(res, error.message, 409, error.code)
+      }
       this.logger.error('创建订单失败:', error)
       return this.response.error(res, error.message || '创建订单失败', 500)
     }

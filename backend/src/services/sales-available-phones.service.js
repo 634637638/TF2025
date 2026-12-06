@@ -99,6 +99,7 @@ class SalesAvailablePhonesService {
   async buildFilters(query = {}, { preorderDeliveryPhoneId = null, actor } = {}) {
     const {
       phone_id,
+      phone_ids,
       search,
       supplier_id,
       store_id,
@@ -138,6 +139,17 @@ class SalesAvailablePhonesService {
     if (phone_id) {
       whereConditions.push('p.id = ?')
       queryParams.push(parseInt(phone_id, 10))
+    }
+    if (phone_ids !== undefined) {
+      const ids = typeof phone_ids === 'string' && /^[1-9]\d*(,[1-9]\d*){0,499}$/.test(phone_ids)
+        ? phone_ids.split(',').map(Number)
+        : []
+      if (!ids.length || !ids.every(Number.isSafeInteger)) {
+        throw Object.assign(new Error('设备ID列表必须包含 1-500 个正整数'), { statusCode: 400 })
+      }
+      const uniqueIds = [...new Set(ids)]
+      whereConditions.push(`p.id IN (${uniqueIds.map(() => '?').join(', ')})`)
+      queryParams.push(...uniqueIds)
     }
 
     const searchCondition = buildAvailablePhoneSearch(search)

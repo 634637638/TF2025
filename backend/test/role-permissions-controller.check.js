@@ -94,6 +94,16 @@ test('role permissions service marks assigned actions and preserves database sou
   assert.deepEqual(calls.map(([kind]) => kind), ['column', 'role', 'modules', 'permissions', 'menus'])
 })
 
+test('销售管理角色页面可独立勾选配件价格，普通出库授予不会默认开启', () => {
+  const service = new Service()
+  const modules = [{ module_key: 'sales_salesview', module_name: '销售管理' }]
+  const assigned = [{ module_key: 'sales_salesview', permission_type: 'sell' }]
+  const readPriceAction = rows => service.buildRoleModulePermissions(modules, rows)[0].permissions
+    .find(permission => permission.type === 'accessory-price')
+  assert.equal(readPriceAction(assigned).assigned, false)
+  assert.equal(readPriceAction([...assigned, { module_key: 'sales_salesview', permission_type: 'accessory-price' }]).assigned, true)
+})
+
 test('页面权限按完整有效菜单的层级与排序返回，不因目标角色未授权或隐藏导航而缺项', async t => {
   const db = new DatabaseSync(':memory:')
   t.after(() => db.close())

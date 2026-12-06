@@ -151,6 +151,7 @@
         :disabled="formDisabled || !modelValue || standalone && checkoutStep !== 'shopping'"
         :standalone="standalone"
         :field-source="effectiveFieldSource"
+        :show-sales-accessory-price="showSalesAccessoryPrice"
         @busy="goodsResolving = $event"
       >
         <template
@@ -223,8 +224,6 @@
           <div class="film-cashier-summary__details">
             <span>积分抵扣 ¥{{ formatAmount(filmPointsDeduction) }}</span>
             <span>优惠 ¥{{ formatAmount(filmManualDiscount) }}</span>
-            <strong>实收 ¥{{ formatAmount(filmTenderedAmount) }}</strong>
-            <span>找零 ¥{{ formatAmount(filmChange) }}</span>
           </div>
           <el-button
             v-if="filmGiftAllowed"
@@ -237,39 +236,6 @@
             {{ filmGiftSelected ? '改为销售' : '赠送' }}
           </el-button>
         </section>
-        <div
-          v-if="filmCustomerId && canViewAccessoryField('total_price')"
-          class="film-cashier-points"
-        >
-          <template v-if="memberFieldVisible('points')">
-            <span>可用积分：{{ memberSummary?.available_points ?? '-' }}</span>
-            <el-button
-              v-permission="{ permission: ['query:view', 'query:film'], mode: 'all' }"
-              :loading="quoteLoading"
-              :disabled="formDisabled || memberLoading || memberFailed || !goods.length || !hasRedemption && !canRedeemPoints"
-              @click="applyPoints"
-            >
-              {{ hasRedemption ? '取消积分抵扣' : '积分抵扣' }}
-            </el-button>
-          </template>
-          <el-form-item
-            v-if="!filmGiftSelected"
-            label="收款"
-            class="film-cashier-entry tf-form-field--inline"
-          >
-            <AmountInput
-              v-model="filmActualAmount"
-              :min="0"
-              :max="99999999.99"
-              placeholder="请输入收款金额"
-              aria-label="收款"
-            />
-          </el-form-item>
-          <span
-            v-if="!filmGiftSelected"
-            class="film-cashier-entry__change"
-          >找零：¥{{ formatAmount(filmChange) }}</span>
-        </div>
         <section
           v-if="standalone"
           class="checkout-payment__summary"
@@ -463,68 +429,89 @@
             />
           </template>
         </div>
-        <el-space
-          v-if="!filmCustomerId"
-          class="mb-4"
-          :class="{ 'tf-dialog-toolbar': Boolean(filmCustomerId) }"
-          size="small"
-          wrap
+        <div
+          v-if="canViewAccessoryField('total_price')"
+          class="checkout-settlement mb-4"
         >
-          <el-button
-            v-if="filmCustomerId && canViewAccessoryField('total_price')"
-            v-permission="filmCustomerId ? { permission: ['query:view', 'query:film'], mode: 'all' } : { permission: ['accessories:sell', 'accessories:gift', 'query:goods-sell', 'query:goods-gift'] }"
-            :loading="quoteLoading"
-            :disabled="saving || nameSaving || uncertain || goodsResolving || !goods.length"
-            @click="refreshQuote"
-          >
-            积分试算
-          </el-button>
+          <div class="tf-dialog-toolbar checkout-settlement__primary">
+            <el-tag
+              class="tf-tag--wrap checkout-settlement__amount"
+              :type="!filmCustomerId && hasRedemption && !pointsQuote ? 'info' : 'success'"
+              effect="light"
+            >
+              {{ !filmCustomerId && hasRedemption && !pointsQuote ? '整单原价' : '本单实收' }}：<strong>¥{{ formatAmount(filmCustomerId ? filmTenderedAmount : payableAmount) }}</strong>
+            </el-tag>
+            <el-button
+              v-if="memberFieldVisible('points')"
+              v-permission="filmCustomerId ? { permission: ['query:view', 'query:film'], mode: 'all' } : { permission: ['accessories:sell', 'accessories:gift', 'query:goods-sell', 'query:goods-gift'] }"
+              class="checkout-settlement__action"
+              :class="hasRedemption ? 'tf-button--neutral' : 'tf-button--soft-primary'"
+              :loading="quoteLoading"
+              :disabled="formDisabled || goodsResolving || !goods.length || memberLoading || memberFailed || !hasRedemption && !canRedeemPoints"
+              @click="applyPoints"
+            >
+              {{ hasRedemption ? '取消抵扣' : '积分抵扣' }}
+            </el-button>
+          </div>
           <el-tag
-            v-if="standalone && memberFieldVisible('points')"
+            v-if="(standalone || filmCustomerId) && memberFieldVisible('points')"
             class="tf-tag--wrap"
             type="primary"
             effect="light"
           >
             可用积分：{{ memberSummary?.available_points ?? '-' }}
           </el-tag>
-          <strong v-if="canViewAccessoryField('total_price')">{{ hasRedemption && !pointsQuote ? '整单原价' : '本单实收' }}：¥{{ formatAmount(pointsQuote ? pointsQuote.payable_cents / 100 : totalAmount) }}</strong>
-          <el-button
-            v-if="(phones.length || standalone) && canViewAccessoryField('total_price') && memberFieldVisible('points')"
-            v-permission="filmCustomerId ? { permission: ['query:view', 'query:film'], mode: 'all' } : { permission: ['accessories:sell', 'accessories:gift', 'query:goods-sell', 'query:goods-gift'] }"
-            :loading="quoteLoading"
-            :disabled="formDisabled || goodsResolving || !goods.length || memberLoading || memberFailed || !hasRedemption && !canRedeemPoints"
-            @click="applyPoints"
-          >
-            {{ hasRedemption ? '取消抵扣' : '积分抵扣' }}
-          </el-button>
-        </el-space>
-        <el-alert
-          v-if="pointsQuote && !filmCustomerId && canViewAccessoryField('total_price')"
-          type="info"
-          :closable="false"
-          class="mb-4"
+        </div>
+        <div
+          v-if="filmCustomerId && !filmGiftSelected && canViewAccessoryField('total_price')"
+          class="film-cashier-cash"
         >
-          <template #title>
-            <span
-              class="checkout-points-summary"
-              role="status"
-            >
-              <span class="text-primary">可用积分 <strong>{{ pointsQuote.available_points }}</strong></span>
-              <span class="checkout-points-summary__separator">·</span>
-              <span class="text-warning">本单抵扣 <strong>{{ pointsQuote.points_used }}</strong> 积分（¥{{ formatAmount(pointsQuote.deduction_cents / 100) }}）</span>
-              <span class="checkout-points-summary__separator">·</span>
-              <span class="text-success">剩余 <strong>{{ pointsQuote.balance_after }}</strong> 积分</span>
-              <span
-                v-if="!pointsQuote.redemption_ready"
-                class="text-muted"
-              >（当前未启用积分抵扣）</span>
-            </span>
-          </template>
-        </el-alert>
+          <el-form-item
+            label="收款"
+            class="film-cashier-entry tf-form-field--inline"
+          >
+            <AmountInput
+              v-model="filmActualAmount"
+              :min="0"
+              :max="99999999.99"
+              placeholder="请输入收款金额"
+              aria-label="收款"
+            />
+          </el-form-item>
+          <span class="film-cashier-entry__change">找零：¥{{ formatAmount(filmChange) }}</span>
+        </div>
+        <div
+          v-if="pointsQuote && !filmCustomerId && canViewAccessoryField('total_price')"
+          class="checkout-points-summary mb-4"
+          role="status"
+        >
+          <el-tag
+            class="tf-tag--wrap"
+            type="primary"
+          >
+            可用积分 <strong>{{ pointsQuote.available_points }}</strong>
+          </el-tag>
+          <el-tag
+            class="tf-tag--wrap"
+            type="warning"
+          >
+            本单抵扣 <strong>{{ pointsQuote.points_used }}</strong> 积分（¥{{ formatAmount(pointsQuote.deduction_cents / 100) }}）
+          </el-tag>
+          <el-tag
+            class="tf-tag--wrap"
+            type="success"
+          >
+            剩余 <strong>{{ pointsQuote.balance_after }}</strong> 积分
+          </el-tag>
+          <span
+            v-if="!pointsQuote.redemption_ready"
+            class="text-muted"
+          >（当前未启用积分抵扣）</span>
+        </div>
         <el-alert
           v-else-if="hasRedemption && !filmCustomerId"
           type="warning"
-          :title="filmCustomerId ? '请先进行积分试算，核对抵扣后的实收金额。' : '请重新点击积分抵扣，核对抵扣后的实收金额。'"
+          title="请重新点击积分抵扣，核对抵扣后的实收金额。"
           :closable="false"
           class="mb-4"
         />
@@ -634,7 +621,7 @@ import { isValidCustomerName, isValidMobilePhone, normalizePersonName, normalize
 import { TIME_FORMATS, TimeUtil } from '@/utils/time'
 import { formatAmount } from '@/utils/format'
 import { SALE_PAYMENT_METHODS, getPaymentChannelOptions, hasPaymentChannelOptions } from '@/constants/paymentMethods'
-import { buildCheckoutInput, checkoutPointsContext, createCheckoutKey, isCheckoutSubmissionRejected } from '@/utils/sales-checkout'
+import { buildCheckoutInput, checkoutGoodsQuantity, checkoutGoodsSubtotalCents, checkoutPointsContext, createCheckoutKey, isCheckoutSubmissionRejected } from '@/utils/sales-checkout'
 import { canViewAccessoryField as canViewStockField, canViewQueryGoodsField, ACCESSORY_FIELD_IDS, type AccessoryFieldName } from '@/components/accessory-field-permissions'
 import CustomerSearchDropdown, { type CustomerSearchDropdownItem } from '@/components/common/CustomerSearchDropdown.vue'
 import CustomerNameLockInput from '@/components/common/CustomerNameLockInput.vue'
@@ -644,7 +631,7 @@ import { fieldPermissions } from '@/composables/useFieldPermissions'
 import type { CheckoutAdditionalGoodsDraft, CheckoutCustomerSummary, CheckoutPointsQuote, CheckoutCustomerForm, CheckoutGoodsDraft, CheckoutGoodsOption, CheckoutPhone, CheckoutQuickPhone, SalesCheckoutResult } from '@/types/sales-checkout'
 const customerPermissions = usePagePermissions('customers')
 
-const props = withDefaults(defineProps<{ modelValue: boolean; fieldSource?: 'accessories' | 'query'; phones?: CheckoutPhone[]; quickPhone?: CheckoutQuickPhone; defaults?: Partial<CheckoutCustomerForm>; initialSelection?: CheckoutAdditionalGoodsDraft | null; initialFilmProduct?: CheckoutGoodsOption | null; initialCustomer?: Pick<CustomerOption, 'id' | 'name'> & Partial<Pick<CustomerOption, 'phone'>> | null; filmCustomerId?: number; filmPhoneId?: number; filmModelId?: number; filmEligibleForFree?: boolean; phoneFieldsAllowed?: boolean; phoneFieldVisible?: (field: string) => boolean }>(), { fieldSource: undefined, phones: () => [], quickPhone: undefined, defaults: () => ({}), initialSelection: null, initialFilmProduct: null, initialCustomer: null, filmCustomerId: undefined, filmPhoneId: undefined, filmModelId: undefined, filmEligibleForFree: false, phoneFieldsAllowed: true, phoneFieldVisible: () => true })
+const props = withDefaults(defineProps<{ modelValue: boolean; fieldSource?: 'accessories' | 'query'; showSalesAccessoryPrice?: boolean; phones?: CheckoutPhone[]; quickPhone?: CheckoutQuickPhone; defaults?: Partial<CheckoutCustomerForm>; initialSelection?: CheckoutAdditionalGoodsDraft | null; initialFilmProduct?: CheckoutGoodsOption | null; initialCustomer?: Pick<CustomerOption, 'id' | 'name'> & Partial<Pick<CustomerOption, 'phone'>> | null; filmCustomerId?: number; filmPhoneId?: number; filmModelId?: number; filmEligibleForFree?: boolean; phoneFieldsAllowed?: boolean; phoneFieldVisible?: (field: string) => boolean }>(), { fieldSource: undefined, phones: () => [], quickPhone: undefined, defaults: () => ({}), initialSelection: null, initialFilmProduct: null, initialCustomer: null, filmCustomerId: undefined, filmPhoneId: undefined, filmModelId: undefined, filmEligibleForFree: false, phoneFieldsAllowed: true, phoneFieldVisible: () => true })
 const effectiveFieldSource = computed(() => props.filmCustomerId ? 'accessories' : props.fieldSource || permissions.source.value)
 const canViewAccessoryField = (field: AccessoryFieldName) => effectiveFieldSource.value === 'query' ? canViewQueryGoodsField(field) : canViewStockField(field)
 const emit = defineEmits<{ 'update:modelValue': [value: boolean]; confirm: [draft: CheckoutAdditionalGoodsDraft | null]; success: [result: SalesCheckoutResult]; 'customer-updated': [customer: Pick<CustomerOption, 'id' | 'name' | 'phone'>] }>()
@@ -740,8 +727,12 @@ const phoneContextError = computed(() => {
   else if (hasPaymentChannelOptions(form.payment_method) && !getPaymentChannelOptions(form.payment_method).some(option => option.value === form.payment_channel)) missing.push('支付渠道')
   return missing.length ? `请关闭此窗口，在手机销售表单完善${missing.join('、')}后再添加商品` : ''
 })
-const totalAmount = computed(() => props.phones.reduce((sum, phone) => sum + Math.round(phone.sale_price * 100), 0) / 100 + goods.value.reduce((sum, row) => sum + (row.sale_type === 'gift' ? 0 : Math.round(Number(row.unit_price || 0) * 100) * (row.serial_mode ? row.serial_numbers.length : row.quantity)), 0) / 100)
-const goodsCount = computed(() => goods.value.reduce((sum, row) => sum + (row.serial_mode ? row.serial_numbers.length : row.quantity || 0), 0))
+const totalAmount = computed(() => {
+  const phoneCents = props.phones.reduce((sum, phone) => sum + Math.round(phone.sale_price * 100), 0)
+  const goodsCents = goods.value.reduce((sum, row) => sum + (checkoutGoodsSubtotalCents(row) ?? 0), 0)
+  return (phoneCents + goodsCents) / 100
+})
+const goodsCount = computed(() => goods.value.reduce((sum, row) => sum + checkoutGoodsQuantity(row), 0))
 const payableAmount = computed(() => pointsQuote.value ? pointsQuote.value.payable_cents / 100 : totalAmount.value)
 const giftOnlyOrder = computed(() => standalone.value && goods.value.length > 0 && goods.value.every(row => row.sale_type === 'gift' || Number(row.unit_price) === 0))
 const cashChange = computed(() => giftOnlyOrder.value ? 0 : (Math.round(Number(cashTendered.value || 0) * 100) - Math.round(payableAmount.value * 100)) / 100)
@@ -943,21 +934,6 @@ const prepareInput = ({ filmSettlement = false }: { filmSettlement?: boolean } =
   if (props.phones.length && !props.phoneFieldVisible('customer_apple_id')) delete input.customer_info.apple_id
   return input
 }
-const refreshQuote = async () => {
-  if (props.phones.length || goodsResolving.value || saving.value || nameSaving.value || uncertain.value || !fieldsAllowed.value || !canViewAccessoryField('total_price')) return
-  let input
-  try { input = prepareInput() }
-  catch (error) { notices.error(error instanceof Error ? error.message : '请核对销售明细'); return }
-  const request = quoteRequests.nextRequest()
-  quoteLoading.value = true; pointsQuote.value = null; quotedInput = ''
-  try {
-    const response = effectiveFieldSource.value === 'query' ? await quoteCheckoutSale(input, request.signal, false, 'query') : await quoteCheckoutSale(input, request.signal)
-    if (!request.isLatest() || !props.modelValue) return
-    if (!response.success || !response.data) return
-    pointsQuote.value = response.data; quotedInput = JSON.stringify(input)
-  } catch { /* 统一API反馈规则或网络错误，不使用旧试算。 */ }
-  finally { if (request.isLatest()) quoteLoading.value = false }
-}
 const applyPoints = async () => {
   if (formDisabled.value || goodsResolving.value || !props.phones.length && !standalone.value && !props.filmCustomerId || !fieldsAllowed.value || !memberFieldVisible('points') || !canViewAccessoryField('total_price') || memberLoading.value || memberFailed.value) return
   if (hasRedemption.value) { invalidatePointsQuote(); return }
@@ -1070,6 +1046,11 @@ watch(() => Object.keys(ACCESSORY_FIELD_IDS).map(key => canViewAccessoryField(ke
   invalidatePointsQuote(); goods.value = []; completed.value = null; receiptOpen.value = false
   if (props.modelValue) void load({ preserveSaleDate: true })
 })
+watch(() => props.showSalesAccessoryPrice, visible => {
+  if (!visible && !canViewAccessoryField('purchase_cost')) {
+    for (const row of goods.value) if (row.option) delete row.option.purchase_cost
+  }
+})
 watch(() => props.modelValue, visible => {
   if (visible) void load()
   else { receiptOpen.value = false; requests.cancelLatest(); customerRequests.cancelLatest(); sellerRequests.cancelLatest(); memberRequests.cancelLatest(); invalidatePointsQuote() }
@@ -1077,8 +1058,10 @@ watch(() => props.modelValue, visible => {
 </script>
 <style scoped>
 .goods-customer-search { position: relative; width: 100%; min-width: 0; }
-.checkout-points-summary { display: flex; flex-wrap: wrap; align-items: center; gap: var(--tf-space-2); }
-.checkout-points-summary__separator { color: var(--tf-color-border-strong); }
+.checkout-settlement, .checkout-points-summary { display: flex; flex-wrap: wrap; align-items: center; gap: var(--tf-space-2); }
+.checkout-settlement__primary { min-width: 0; max-width: 100%; flex-wrap: nowrap; gap: var(--tf-space-2); }
+.checkout-settlement__amount { min-width: 0; padding-block: var(--tf-space-1); font-variant-numeric: tabular-nums; }
+.checkout-settlement__action { flex: none; }
 .checkout-cart-confirm { width: 100%; }
 .checkout-payment { min-width: 0; }
 .checkout-cash-row { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; column-gap: var(--tf-space-3); }
@@ -1106,7 +1089,7 @@ watch(() => props.modelValue, visible => {
 .film-cashier-summary { display: grid; justify-items: center; gap: var(--tf-space-2); margin-bottom: var(--tf-space-5); padding: var(--tf-space-5) var(--tf-space-4); border: 1px solid var(--tf-color-border-cool); border-radius: var(--tf-radius-card); background: var(--tf-color-surface-cool-alt); text-align: center; }
 .film-cashier-summary__label { color: var(--tf-color-text-secondary); font-size: var(--tf-font-body); }
 .film-cashier-summary__amount { color: var(--el-color-primary); font-size: var(--tf-font-display); line-height: 1.1; }
-.film-cashier-points { display: flex; flex-wrap: wrap; align-items: center; gap: var(--tf-space-3); margin-bottom: var(--tf-space-4); }
+.film-cashier-cash { display: flex; flex-wrap: wrap; align-items: center; gap: var(--tf-space-3); margin-bottom: var(--tf-space-4); }
 .film-cashier-entry { flex: 0 1 180px; min-width: 150px; margin: 0; }
 .film-cashier-entry .el-input-number { width: 100%; }
 .film-cashier-entry__change { flex: 0 0 auto; color: var(--tf-color-text-secondary); white-space: nowrap; }

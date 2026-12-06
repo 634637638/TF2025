@@ -1,6 +1,8 @@
 const express = require('express')
 const router = express.Router()
-const { unifiedAuth, requirePermission, requireAnyPermission } = require('../middleware/unified-auth')
+const { unifiedAuth, requirePermission, requireAllPermissions, requireAnyPermission } = require('../middleware/unified-auth')
+const { noStore } = require('../middleware/cache')
+const AccessoryController = require('../controllers/accessory.controller')
 const SalesCustomerSearchController = require('../controllers/sales-customer-search.controller')
 const SalesCustomerPhoneController = require('../controllers/sales-customer-phone.controller')
 const SalesStatsController = require('../controllers/sales-stats.controller')
@@ -19,6 +21,7 @@ const salesInventoryReportController = new SalesInventoryReportController()
 const salesPhoneController = new SalesPhoneController()
 const salesCheckoutController = new SalesCheckoutController()
 const salesAftersaleController = new SalesAftersaleController()
+const accessoryController = new AccessoryController()
 
 // 业务表单只读取客户候选，不授予客户管理查看或档案写入。
 const requireCustomerSearchPermission = requireAnyPermission([
@@ -36,6 +39,11 @@ router.get('/phones/available/export', unifiedAuth, requirePermission('sales:exp
 // 预定设备从销售、库存或预定页面均可出库；统一使用 sales:create 权限。
 // 预定客户、匹配设备和预定状态仍在事务内严格校验，不能通过权限放宽绕过绑定关系。
 router.post('/phone', unifiedAuth, requireAnyPermission(['sales:sell', 'inventory:sell']), salesPhoneController.sell.bind(salesPhoneController))
+
+router.get('/checkout/sale-options', noStore, unifiedAuth,
+  requireAllPermissions(['sales:view', 'sales:sell', 'sales:accessory-price', 'accessories:view']),
+  requireAnyPermission(['accessories:sell', 'accessories:gift']),
+  accessoryController.salesCheckoutOptions.bind(accessoryController))
 
 // 服务内按实际明细再次核验手机、收费商品和赠品权限；同一请求事务提交。
 router.post('/checkout/quote', unifiedAuth, requireAnyPermission(['sales:sell', 'inventory:sell', 'accessories:sell', 'accessories:gift', 'query:goods-sell', 'query:goods-gift']), salesCheckoutController.quote.bind(salesCheckoutController))

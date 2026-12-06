@@ -300,7 +300,7 @@
                 v-permission="{ permission: ['accessories:sell', 'accessories:gift', 'query:goods-sell', 'query:goods-gift'] }"
                 class="tf-button--save"
                 type="primary"
-                :disabled="disabled || !selectedOption || availableQuantity(selectedOption) <= 0 || loading"
+                :disabled="disabled || !selectedOption || availableQuantity(selectedOption) <= 0 || loading || noLinkablePhones"
                 @click="confirm"
               >
                 确认
@@ -319,11 +319,11 @@
               <el-select
                 v-model="linkedPhoneId"
                 filterable
-                :disabled="disabled"
-                placeholder="选择商品关联的手机"
+                :disabled="disabled || noLinkablePhones"
+                :placeholder="noLinkablePhones ? '全部手机已关联' : '选择商品关联的手机'"
               >
                 <el-option
-                  v-for="phone in phones"
+                  v-for="phone in linkablePhones"
                   :key="phone.phone_id"
                   :value="phone.phone_id"
                   :label="phone.label"
@@ -332,6 +332,13 @@
             </el-form-item>
           </el-col>
         </el-row>
+        <p
+          v-if="noLinkablePhones"
+          class="text-secondary"
+          role="status"
+        >
+          当前商品已关联所有手机，可在清单原行修改数量或移除商品。
+        </p>
         <el-alert
           v-if="failed"
           title="商品读取失败，请重新检索"
@@ -439,6 +446,15 @@
                 合计 <strong>{{ lineSubtotal(row) === null ? '-' : `${formatAmount(lineSubtotal(row))} 元` }}</strong>
               </p>
             </div>
+            <div
+              v-if="priceDifference(row)"
+              class="cashier-product__tags"
+            >
+              <span
+                class="status-badge"
+                :class="saleDifferenceBadgeClass(priceDifference(row))"
+              >{{ priceDifferenceText(priceDifference(row)) }}</span>
+            </div>
           </article>
         </div>
         <div
@@ -478,6 +494,11 @@
                   {{ phones.find(phone => phone.phone_id === row.linked_phone_id)?.label }}
                 </span>
               </div>
+              <span
+                v-if="priceDifference(row)"
+                class="status-badge"
+                :class="saleDifferenceBadgeClass(priceDifference(row))"
+              >{{ priceDifferenceText(priceDifference(row)) }}</span>
             </template>
           </el-table-column>
           <el-table-column
@@ -605,15 +626,16 @@ import { useDebounce } from '@/composables/useDebounce'
 import { useSelectLoadMore } from '@/composables/useSelectLoadMore'
 import { useGoodsPermissions } from '@/composables/useGoodsPermissions'
 import { useNotification } from '@/composables/useNotification'
-import { canViewAccessoryField as canViewStockField, canViewQueryGoodsField, type AccessoryFieldName } from '@/components/accessory-field-permissions'
+import { canViewAccessoryField as canViewStockField, canViewCheckoutPriceDifference, canViewQueryGoodsField, type AccessoryFieldName } from '@/components/accessory-field-permissions'
 import { formatAmount } from '@/utils/format'
-import { createCheckoutKey } from '@/utils/sales-checkout'
+import { priceDifferenceText, saleDifferenceBadgeClass } from '@/utils/query-goods'
+import { checkoutGoodsPriceDifference, checkoutGoodsQuantity, checkoutGoodsSubtotalCents, createCheckoutKey } from '@/utils/sales-checkout'
 import { isValidAccessorySerial, isValidProductCode, normalizeAccessorySerial } from '@/utils/accessory-serial'
 import { getActionColumnMinWidth, getTextColumnMinWidth } from '@/utils/table-layout'
 import type { CheckoutGoodsDraft, CheckoutGoodsOption, CheckoutPhone } from '@/types/sales-checkout'
 
 const OptimizedScanner = defineAsyncComponent(() => import('@/components/OptimizedScanner.vue'))
-const props = withDefaults(defineProps<{ fieldSource?: 'accessories' | 'query'; modelValue: CheckoutGoodsDraft[]; storeId: number | null; phones: CheckoutPhone[]; disabled: boolean; standalone?: boolean; saleOnly?: boolean; exchangeMaxQuantity?: number; exchangeSaleType?: 'sale' | 'gift' }>(), { fieldSource: undefined, exchangeMaxQuantity: undefined, exchangeSaleType: 'sale' })
+const props = withDefaults(defineProps<{ fieldSource?: 'accessories' | 'query'; showSalesAccessoryPrice?: boolean; modelValue: CheckoutGoodsDraft[]; storeId: number | null; phones: CheckoutPhone[]; disabled: boolean; standalone?: boolean; saleOnly?: boolean; exchangeMaxQuantity?: number; exchangeSaleType?: 'sale' | 'gift' }>(), { fieldSource: undefined, exchangeMaxQuantity: undefined, exchangeSaleType: 'sale' })
 const standalone = computed(() => props.standalone === true)
 const exchangeMode = computed(() => props.exchangeMaxQuantity !== undefined)
 const exchangeType = ref<'replacement' | 'sale' | 'gift'>('replacement')
@@ -623,30 +645,48 @@ const pointsWidth = getTextColumnMinWidth(['抵扣积分', '2147483647'], { minW
 const typeWidth = getTextColumnMinWidth(['方式', '购买', '赠送'], { minWidth: 0 })
 const priceWidth = computed(() => getTextColumnMinWidth(['价格', ...props.modelValue.map(row => row.unit_price)], { minWidth: 120 }))
 const lineSubtotal = (row: CheckoutGoodsDraft): number | null => {
-  if (row.sale_type === 'gift') return 0
-  const quantity = row.serial_mode ? row.serial_numbers.length : row.quantity
-  if (row.unit_price === null || row.unit_price === undefined || !Number.isFinite(row.unit_price) || !Number.isSafeInteger(quantity) || quantity <= 0) return null
-  return Math.round(row.unit_price * 100) * quantity / 100
+  const cents = checkoutGoodsSubtotalCents(row)
+  return cents === null ? null : cents / 100
 }
-const itemCount = computed(() => props.modelValue.reduce((sum, row) => sum + (row.serial_mode ? row.serial_numbers.length : row.quantity || 0), 0))
+const itemCount = computed(() => props.modelValue.reduce((sum, row) => sum + checkoutGoodsQuantity(row), 0))
 const cartAmount = computed(() => {
-  const amounts = props.modelValue.map(lineSubtotal)
-  return amounts.some(value => value === null) ? null : amounts.reduce<number>((sum, value) => sum + Math.round(Number(value) * 100), 0) / 100
+  const amounts = props.modelValue.map(checkoutGoodsSubtotalCents)
+  return amounts.some(value => value === null) ? null : amounts.reduce<number>((sum, value) => sum + (value ?? 0), 0) / 100
 })
 const clearCart = () => { if (!props.disabled) emit('update:modelValue', []) }
 const quantityWidth = getTextColumnMinWidth(['数量'], { minWidth: 96 })
 const effectiveFieldSource = computed(() => props.fieldSource || source.value)
+const candidateSource = computed(() => props.showSalesAccessoryPrice ? 'sales' : effectiveFieldSource.value)
 const visible = (field: AccessoryFieldName) => effectiveFieldSource.value === 'query' ? canViewQueryGoodsField(field) : canViewStockField(field)
+const priceDifferences = computed(() => new Map(props.modelValue.map(row => [row.key,
+  !exchangeMode.value && canViewCheckoutPriceDifference(visible) ? checkoutGoodsPriceDifference(row) : null])))
+const priceDifference = (row: CheckoutGoodsDraft) => priceDifferences.value.get(row.key) ?? null
 const emit = defineEmits<{ 'update:modelValue': [rows: CheckoutGoodsDraft[]]; busy: [value: boolean] }>()
 const { canCreate, hasPermission, source } = useGoodsPermissions(props.fieldSource)
 const canGift = computed(() => hasPermission('gift'))
 const notices = useNotification(), requests = useLatestRequest()
 const saleType = ref<'sale' | 'gift'>(props.saleOnly || canCreate.value ? 'sale' : 'gift')
-const selectedKey = ref<string>(), linkedPhoneId = ref<number | undefined>(props.phones.length === 1 ? props.phones[0].phone_id : undefined)
+const selectedKey = ref<string>(), linkedPhoneId = ref<number>()
+const selectedPhoneId = computed(() => props.phones.length === 1 ? props.phones[0].phone_id : linkedPhoneId.value ?? null)
 const options = ref<CheckoutGoodsOption[]>([]), loading = ref(false), failed = ref(false), total = ref(0)
 const catalogLoadingText = '正在检索本店商品...'
 let keyword = '', page = 0
+const keyOf = (option: CheckoutGoodsOption) => option.serial_number ? `sn:${option.serial_number}` : `goods:${option.id}`
 const selectedOption = computed(() => options.value.find(row => keyOf(row) === selectedKey.value))
+const matchesGoodsLine = (row: CheckoutGoodsDraft, goodsId: number, type: CheckoutGoodsDraft['sale_type']) =>
+  !row.serial_mode && row.option?.id === goodsId && row.sale_type === type
+const linkablePhones = computed(() => {
+  const option = selectedOption.value
+  if (!option || option.serial_number || exchangeMode.value) return props.phones
+  const linkedIds = new Set(props.modelValue
+    .filter(row => matchesGoodsLine(row, option.id, saleType.value))
+    .map(row => row.linked_phone_id))
+  return props.phones.filter(phone => !linkedIds.has(phone.phone_id))
+})
+const noLinkablePhones = computed(() => props.phones.length > 0 && linkablePhones.value.length === 0)
+watch(linkablePhones, phones => {
+  if (!phones.some(phone => phone.phone_id === linkedPhoneId.value)) linkedPhoneId.value = undefined
+})
 const reservedStock = computed(() => {
   const quantities = new Map<number, number>(), serials = new Set<string>()
   for (const row of props.modelValue) {
@@ -679,7 +719,6 @@ const catalogSearchEnter = (event: Event | KeyboardEvent) => {
   cancelCatalogSearch()
   void search(catalogKeyword.value)
 }
-const keyOf = (option: CheckoutGoodsOption) => option.serial_number ? `sn:${option.serial_number}` : `goods:${option.id}`
 const labelOf = (option: CheckoutGoodsOption) => [option.serial_number || (visible('product_model') ? option.product_model : ''), option.name,
   visible('brand_name') ? option.brand_name : '', visible('sale_price') && option.sale_price !== null ? `零售价 ¥${formatAmount(option.sale_price)}` : ''].filter(Boolean).join(' · ')
 const productInfo = (row: CheckoutGoodsDraft) => [visible('brand_name') ? row.option?.brand_name : '', visible('product_model') ? row.option?.product_model : '', visible('serial_number') ? row.serial_numbers.join('、') : ''].filter(Boolean).join(' · ')
@@ -692,8 +731,8 @@ const load = async (append = false) => {
   try {
     const params = { store_id: props.storeId, search: keyword, page: nextPage, page_size: 20 }
     const [response, serialResponse] = await Promise.all([
-      getCheckoutGoods({ ...params, source: effectiveFieldSource.value, search_mode: 'regular' }, request.signal),
-      keyword && visible('serial_number') ? getCheckoutGoods({ ...params, source: effectiveFieldSource.value, search_mode: 'serial' }, request.signal) : null
+      getCheckoutGoods({ ...params, source: candidateSource.value, search_mode: 'regular' }, request.signal),
+      keyword && visible('serial_number') ? getCheckoutGoods({ ...params, source: candidateSource.value, search_mode: 'serial' }, request.signal) : null
     ])
     if (!request.isLatest()) return
     if (!response.success || !response.data || !Array.isArray(response.data.data) || !Number.isSafeInteger(response.data.pagination?.total)) throw new Error('候选资料不完整')
@@ -725,16 +764,21 @@ const { selectRef: goodsSelectRef, onPopupScroll: handleGoodsScroll } = useSelec
 const confirm = () => {
   const option = selectedOption.value
   const type = exchangeMode.value ? exchangeType.value === 'replacement' ? props.exchangeSaleType : exchangeType.value : saleType.value
-  if (option && addOption(option, type, linkedPhoneId.value ?? null) && !standalone.value) selectedKey.value = undefined
+  if (option && addOption(option, type, selectedPhoneId.value) && !standalone.value) selectedKey.value = undefined
 }
 watch(() => props.saleOnly, value => { if (value) saleType.value = 'sale' })
+const validateLinkedPhone = (phoneId: number | null) => {
+  if (!props.phones.length || props.phones.some(phone => phone.phone_id === phoneId)) return true
+  notices.error('请选择关联手机')
+  return false
+}
 const addOption = (option: CheckoutGoodsOption, type: 'sale' | 'gift', phoneId: number | null): boolean => {
   const isReplacement = exchangeMode.value && exchangeType.value === 'replacement'
   if (isReplacement) type = props.exchangeSaleType
   else if (props.saleOnly) type = 'sale'
   if (props.disabled || !hasPermission('view') || !hasPermission(type === 'gift' ? 'gift' : 'create')) return false
   if (type === 'gift' && (option.sale_price === null || !Number.isFinite(Number(option.sale_price)))) { notices.error('无法读取赠品零售价，请联系管理员'); return false }
-  if (props.phones.length && (!phoneId || !props.phones.some(phone => phone.phone_id === phoneId))) { notices.error('请选择关联手机'); return false }
+  if (!validateLinkedPhone(phoneId)) return false
   const serial = option.serial_number || null
   const currentReplacement = exchangeMode.value && exchangeType.value === 'replacement' ? props.modelValue.find(row => row.key === 'replacement') : undefined
   if (currentReplacement && serial && currentReplacement.option?.id === option.id) {
@@ -748,11 +792,15 @@ const addOption = (option: CheckoutGoodsOption, type: 'sale' | 'gift', phoneId: 
   const available = availableQuantity(option) + (currentReplacement?.option?.id === option.id ? currentReplacement.quantity : 0)
   if (serial && (!visible('serial_number') || !isValidAccessorySerial(serial))) { notices.error('请选择有效在库SN'); return false }
   if (serial && reservedStock.value.serials.has(normalizeAccessorySerial(serial)) && currentReplacement?.option?.serial_number !== serial) { notices.error('该SN已加入清单'); return false }
-  if (available < count) { notices.error('商品数量超过当前门店可售库存'); return false }
   const candidates = isReplacement ? [] : exchangeMode.value ? props.modelValue.filter(row => row.key !== 'replacement') : props.modelValue
   const existing = !serial
-    ? candidates.find(row => row.option?.id === option.id && !row.serial_mode && row.sale_type === type && row.linked_phone_id === phoneId)
+    ? candidates.find(row => matchesGoodsLine(row, option.id, type) && row.linked_phone_id === phoneId)
     : undefined
+  if (existing && props.phones.length && !exchangeMode.value) {
+    notices.error('该手机已关联当前商品，请在清单原行修改数量')
+    return false
+  }
+  if (available < count) { notices.error('商品数量超过当前门店可售库存'); return false }
   if (!existing && props.modelValue.length + props.phones.length >= 1000) { notices.error('本单商品数量已达上限'); return false }
   if (existing) {
     emit('update:modelValue', props.modelValue.map(row => row.key === existing.key ? { ...row, quantity: row.quantity + count } : row))
@@ -824,21 +872,21 @@ const cancelScans = () => {
 }
 const queueScan = (value: string) => {
   if (props.disabled || !props.storeId || !hasPermission('view') || !canScan.value) return
-  const code = value.trim(), type = exchangeMode.value ? exchangeType.value === 'replacement' ? props.exchangeSaleType : exchangeType.value : saleType.value, phoneId = linkedPhoneId.value ?? null
+  const code = value.trim(), type = exchangeMode.value ? exchangeType.value === 'replacement' ? props.exchangeSaleType : exchangeType.value : saleType.value, phoneId = selectedPhoneId.value
   if (!isValidProductCode(code)) { notices.error('请输入有效的条形码或SN，最多100位'); return }
   if (!hasPermission(type === 'gift' ? 'gift' : 'create')) return
-  if (props.phones.length && !props.phones.some(phone => phone.phone_id === phoneId)) { notices.error('请选择关联手机后扫码'); return }
+  if (!validateLinkedPhone(phoneId)) return
   const storeId = props.storeId, generation = scanGeneration
   scanMessage.value = ''; scanPending.value += 1; emit('busy', true); focusScan()
-  // 按扫码顺序处理，等待父级 v-model 更新后再累加下一件，避免快扫丢数量。
+  // 按扫码顺序处理，等父级更新清单后再核对下一件的关联和库存。
   scanChain = scanChain.then(async () => {
     if (generation !== scanGeneration) return
     const request = scanRequests.nextRequest()
     try {
       const params = { store_id: storeId, search: code, page: 1, page_size: 20, match_mode: 'exact' as const }
       const responses = await Promise.all([
-        visible('barcode') ? getCheckoutGoods({ ...params, source: effectiveFieldSource.value, search_mode: 'regular' }, request.signal) : null,
-        visible('serial_number') ? getCheckoutGoods({ ...params, source: effectiveFieldSource.value, search: normalizeAccessorySerial(code), search_mode: 'serial' }, request.signal) : null
+        visible('barcode') ? getCheckoutGoods({ ...params, source: candidateSource.value, search_mode: 'regular' }, request.signal) : null,
+        visible('serial_number') ? getCheckoutGoods({ ...params, source: candidateSource.value, search: normalizeAccessorySerial(code), search_mode: 'serial' }, request.signal) : null
       ])
       if (!request.isLatest() || generation !== scanGeneration || props.disabled || !hasPermission('view') || props.storeId !== storeId) return
       const candidates: CheckoutGoodsOption[] = []
@@ -875,6 +923,7 @@ watch(() => props.storeId, (storeId, previousStoreId) => {
 })
 watch(() => props.disabled, value => { if (value) { cancelCatalogSearch(); reset(); cancelScans() } else if (standalone.value && props.storeId) void load() })
 watch(() => [visible('barcode'), visible('serial_number')], cancelScans)
+watch(candidateSource, () => { reset(); cancelScans() })
 watch(() => hasPermission('view'), value => { if (!value) { reset(); cancelScans() } })
 if (standalone.value && props.storeId) void load()
 onBeforeUnmount(cancelScans)

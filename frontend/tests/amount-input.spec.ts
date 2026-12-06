@@ -112,6 +112,18 @@ describe('公共金额输入', () => {
     expect(wrapper.get<HTMLInputElement>('input').element.value).toBe('225')
   })
 
+  it('键盘加减到整数时，聚焦中的金额也显示为整数', async () => {
+    const { wrapper, model } = render(319.99)
+    const input = wrapper.get('input')
+    await input.trigger('focus')
+    await input.trigger('keydown', { key: 'ArrowUp', code: 'ArrowUp' })
+    expect(model.value).toBe(320)
+    expect(input.element.value).toBe('320')
+    await input.trigger('keydown', { key: 'ArrowDown', code: 'ArrowDown' })
+    expect(model.value).toBe(319.99)
+    expect(input.element.value).toBe('319.99')
+  })
+
   it('粘贴超出两位的小数后归一化，清空保留空值', async () => {
     const { wrapper, model } = render()
     await type(wrapper, '225.123')

@@ -160,9 +160,12 @@ test('public shop catalog controller preserves include_empty and brand_id query 
 test('商城公开品牌仅展示启用的手机品牌，首页包含无库存品牌', async t => {
   const database = new DatabaseSync(':memory:')
   t.after(() => database.close())
+  database.function('NOW', () => '2026-12-03 12:00:00')
   database.exec(`
     CREATE TABLE brands (id INTEGER PRIMARY KEY, name TEXT, sort_order INTEGER, status INTEGER, business_scope TEXT);
-    CREATE TABLE phones (id INTEGER PRIMARY KEY, brand_id INTEGER, status TEXT);
+    CREATE TABLE phones (id INTEGER PRIMARY KEY, brand_id INTEGER, status TEXT, is_preordered INTEGER DEFAULT 0);
+    CREATE TABLE H5_orders (id, status, expires_at);
+    CREATE TABLE H5_order_items (order_id, phone_id);
     INSERT INTO brands VALUES
       (1, '启用手机品牌', 2, 1, 'phone'),
       (2, '启用无库存品牌', 1, 1, 'both'),
@@ -170,7 +173,7 @@ test('商城公开品牌仅展示启用的手机品牌，首页包含无库存�
       (4, '停用无库存品牌', 4, 0, 'both'),
       (5, '配件专属品牌', 5, 1, 'accessory'),
       (6, '未标记启用品牌', 6, NULL, 'phone');
-    INSERT INTO phones VALUES (1, 1, 'in_stock'), (2, 2, 'sold'), (3, 3, 'in_stock'), (4, 5, 'in_stock');
+    INSERT INTO phones (id, brand_id, status) VALUES (1, 1, 'in_stock'), (2, 2, 'sold'), (3, 3, 'in_stock'), (4, 5, 'in_stock');
   `)
   const service = new ShopPublicService({
     database: {
@@ -187,6 +190,11 @@ test('商城公开品牌仅展示启用的手机品牌，首页包含无库存�
   }
 
   assert.deepEqual(await readBrands({ include_empty: 'true' }), [[2, 0], [1, 1]])
+  assert.deepEqual(await readBrands({}), [[1, 1]])
+
+  database.exec("INSERT INTO H5_orders VALUES (1, 'pending', NULL); INSERT INTO H5_order_items VALUES (1, 1);")
+  assert.deepEqual(await readBrands({}), [])
+  database.exec("UPDATE H5_orders SET status = 'cancelled' WHERE id = 1;")
   assert.deepEqual(await readBrands({}), [[1, 1]])
 
   database.exec('UPDATE brands SET status = 0 WHERE id = 1; UPDATE brands SET status = 1 WHERE id = 3;')
@@ -284,6 +292,7 @@ test('public product list controllers preserve filters, pagination and response 
 test('聚合商品按容量筛选全新模板和二手机，并在分页前过滤', async t => {
   const database = new DatabaseSync(':memory:')
   t.after(() => database.close())
+  database.function('NOW', () => '2026-12-03 12:00:00')
   database.function('JSON_LENGTH', value => value === null ? null : JSON.parse(value).length)
   database.function('JSON_CONTAINS', (document, value) => document === null ? null : Number(JSON.parse(document).includes(JSON.parse(value))))
   database.exec(`
@@ -296,7 +305,9 @@ test('聚合商品按容量筛选全新模板和二手机，并在分页前过�
     CREATE TABLE h5_images (phone_id, is_primary, image_url);
     CREATE TABLE H5_newtemplates (id, brand_id, model_id, color_id, is_active, is_published, memory_ids, price_markup, price_markup_type);
     CREATE TABLE price_list (brand_id, model_id, color_id, memory_id, wholesale_price);
-    CREATE TABLE phones (id, brand_id, model_id, color_id, memory_id, is_new, status, sale_price);
+    CREATE TABLE phones (id, brand_id, model_id, color_id, memory_id, is_new, status, sale_price, is_preordered DEFAULT 0);
+    CREATE TABLE H5_orders (id, status, expires_at);
+    CREATE TABLE H5_order_items (order_id, phone_id);
     INSERT INTO brands VALUES (1, '品牌');
     INSERT INTO colors VALUES (1, '黑色');
     INSERT INTO memories VALUES (7, '512GB'), (8, '256GB');
@@ -311,7 +322,7 @@ test('聚合商品按容量筛选全新模板和二手机，并在分页前过�
       (107, 1, 7, 1, 1, 1, '["7"]', 0, NULL),
       (108, 1, 8, 1, 1, 1, NULL, 0, NULL);
     INSERT INTO price_list VALUES (1, 2, 1, 7, 1000), (1, 3, 1, 7, 1000);
-    INSERT INTO phones VALUES
+    INSERT INTO phones (id, brand_id, model_id, color_id, memory_id, is_new, status, sale_price) VALUES
       (201, 1, 1, 1, 7, 0, 'in_stock', 500),
       (202, 1, 2, 1, 8, 0, 'in_stock', 500),
       (203, 1, 4, 1, 7, 1, 'in_stock', 1000),
@@ -347,6 +358,16 @@ test('聚合商品按容量筛选全新模板和二手机，并在分页前过�
   assert.deepEqual(ids(await list({ memory_id: '8' })), [102, 202])
   assert.deepEqual(ids(await list({})), [101, 102, 103, 104, 105, 107, 108, 201, 202])
   assert.equal((await list({ memory_id: '7', page_size: '1' })).pagination.total, 5)
+
+  database.exec(`
+    INSERT INTO H5_orders VALUES (1, 'pending', '2026-12-03 13:00:00');
+    INSERT INTO H5_order_items VALUES (1, 201);
+  `)
+  assert.deepEqual(ids(await list({ memory_id: '7', is_new: 'false' })), [])
+  database.exec("UPDATE H5_orders SET expires_at = '2026-12-03 12:00:00' WHERE id = 1;")
+  assert.deepEqual(ids(await list({ memory_id: '7', is_new: 'false' })), [201])
+  database.exec("UPDATE H5_orders SET status = 'paid' WHERE id = 1;")
+  assert.deepEqual(ids(await list({ memory_id: '7', is_new: 'false' })), [])
 
   const invalid = response()
   await controller.getAggregatedProducts({ query: { memory_id: '7GB' } }, invalid)
