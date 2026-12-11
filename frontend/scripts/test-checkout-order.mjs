@@ -384,7 +384,7 @@ try {
         console.log(`手机查询 ${width}px ${dark ? '暗' : '明'}：普通双击共用详情/贴膜关联/专用字段不叠加/零交易提交通过`)
         continue
       }
-      console.log(purchaseReturn ? `采购退供试算 ${width}px ${dark ? '暗' : '明'}：普通/SN、退款/留抵/冲应付、切换失效/迟到响应/失败重试/撤权通过（只读内存服务）` : filmService ? `贴膜办理 ${width}px ${dark ? '暗' : '明'}：跨店/取消/免费及收费/积分净额/原键重试/历史重读/撤权通过（内存服务）` : goodsPage ? `商品查询 ${mode} ${width}px ${dark ? '暗' : '明'}：检索/分页/筛选/原单与售后/失败重试/撤权及迟到响应通过` : goodsExchange ? `商品换货 ${mode} ${width}px ${dark ? '暗' : '明'}：原SN/新销售员/净差价/积分/未知冻结及重试/撤权通过` : phoneReturn ? `手机联合退货 ${mode} ${width}px ${dark ? '暗' : '明'}：原单/收费保留及退回/SN/赠品扣款/退款补款/未知冻结及重试通过` : quickSale ? `快速出库 ${width}px ${dark ? '暗' : '明'}：真实表单/客户继承/公共宽度/取消保留/最新价格/购买赠送/单次合单提交通过` : salesPage ? `销售整页 ${mode} ${width}px ${dark ? '暗' : '明'}：${actions}通过` : `结算组件 ${mode} ${width}px ${dark ? '暗' : '明'}：真实检索/SN/赠送/关联/积分/防重重试/撤权通过`)
+      console.log(process.argv.includes('--shortcut-open-only') ? `商品销售快捷入口 ${width}px ${dark ? '暗' : '明'}：从查询页切换后消费参数并打开收银弹窗` : purchaseReturn ? `采购退供试算 ${width}px ${dark ? '暗' : '明'}：普通/SN、退款/留抵/冲应付、切换失效/迟到响应/失败重试/撤权通过（只读内存服务）` : filmService ? `贴膜办理 ${width}px ${dark ? '暗' : '明'}：跨店/取消/免费及收费/积分净额/原键重试/历史重读/撤权通过（内存服务）` : goodsPage ? `商品查询 ${mode} ${width}px ${dark ? '暗' : '明'}：检索/分页/筛选/原单与售后/失败重试/撤权及迟到响应通过` : goodsExchange ? `商品换货 ${mode} ${width}px ${dark ? '暗' : '明'}：原SN/新销售员/净差价/积分/未知冻结及重试/撤权通过` : phoneReturn ? `手机联合退货 ${mode} ${width}px ${dark ? '暗' : '明'}：原单/收费保留及退回/SN/赠品扣款/退款补款/未知冻结及重试通过` : quickSale ? `快速出库 ${width}px ${dark ? '暗' : '明'}：真实表单/客户继承/公共宽度/取消保留/最新价格/购买赠送/单次合单提交通过` : salesPage ? `销售整页 ${mode} ${width}px ${dark ? '暗' : '明'}：${actions}通过` : `结算组件 ${mode} ${width}px ${dark ? '暗' : '明'}：真实检索/SN/赠送/关联/积分/防重重试/撤权通过`)
       continue
     }
     if (receipt) {

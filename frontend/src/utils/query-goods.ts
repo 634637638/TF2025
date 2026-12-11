@@ -22,7 +22,7 @@ export const saleDifferenceBadgeClass = (difference: number | null) =>
   difference === null || difference === 0 ? 'status-disabled' : difference < 0 ? 'status-danger' : 'status-success'
 
 export const priceDifferenceText = (difference: number | null) =>
-  difference ? `${difference < 0 ? '优惠' : '溢价'} ${formatSaleDifference(difference)}` : ''
+  difference ? `${difference < 0 ? '优惠' : '溢价'} ¥${formatAmount(Math.abs(difference))}` : ''
 
 export const formatTotalSaleDifference = (referenceTotal: unknown, receivedTotal: unknown, saleType: unknown) =>
   saleType === 'gift' ? '免费' : formatSaleDifference(signedSaleDifference(referenceTotal, receivedTotal, saleType))

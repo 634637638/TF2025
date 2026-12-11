@@ -123,7 +123,7 @@ window.mockRead=async(url,config={})=>{
 };
 const Query=['goods-sale','phone-query'].includes(scenario)?(await import('/src/views/query/QueryView.vue')).default:null;
 const router=createRouter({history:createMemoryHistory(),routes:[{path:'/query',component:Query||Panel}]});
-await router.push(scenario==='goods-sale'?'/query?mode=goods&openSale=true':'/query');await router.isReady();
+await router.push('/query');await router.isReady();
 window.fixtureRouter=router;
 const app=createApp({render:()=>Query?h(RouterView):h('div',{class:'admin-page'},[h(RouterView)])});
 app.use(router);
@@ -510,12 +510,15 @@ async function checkQueryModeTabSwipe(page) {
 }
 
 export async function verifyQueryGoodsSale(page, capture = async () => {}) {
+  await page.waitForSelector('.query-view')
+  await page.evaluate(() => window.fixtureRouter.push('/query?mode=goods&openSale=true'))
   await waitSaleDialog(page)
   await page.waitForFunction(() => window.fixtureRouter.currentRoute.value.query.openSale===undefined)
   assert.equal(await page.evaluate(() => window.fixtureRouter.currentRoute.value.query.mode), 'goods', '快捷入口先进入商品模式并消费弹窗参数')
   assert.equal(await page.evaluate(() => window.fixture.posts.length), 0, '快捷打开收银不提交交易')
   await clickButton(page, '取消')
   await page.waitForFunction(() => !document.querySelector('.checkout-additional-goods'))
+  if (process.argv.includes('--shortcut-open-only')) return
   await checkQueryModeTabs(page, '商品销售列表', '商品销售')
   if (page.viewport().width < 768) await checkQueryModeTabSwipe(page)
   await clickButton(page, '综合查询')

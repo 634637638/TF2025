@@ -464,6 +464,7 @@ export async function verifySalesCheckout(page, scenario, capture = async () => 
   })
   assert.equal(cartColor.actual, cartColor.expected, '购物车应显示公共橙色，不能被链接按钮默认蓝色覆盖')
   if (productLayout.room >= 1) assert.ok(Math.abs(productLayout.modelTop - productLayout.barcodeTop) < 2, '空间足够时型号和条形码应同行')
+  await fillInput(page, await page.$('input[aria-label="原装充电器价格"]'), '25.5')
   const saleTypes = await page.$$eval('.cashier-cart-line__sale-type .el-radio-button__inner', controls => controls.map(control => {
     const bounds = control.getBoundingClientRect()
     return { text: control.textContent.trim(), width: bounds.width, left: bounds.left, right: bounds.right, top: bounds.top }
@@ -476,19 +477,35 @@ export async function verifySalesCheckout(page, scenario, capture = async () => 
       const label = field.querySelector('.el-form-item__label').getBoundingClientRect(), input = field.querySelector('input').getBoundingClientRect()
       return { labelRight: label.right, labelCenter: label.top + label.height / 2, inputLeft: input.left, inputCenter: input.top + input.height / 2, inputWidth: input.width }
     })
+    const summary = element.querySelector('.cashier-cart-line__summary'), summaryBox = summary.getBoundingClientRect()
     const subtotal = element.querySelector('.cashier-cart-line__subtotal'), totalBox = subtotal.getBoundingClientRect()
+    const priceDifference = element.querySelector('.cashier-cart-line__price-difference'), differenceBox = priceDifference.getBoundingClientRect()
     const remove = element.querySelector('button[aria-label^="删除"]'), colorSample = document.createElement('span')
     colorSample.style.backgroundColor = 'var(--tf-button-danger-bg)'; remove.append(colorSample)
     const removeColor = getComputedStyle(remove).backgroundColor, expectedColor = getComputedStyle(colorSample).backgroundColor
     colorSample.remove()
-    return { desktop: innerWidth > 1024, fields, total: subtotal.textContent, totalCenter: totalBox.top + totalBox.height / 2, removeColor, expectedColor }
+    return { fields, total: subtotal.textContent,
+      fieldsBottom: Math.max(...[...element.querySelectorAll('.cashier-cart-line__fields .el-form-item')].map(field => field.getBoundingClientRect().bottom)),
+      summaryTop: summaryBox.top, totalRight: totalBox.right, summaryRight: summaryBox.right,
+      differenceCenter: differenceBox.top + differenceBox.height / 2, removeColor, expectedColor }
   })
   assert.equal(lineLayout.fields.length, 2, '数量和销售价保留两个可编辑字段')
   assert.ok(lineLayout.fields.every(field => field.labelRight <= field.inputLeft && Math.abs(field.labelCenter - field.inputCenter) < 2 && field.inputWidth >= 32 && field.inputWidth <= 90), '数量及销售价的标签和输入框应各自同行，输入框保持紧凑且可编辑')
   assert.ok(Math.abs(lineLayout.fields[0].inputCenter - lineLayout.fields[1].inputCenter) < 2, '数量和销售价两组字段应水平并排')
-  assert.ok(lineLayout.total.includes('60 元'), '商品行展示合计60元')
+  assert.ok(lineLayout.total.includes('51 元'), '商品行展示合计51元')
+  assert.ok(lineLayout.totalRight <= lineLayout.summaryRight + 1 && lineLayout.summaryTop > lineLayout.fieldsBottom,
+    '有价格差额时合计应独占数量、销售价及差额徽章下方一行')
+  assert.ok(lineLayout.fields.every(field => Math.abs(field.inputCenter - lineLayout.differenceCenter) < 2),
+    '优惠或溢价徽章应与数量和销售价同行')
   assert.equal(lineLayout.removeColor, lineLayout.expectedColor, '删除应使用公共红色按钮')
-  if (lineLayout.desktop) assert.ok(lineLayout.fields.every(field => Math.abs(field.inputCenter - lineLayout.totalCenter) < 2), '桌面数量、销售价及合计同行')
+  await fillInput(page, await page.$('input[aria-label="原装充电器价格"]'), '30')
+  await page.waitForFunction(() => document.querySelector('.cashier-cart-line__subtotal')?.textContent.includes('60 元'))
+  const alignedLayout = await page.$eval('.cashier-cart-line', element => {
+    const input = element.querySelector('.cashier-cart-line__fields-main input').getBoundingClientRect()
+    const subtotal = element.querySelector('.cashier-cart-line__subtotal').getBoundingClientRect()
+    return { inputCenter: input.top + input.height / 2, subtotalCenter: subtotal.top + subtotal.height / 2 }
+  })
+  assert.ok(Math.abs(alignedLayout.inputCenter - alignedLayout.subtotalCenter) < 2, '无差额时合计应与数量、销售价控件垂直居中对齐')
   await checkBoundaries(page)
   await capture('shopping')
   await page.$eval('.cashier-cart-line__fields', element => element.scrollIntoView({ block: 'center' }))
@@ -916,10 +933,10 @@ export async function verifySalesPage(page, scenario, capture = async () => {}) 
   const goodsPrice = await page.waitForSelector('input[aria-label="原装充电器价格"]', { visible: true })
   assert.equal(await goodsPrice.evaluate(element => element.value), '150')
   await fillInput(page, goodsPrice, '160')
-  assert.equal(await page.$eval('.checkout-additional-goods .status-badge.status-success', element => element.textContent.trim()), '溢价 +¥10')
+  assert.equal(await page.$eval('.checkout-additional-goods .status-badge.status-success', element => element.textContent.trim()), '溢价 ¥10')
   await fillInput(page, goodsPrice, '100')
   assert.equal(await goodsPrice.evaluate(element => element.value), '100')
-  assert.equal(await page.$eval('.checkout-additional-goods .status-badge.status-danger', element => element.textContent.trim()), '优惠 -¥50')
+  assert.equal(await page.$eval('.checkout-additional-goods .status-badge.status-danger', element => element.textContent.trim()), '优惠 ¥50')
   await select(page, '商品检索', '赠膜')
   if (scenario === 'batch') {
     const linked = await field(page, '关联手机')
@@ -959,7 +976,7 @@ export async function verifySalesPage(page, scenario, capture = async () => {}) 
       totals: [...element.querySelectorAll('.sales-profit-summary__totals > span')].map(total => total.textContent.trim().replace(/\s+/g, ' '))
     }
   })
-  assert.deepEqual(amounts.row, ['1', '¥20', '¥100', '¥100', '优惠 -¥50', '¥80'])
+  assert.deepEqual(amounts.row, ['1', '¥20', '¥100', '¥100', '优惠 ¥50', '¥80'])
   assert.ok(amounts.totals.includes(scenario === 'batch' ? '整单销售额 ¥400.03' : '整单销售额 ¥9500'))
   assert.ok(amounts.totals.includes(scenario === 'batch' ? '总成本 ¥183' : '总成本 ¥102'))
   assert.ok(amounts.totals.includes(scenario === 'batch' ? '总利润 ¥217.03' : '总利润 ¥9398'))

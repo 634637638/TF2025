@@ -407,53 +407,63 @@
                 </el-button>
               </div>
             </div>
-            <div class="cashier-cart-line__fields">
-              <el-form-item
-                label="数量"
-                class="tf-form-field--inline cashier-cart-line__quantity"
-              >
-                <el-input-number
-                  class="form-control"
-                  :aria-label="`${row.option?.name || '商品'}数量`"
-                  :model-value="row.quantity || undefined"
-                  :min="1"
-                  :max="999999"
-                  :precision="0"
-                  :controls="false"
-                  :disabled="disabled || row.serial_mode"
-                  @update:model-value="updateQuantity(row.key, $event)"
-                />
-              </el-form-item>
-              <el-form-item
-                label="销售价"
-                class="tf-form-field--inline cashier-cart-line__unit-price"
-              >
-                <AmountInput
-                  class="form-control"
-                  :aria-label="`${row.option?.name || '商品'}价格`"
-                  :model-value="row.unit_price"
-                  :min="0"
-                  :max="99999999.99"
-                  :disabled="disabled || row.sale_type === 'gift'"
-                  @update:model-value="updatePrice(row.key, $event)"
-                />
-              </el-form-item>
-              <p
-                v-if="visible('total_price')"
-                class="cashier-cart-line__subtotal"
-                title="积分抵扣前金额"
-              >
-                合计 <strong>{{ lineSubtotal(row) === null ? '-' : `${formatAmount(lineSubtotal(row))} 元` }}</strong>
-              </p>
-            </div>
             <div
-              v-if="priceDifference(row)"
-              class="cashier-product__tags"
+              class="cashier-cart-line__fields"
+              :class="{ 'cashier-cart-line__fields--difference': priceDifference(row) }"
             >
-              <span
-                class="status-badge"
-                :class="saleDifferenceBadgeClass(priceDifference(row))"
-              >{{ priceDifferenceText(priceDifference(row)) }}</span>
+              <div class="cashier-cart-line__fields-main">
+                <el-form-item
+                  label="数量"
+                  class="tf-form-field--inline cashier-cart-line__quantity"
+                >
+                  <el-input-number
+                    class="form-control"
+                    :aria-label="`${row.option?.name || '商品'}数量`"
+                    :model-value="row.quantity || undefined"
+                    :min="1"
+                    :max="999999"
+                    :precision="0"
+                    :controls="false"
+                    :disabled="disabled || row.serial_mode"
+                    @update:model-value="updateQuantity(row.key, $event)"
+                  />
+                </el-form-item>
+                <el-form-item
+                  label="销售价"
+                  class="tf-form-field--inline cashier-cart-line__unit-price"
+                >
+                  <AmountInput
+                    class="form-control"
+                    :aria-label="`${row.option?.name || '商品'}价格`"
+                    :model-value="row.unit_price"
+                    :min="0"
+                    :max="99999999.99"
+                    :disabled="disabled || row.sale_type === 'gift'"
+                    @update:model-value="updatePrice(row.key, $event)"
+                  />
+                </el-form-item>
+                <div
+                  v-if="priceDifference(row)"
+                  class="cashier-cart-line__price-difference"
+                >
+                  <span
+                    class="status-badge"
+                    :class="saleDifferenceBadgeClass(priceDifference(row))"
+                  >{{ priceDifferenceText(priceDifference(row)) }}</span>
+                </div>
+              </div>
+              <div
+                v-if="visible('total_price')"
+                class="cashier-cart-line__summary"
+                :class="{ 'cashier-cart-line__summary--difference': priceDifference(row) }"
+              >
+                <p
+                  class="cashier-cart-line__subtotal"
+                  title="积分抵扣前金额"
+                >
+                  合计 <strong>{{ lineSubtotal(row) === null ? '-' : `${formatAmount(lineSubtotal(row))} 元` }}</strong>
+                </p>
+              </div>
             </div>
           </article>
         </div>
@@ -943,11 +953,20 @@ onBeforeUnmount(cancelScans)
 .cashier-cart-line__identity > .el-tag { margin-inline-start: var(--tf-space-2); }
 .cashier-cart-line__identity .cashier-product__tags { margin-top: var(--tf-space-2); }
 .cashier-cart-line__heading { align-items: flex-start; }
-.cashier-cart-line__fields { display: flex; flex-wrap: wrap; align-items: center; gap: var(--tf-space-2); margin-top: var(--tf-space-3); }
+.cashier-cart-line__fields { display: flex; flex-wrap: nowrap; align-items: flex-start; gap: var(--tf-space-1); margin-top: var(--tf-space-3); }
+.cashier-cart-line__fields--difference { flex-wrap: wrap; }
+.cashier-cart-line__fields-main { display: flex; flex: 0 1 auto; min-width: 0; align-items: center; flex-wrap: nowrap; gap: var(--tf-space-1); }
+.cashier-cart-line__fields--difference .cashier-cart-line__fields-main { flex: 1 1 100%; justify-content: space-between; }
 .cashier-cart-line__fields .el-form-item { min-width: 0; margin-bottom: 0; }
+.cashier-cart-line__fields :deep(.el-form-item__label) { padding-right: var(--tf-space-1); }
 .cashier-cart-line__quantity { flex: 0 1 calc(var(--tf-space-8) * 2); }
 .cashier-cart-line__unit-price { flex: 0 1 calc(var(--tf-space-8) * 2 + var(--tf-space-7)); }
-.cashier-cart-line__subtotal { margin: 0; margin-inline-start: auto; overflow-wrap: anywhere; }
+.cashier-cart-line__summary { display: flex; flex: 1 1 auto; min-width: 0; align-items: center; gap: var(--tf-space-2); }
+.cashier-cart-line__summary:not(.cashier-cart-line__summary--difference) { padding-block-start: var(--tf-space-1); }
+.cashier-cart-line__summary--difference { flex: 1 0 100%; justify-content: flex-end; padding-top: var(--tf-space-2); border-top: 1px solid var(--tf-color-border-subtle); }
+.cashier-cart-line__price-difference { display: flex; min-width: 0; align-items: center; align-self: flex-start; flex-wrap: wrap; gap: var(--tf-space-2); }
+.cashier-cart-line__subtotal { margin: 0; overflow-wrap: anywhere; white-space: nowrap; }
+.cashier-cart-line__summary:not(.cashier-cart-line__summary--difference) .cashier-cart-line__subtotal { margin-inline-start: auto; }
 .cashier-order__total { margin-top: var(--tf-space-4); padding-top: var(--tf-space-4); border-top: 1px solid var(--tf-color-border-cool); }
 .cashier-order__amount { font-size: var(--tf-font-section-title); color: var(--el-color-primary); }
 .cashier-product__tags { display: flex; flex-wrap: wrap; align-items: center; gap: var(--tf-space-1); min-width: 0; }
