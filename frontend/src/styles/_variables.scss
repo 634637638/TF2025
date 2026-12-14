@@ -136,6 +136,12 @@
   --tf-type-scale-10: 10px;
   --tf-type-scale-11: 11px;
   --tf-type-scale-12: 12px;
+  --tf-loading-font-size: var(--tf-type-scale-12);
+  --tf-loading-spinner-small: 14px;
+  --tf-loading-spinner-medium: 16px;
+  --tf-loading-spinner-large: 18px;
+  --tf-loading-spinner-stroke: 2px;
+  --tf-loading-gap: calc(var(--tf-space-1) * 1.5);
   --tf-type-scale-13: 13px;
   --tf-type-scale-14: 14px;
   --tf-type-scale-15: 15px;

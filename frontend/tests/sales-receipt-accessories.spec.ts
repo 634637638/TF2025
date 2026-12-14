@@ -238,3 +238,12 @@ it('保存图片截取包含配件的当前凭证，成功后释放canvas及临�
     else Reflect.deleteProperty(URL, 'revokeObjectURL')
   }
 })
+
+it('综合查询手机售价隐藏时不显示单价、合计与大写金额，配件按商品权限显示', async () => {
+  mocks.hidden.add('basic_info.sale_price')
+  const wrapper = await render()
+  expect(wrapper.text()).not.toContain('100.01')
+  expect(wrapper.text()).not.toContain('135.03')
+  expect(wrapper.text()).toContain('金额未完整展示')
+  expect(wrapper.text()).toContain('实收 ¥35.02')
+})

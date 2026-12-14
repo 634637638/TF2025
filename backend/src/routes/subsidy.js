@@ -9,7 +9,8 @@ const { cacheMiddleware } = require('../middleware/cache')
 const { CACHE_TTL } = require('../config/constants')
 const ApiResponse = require('../utils/response')
 const log = require('../utils/log')
-const dataMaskingService = require('../services/data-masking.service')
+const FieldAccessService = require('../services/field-access.service')
+const createFieldAccessMiddleware = require('../middleware/field-access')
 const { getUploadSubdir } = require('../utils/upload-paths')
 const { verifyPrivateFileAccess } = require('../utils/private-file-access')
 const SubsidyArrivalController = require('../controllers/subsidy-arrival.controller')
@@ -52,14 +53,6 @@ const handleSubsidyPhotoUpload = (req, res, next) => {
   })
 }
 
-const getSubsidyHiddenFields = async (req) => {
-  const fieldPermissions = await dataMaskingService.getUserFieldPermissions(
-    req.user.id,
-    'subsidy_subsidyview'
-  )
-  return new Set(fieldPermissions.hiddenFields || [])
-}
-
 const requirePermissionWhen = (permission, predicate) => {
   const guard = requirePermission(permission)
   return (req, res, next) => predicate(req.body || {}) ? guard(req, res, next) : next()
@@ -84,44 +77,9 @@ const requireSubsidyArrivalWhenChangingArrivalTime = requirePermissionWhen(
 
 const requireSubsidyPhotoUpload = requirePermission('subsidy:photo-upload')
 
-const SUBSIDY_WRITE_FIELD_IDS = {
-  customer_name: 'customer_info.customer_name',
-  customer_phone: 'customer_info.customer_phone',
-  customer_idcard: 'customer_info.customer_idcard',
-  phone_brand: 'device_info.brand',
-  phone_model: 'device_info.model',
-  phone_color: 'device_info.color',
-  phone_memory: 'device_info.memory',
-  serial_number: 'device_info.serial_number',
-  imei1: 'device_info.imei1',
-  imei2: 'device_info.imei2',
-  sale_price: 'price_info.sale_price',
-  sale_time: 'time_info.sale_time',
-  store_id: 'store_info.store_name',
-  remarks: 'other_info.remarks',
-  has_different_handler: 'handler_info.has_different_handler',
-  handler_name: 'handler_info.handler_name',
-  handler_phone: 'handler_info.handler_phone',
-  handler_idcard: 'handler_info.handler_idcard'
-}
-
-const rejectHiddenSubsidyWriteFields = async (req, res, next) => {
-  const hiddenFields = await getSubsidyHiddenFields(req)
-  const deniedEntry = Object.entries(SUBSIDY_WRITE_FIELD_IDS).find(([bodyField, fieldId]) => (
-    req.body?.[bodyField] !== undefined && hiddenFields.has(fieldId)
-  ))
-
-  if (!deniedEntry) {
-    return next()
-  }
-
-  return res.status(403).json({
-    success: false,
-    message: '不能修改已隐藏的字段',
-    code: 'FIELD_PERMISSION_DENIED',
-    field: deniedEntry[1]
-  })
-}
+const { subsidy } = require('../config/field-write-mappings.json')
+const subsidyFields = new FieldAccessService({ moduleKey: subsidy.moduleKey })
+const rejectHiddenSubsidyWriteFields = createFieldAccessMiddleware(subsidyFields).rejectHiddenWrites(subsidy.fields)
 
 const authenticateSubsidyFileAccess = async (req, res, next) => {
   try {

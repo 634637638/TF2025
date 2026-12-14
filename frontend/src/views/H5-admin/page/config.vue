@@ -39,6 +39,7 @@
             >
               <el-input
                 v-model="configs.shop_name"
+                :disabled="!canEditField('shop.shop_name')"
                 placeholder="请输入店铺名称"
               />
             </el-form-item>
@@ -48,6 +49,7 @@
             >
               <el-input
                 v-model="configs.shop_subtitle"
+                :disabled="!canEditField('shop.shop_subtitle')"
                 placeholder="请输入店铺副标题"
               />
             </el-form-item>
@@ -74,12 +76,12 @@
                     >
                   </el-button>
                   <MediaThumbnailActions
-                    :removable="canEdit && !uploadingImage && !saving"
+                    :removable="canEdit && canEditField('shop.shop_logo') && !uploadingImage && !saving"
                     @remove="handleDeleteImage('shop_logo')"
                   />
                 </div>
                 <el-upload
-                  v-if="canEdit"
+                  v-if="canEdit && canEditField('shop.shop_logo')"
                   :show-file-list="false"
                   :http-request="options => handleImageUpload(options, 'shop_logo')"
                   :disabled="uploadingImage || saving"
@@ -112,6 +114,7 @@
             >
               <el-input
                 v-model="configs.shop_phone"
+                :disabled="!canEditField('contact.shop_phone')"
                 placeholder="请输入联系电话"
               />
             </el-form-item>
@@ -121,6 +124,7 @@
             >
               <el-input
                 v-model="configs.wechat_id"
+                :disabled="!canEditField('contact.wechat_id')"
                 placeholder="请输入微信号"
               />
               <template #tip>
@@ -134,6 +138,7 @@
             >
               <el-input
                 v-model="configs.shop_address"
+                :disabled="!canEditField('contact.shop_address')"
                 class="tf-textarea"
                 type="textarea"
                 :rows="2"
@@ -146,6 +151,7 @@
             >
               <el-input
                 v-model="configs.shop_hours"
+                :disabled="!canEditField('contact.shop_hours')"
                 placeholder="如：09:00-21:00"
               />
             </el-form-item>
@@ -168,6 +174,7 @@
             >
               <el-select
                 v-model="configs.payment_default_method"
+                :disabled="!canEditField('payment.default_method')"
                 class="payment-default-select"
               >
                 <el-option
@@ -283,7 +290,10 @@
               v-if="canViewField('features.banner_enabled')"
               label="启用轮播图"
             >
-              <el-switch v-model="configs.banner_enabled" />
+              <el-switch
+                v-model="configs.banner_enabled"
+                :disabled="!canEditField('features.banner_enabled')"
+              />
               <template #tip>
                 <span class="tip-text">关闭后首页将不显示轮播图</span>
               </template>
@@ -292,7 +302,10 @@
               v-if="canViewField('features.cart_enabled')"
               label="启用购物车"
             >
-              <el-switch v-model="configs.cart_enabled" />
+              <el-switch
+                v-model="configs.cart_enabled"
+                :disabled="!canEditField('features.cart_enabled')"
+              />
               <template #tip>
                 <span class="tip-text">关闭后用户只能直接购买，无法使用购物车</span>
               </template>
@@ -301,7 +314,10 @@
               v-if="canViewField('features.direct_buy_enabled')"
               label="启用直接购买"
             >
-              <el-switch v-model="configs.direct_buy_enabled" />
+              <el-switch
+                v-model="configs.direct_buy_enabled"
+                :disabled="!canEditField('features.direct_buy_enabled')"
+              />
               <template #tip>
                 <span class="tip-text">关闭后用户只能通过购物车下单</span>
               </template>
@@ -341,7 +357,10 @@
             v-if="canViewField('integration.map_provider')"
             label="地图服务商"
           >
-            <el-select v-model="configs.map_provider">
+            <el-select
+              v-model="configs.map_provider"
+              :disabled="!canEditField('integration.map_provider')"
+            >
               <el-option
                 label="腾讯地图"
                 value="tencent"
@@ -362,6 +381,7 @@
           >
             <el-input
               v-model.trim="configs.tencent_map_key"
+              :disabled="!canEditField('integration.tencent_map_key')"
               type="password"
               show-password
               autocomplete="off"
@@ -374,6 +394,7 @@
           >
             <el-input
               v-model.trim="configs.amap_map_key"
+              :disabled="!canEditField('integration.amap_map_key')"
               type="password"
               show-password
               autocomplete="off"
@@ -386,6 +407,7 @@
           >
             <el-input
               v-model.trim="configs.baidu_map_key"
+              :disabled="!canEditField('integration.baidu_map_key')"
               type="password"
               show-password
               autocomplete="off"
@@ -399,14 +421,16 @@
             <div class="service-location-fields">
               <el-input
                 v-model.trim="configs.map_latitude"
+                :disabled="!canEditField('integration.map_location')"
                 placeholder="纬度"
               />
               <el-input
                 v-model.trim="configs.map_longitude"
+                :disabled="!canEditField('integration.map_location')"
                 placeholder="经度"
               />
               <el-button
-                v-if="showOperations && configs.map_provider === 'tencent'"
+                v-if="showOperations && canEditField('integration.map_location') && configs.map_provider === 'tencent'"
                 plain
                 type="primary"
                 @click="openMapPicker"
@@ -466,7 +490,10 @@
                 v-if="canViewField('payment.qr_wechat_enabled')"
                 label="微信二维码"
               >
-                <el-switch v-model="configs.payment_qr_wechat_enabled" />
+                <el-switch
+                  v-model="configs.payment_qr_wechat_enabled"
+                  :disabled="!canEditField('payment.qr_wechat_enabled')"
+                />
                 <span class="interface-status-tip">{{ configs.wechat_qrcode ? '已上传收款码' : '请上传收款码' }}</span>
               </el-form-item>
               <el-form-item
@@ -492,12 +519,12 @@
                       >
                     </el-button>
                     <MediaThumbnailActions
-                      :removable="canEdit && !uploadingImage && !saving"
+                      :removable="canEdit && canEditField('payment.wechat_qrcode') && !uploadingImage && !saving"
                       @remove="handleDeleteImage('wechat_qrcode')"
                     />
                   </div>
                   <el-upload
-                    v-if="canEdit"
+                    v-if="canEdit && canEditField('payment.wechat_qrcode')"
                     :show-file-list="false"
                     :http-request="options => handleImageUpload(options, 'wechat_qrcode')"
                     :disabled="uploadingImage || saving"
@@ -515,7 +542,10 @@
                 v-if="canViewField('payment.qr_alipay_enabled')"
                 label="支付宝二维码"
               >
-                <el-switch v-model="configs.payment_qr_alipay_enabled" />
+                <el-switch
+                  v-model="configs.payment_qr_alipay_enabled"
+                  :disabled="!canEditField('payment.qr_alipay_enabled')"
+                />
                 <span class="interface-status-tip">{{ configs.alipay_qrcode ? '已上传收款码' : '请上传收款码' }}</span>
               </el-form-item>
               <el-form-item
@@ -541,12 +571,12 @@
                       >
                     </el-button>
                     <MediaThumbnailActions
-                      :removable="canEdit && !uploadingImage && !saving"
+                      :removable="canEdit && canEditField('payment.alipay_qrcode') && !uploadingImage && !saving"
                       @remove="handleDeleteImage('alipay_qrcode')"
                     />
                   </div>
                   <el-upload
-                    v-if="canEdit"
+                    v-if="canEdit && canEditField('payment.alipay_qrcode')"
                     :show-file-list="false"
                     :http-request="options => handleImageUpload(options, 'alipay_qrcode')"
                     :disabled="uploadingImage || saving"
@@ -564,7 +594,10 @@
                 v-if="canViewField('payment.qr_other_enabled')"
                 label="其他二维码"
               >
-                <el-switch v-model="configs.payment_qr_other_enabled" />
+                <el-switch
+                  v-model="configs.payment_qr_other_enabled"
+                  :disabled="!canEditField('payment.qr_other_enabled')"
+                />
               </el-form-item>
               <el-form-item
                 v-if="canViewField('payment.qr_other_name')"
@@ -572,6 +605,7 @@
               >
                 <el-input
                   v-model.trim="configs.payment_qr_other_name"
+                  :disabled="!canEditField('payment.qr_other_name')"
                   placeholder="方式名称，例如云闪付"
                 />
               </el-form-item>
@@ -598,12 +632,12 @@
                       >
                     </el-button>
                     <MediaThumbnailActions
-                      :removable="canEdit && !uploadingImage && !saving"
+                      :removable="canEdit && canEditField('payment.other_qrcode') && !uploadingImage && !saving"
                       @remove="handleDeleteImage('other_qrcode')"
                     />
                   </div>
                   <el-upload
-                    v-if="canEdit"
+                    v-if="canEdit && canEditField('payment.other_qrcode')"
                     :show-file-list="false"
                     :http-request="options => handleImageUpload(options, 'other_qrcode')"
                     :disabled="uploadingImage || saving"
@@ -621,7 +655,10 @@
                 v-if="canViewField('payment.bank_enabled')"
                 label="银行转账"
               >
-                <el-switch v-model="configs.payment_bank_enabled" />
+                <el-switch
+                  v-model="configs.payment_bank_enabled"
+                  :disabled="!canEditField('payment.bank_enabled')"
+                />
               </el-form-item>
               <el-form-item
                 v-if="canViewField('payment.bank_info')"
@@ -630,6 +667,7 @@
               >
                 <el-input
                   v-model="configs.bank_info"
+                  :disabled="!canEditField('payment.bank_info')"
                   class="tf-textarea"
                   type="textarea"
                   :rows="3"
@@ -652,13 +690,17 @@
                 v-if="canViewField('integration.wechat_pay_enabled')"
                 label="启用接口"
               >
-                <el-switch v-model="configs.wechat_pay_enabled" />
+                <el-switch
+                  v-model="configs.wechat_pay_enabled"
+                  :disabled="!canEditField('integration.wechat_pay_enabled')"
+                />
                 <span class="interface-status-tip">完成下单和回调配置后再启用</span>
               </el-form-item>
               <template v-if="canViewField('integration.wechat_pay_app_id')">
                 <el-form-item label="微信 AppID">
                   <el-input
                     v-model.trim="configs.wechat_pay_app_id"
+                    :disabled="!canEditField('integration.wechat_pay_app_id')"
                     placeholder="请输入微信公众平台 AppID"
                   />
                 </el-form-item>
@@ -668,6 +710,7 @@
                 >
                   <el-input
                     v-model.trim="configs.wechat_pay_mch_id"
+                    :disabled="!canEditField('integration.wechat_pay_mch_id')"
                     placeholder="请输入微信支付商户号"
                   />
                 </el-form-item>
@@ -677,6 +720,7 @@
                 >
                   <el-input
                     v-model.trim="configs.wechat_pay_api_v3_key"
+                    :disabled="!canEditField('integration.wechat_pay_api_v3_key')"
                     type="password"
                     show-password
                     autocomplete="off"
@@ -689,6 +733,7 @@
                 >
                   <el-input
                     v-model="configs.wechat_pay_private_key"
+                    :disabled="!canEditField('integration.wechat_pay_private_key')"
                     class="tf-textarea"
                     type="textarea"
                     :rows="3"
@@ -703,6 +748,7 @@
                 >
                   <el-input
                     v-model.trim="configs.wechat_pay_serial_no"
+                    :disabled="!canEditField('integration.wechat_pay_serial_no')"
                     placeholder="请输入商户证书序列号"
                   />
                 </el-form-item>
@@ -712,6 +758,7 @@
                 >
                   <el-input
                     v-model.trim="configs.wechat_pay_notify_url"
+                    :disabled="!canEditField('integration.wechat_pay_notify_url')"
                     placeholder="https://你的域名/api/payment/wechat/notify"
                   />
                 </el-form-item>
@@ -732,7 +779,10 @@
                 v-if="canViewField('integration.alipay_pay_enabled')"
                 label="启用接口"
               >
-                <el-switch v-model="configs.alipay_pay_enabled" />
+                <el-switch
+                  v-model="configs.alipay_pay_enabled"
+                  :disabled="!canEditField('integration.alipay_pay_enabled')"
+                />
                 <span class="interface-status-tip">完成下单和回调配置后再启用</span>
               </el-form-item>
               <el-form-item
@@ -741,6 +791,7 @@
               >
                 <el-input
                   v-model.trim="configs.alipay_app_id"
+                  :disabled="!canEditField('integration.alipay_app_id')"
                   placeholder="请输入支付宝应用 AppID"
                 />
               </el-form-item>
@@ -751,6 +802,7 @@
               >
                 <el-input
                   v-model="configs.alipay_private_key"
+                  :disabled="!canEditField('integration.alipay_private_key')"
                   class="tf-textarea"
                   type="textarea"
                   :rows="3"
@@ -765,6 +817,7 @@
               >
                 <el-input
                   v-model="configs.alipay_public_key"
+                  :disabled="!canEditField('integration.alipay_public_key')"
                   class="tf-textarea"
                   type="textarea"
                   :rows="3"
@@ -778,6 +831,7 @@
               >
                 <el-input
                   v-model.trim="configs.alipay_notify_url"
+                  :disabled="!canEditField('integration.alipay_notify_url')"
                   placeholder="https://你的域名/api/payment/alipay/notify"
                 />
               </el-form-item>
@@ -797,7 +851,10 @@
                 v-if="canViewField('integration.other_payment_enabled')"
                 label="启用接口"
               >
-                <el-switch v-model="configs.payment_merchant_other_enabled" />
+                <el-switch
+                  v-model="configs.payment_merchant_other_enabled"
+                  :disabled="!canEditField('integration.other_payment_enabled')"
+                />
                 <span class="interface-status-tip">需提供服务商下单接口和回调协议</span>
               </el-form-item>
               <el-form-item
@@ -806,6 +863,7 @@
               >
                 <el-input
                   v-model.trim="configs.payment_provider_name"
+                  :disabled="!canEditField('integration.payment_provider_name')"
                   placeholder="请输入支付公司名称"
                 />
               </el-form-item>
@@ -815,6 +873,7 @@
               >
                 <el-input
                   v-model.trim="configs.other_payment_api_url"
+                  :disabled="!canEditField('integration.other_payment_api_url')"
                   placeholder="请输入服务商下单接口地址"
                 />
               </el-form-item>
@@ -824,6 +883,7 @@
               >
                 <el-input
                   v-model.trim="configs.other_payment_merchant_id"
+                  :disabled="!canEditField('integration.other_payment_merchant_id')"
                   placeholder="请输入服务商商户标识"
                 />
               </el-form-item>
@@ -833,6 +893,7 @@
               >
                 <el-input
                   v-model="configs.other_payment_secret"
+                  :disabled="!canEditField('integration.other_payment_secret')"
                   type="password"
                   show-password
                   autocomplete="off"
@@ -973,6 +1034,7 @@ const canView = computed(() => configPermissions.canView.value)
 const canEdit = computed(() => configPermissions.canEdit.value)
 const CONFIG_MODULE_KEY = 'h5_admin_configview'
 const canViewField = (fieldKey: string) => fieldPermissions.isFieldVisible(CONFIG_MODULE_KEY, fieldKey)
+const canEditField = (key: string) => fieldPermissions.isFieldEditable(CONFIG_MODULE_KEY, key, { allowUnconfigured: true })
 const showOperations = computed(() => shouldShowActionColumn(
   canViewField('system_info.operations'),
   [canEdit.value]
@@ -1215,7 +1277,7 @@ const imagePermissions: Record<ImageField, string> = {
 }
 
 const handleImageUpload = async (options: UploadRequestOptions, field: ImageField) => {
-  if (!canViewField(imagePermissions[field]) || !ensureEditPermission() || saving.value || uploadingImage.value) return
+  if (!canEditField(imagePermissions[field]) || !ensureEditPermission() || saving.value || uploadingImage.value) return
 
   const version = imageFormVersion
   uploadingImage.value = true
@@ -1270,7 +1332,7 @@ const beforeUpload = (file: File) => {
 
 // 已保存的图片随表单保存移除，草稿立即清理。
 const handleDeleteImage = async (field: ImageField) => {
-  if (!canViewField(imagePermissions[field]) || !ensureEditPermission() || saving.value || uploadingImage.value) return
+  if (!canEditField(imagePermissions[field]) || !ensureEditPermission() || saving.value || uploadingImage.value) return
   const url = configs.value[field]
   if (!url) return
 
@@ -1364,6 +1426,7 @@ const handleSave = async () => {
       configs.value.payment_default_method = availablePaymentMethods.value[0]?.value || 'pickup'
     }
     const deletedSavedImages = IMAGE_FIELDS
+      .filter(field => canEditField(imagePermissions[field]))
       .map((field) => ({
         oldUrl: originalImageConfigs.value[field],
         newUrl: configs.value[field] || ''
@@ -1371,54 +1434,7 @@ const handleSave = async () => {
       .filter(({ oldUrl, newUrl }) => Boolean(oldUrl) && oldUrl !== newUrl)
 
     // 转换为更新格式
-    const configFieldMap: Record<string, string> = {
-      shop_name: 'shop.shop_name',
-      shop_subtitle: 'shop.shop_subtitle',
-      shop_logo: 'shop.shop_logo',
-      shop_phone: 'contact.shop_phone',
-      wechat_id: 'contact.wechat_id',
-      shop_address: 'contact.shop_address',
-      map_latitude: 'integration.map_location',
-      map_longitude: 'integration.map_location',
-      map_provider: 'integration.map_provider',
-      tencent_map_key: 'integration.tencent_map_key',
-      amap_map_key: 'integration.amap_map_key',
-      baidu_map_key: 'integration.baidu_map_key',
-      payment_provider: 'integration.payment_provider',
-      payment_default_method: 'payment.default_method',
-      payment_qr_wechat_enabled: 'payment.qr_wechat_enabled',
-      payment_qr_alipay_enabled: 'payment.qr_alipay_enabled',
-      payment_qr_other_enabled: 'payment.qr_other_enabled',
-      payment_qr_other_name: 'payment.qr_other_name',
-      payment_bank_enabled: 'payment.bank_enabled',
-      payment_merchant_other_enabled: 'integration.other_payment_enabled',
-      payment_provider_name: 'integration.payment_provider_name',
-      other_payment_api_url: 'integration.other_payment_api_url',
-      other_payment_merchant_id: 'integration.other_payment_merchant_id',
-      other_payment_secret: 'integration.other_payment_secret',
-      wechat_pay_enabled: 'integration.wechat_pay_enabled',
-      alipay_pay_enabled: 'integration.alipay_pay_enabled',
-      wechat_pay_app_id: 'integration.wechat_pay_app_id',
-      wechat_pay_mch_id: 'integration.wechat_pay_mch_id',
-      wechat_pay_api_v3_key: 'integration.wechat_pay_api_v3_key',
-      wechat_pay_private_key: 'integration.wechat_pay_private_key',
-      wechat_pay_serial_no: 'integration.wechat_pay_serial_no',
-      wechat_pay_notify_url: 'integration.wechat_pay_notify_url',
-      alipay_app_id: 'integration.alipay_app_id',
-      alipay_private_key: 'integration.alipay_private_key',
-      alipay_public_key: 'integration.alipay_public_key',
-      alipay_notify_url: 'integration.alipay_notify_url',
-      shop_hours: 'contact.shop_hours',
-      wechat_qrcode: 'payment.wechat_qrcode',
-      alipay_qrcode: 'payment.alipay_qrcode',
-      other_qrcode: 'payment.other_qrcode',
-      bank_info: 'payment.bank_info',
-      banner_enabled: 'features.banner_enabled',
-      cart_enabled: 'features.cart_enabled',
-      direct_buy_enabled: 'features.direct_buy_enabled'
-    }
-    const configArray = Object.entries(configs.value)
-      .filter(([key]) => canViewField(configFieldMap[key] || key))
+    const configArray = Object.entries(fieldPermissions.pickEditableFields('h5_admin_configview', configs.value))
       .map(([key, value]) => ({ key, value: String(value) }))
 
     const { data } = await batchUpdateConfigs(configArray)

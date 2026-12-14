@@ -12,19 +12,19 @@ const commonFields = {
 const queryFields = {
   ...Object.fromEntries(Object.entries(commonFields).map(([key, field]) => [key, `basic_info.${field}`])),
   purchase_cost: 'basic_info.purchase_cost', sale_price: 'basic_info.sale_price',
-  payment_method: 'basic_info.sale_price', payment_channel: 'basic_info.sale_price',
+  payment_method: 'sale_info.payment_method', payment_channel: 'sale_info.payment_channel',
   store_id: 'store_info.store_name', supplier_id: 'supplier_info.supplier_name',
   inventory_time: 'time_info.inventory_time', sale_time: 'time_info.sale_time',
   customer_id: 'customer_info.customer_name', customer_name: 'customer_info.customer_name',
   customer_phone: 'customer_info.customer_phone', apple_id: 'customer_info.apple_id',
-  purchase_operator_id: 'operator_info.inventory_operator', sale_operator_id: 'operator_info.sale_operator',
+  sale_operator_id: 'operator_info.sale_operator',
   remarks: 'other_info.remarks'
 }
 const inventoryFields = {
   ...Object.fromEntries(Object.entries(commonFields).map(([key, field]) => [key, `basic.${field}`])),
   purchase_cost: 'price_info.purchase_cost', store_id: 'store_info.store_name',
   supplier_id: 'supplier_info.supplier_name', inventory_time: 'time_info.inventory_time',
-  purchase_operator_id: 'operator_info.inventory_operator_name', remarks: 'other_info.remarks'
+  remarks: 'other_info.remarks'
 }
 const salesFields = {
   ...Object.fromEntries(Object.entries(commonFields).map(([key, field]) => [key, `sale.${field === 'is_new' || field === 'status' ? 'condition' : field}`])),
@@ -62,6 +62,7 @@ class PhoneMutationAccessService {
       if (!await this.permissionCheck(actor, `${alias}:${action}`)) continue
       if (action === 'delete') return scope
       const changed = Object.fromEntries(Object.entries(body).filter(([key, value]) => {
+        if (alias === 'query' || phone.checkout_order_id || phone.current_sale_id && key === 'store_id') return true
         const current = key === 'condition' ? (Number(phone.is_new) === 1 ? 'new' : 'used') : phone[key]
         return String(value ?? '') !== String(current ?? '')
       }))

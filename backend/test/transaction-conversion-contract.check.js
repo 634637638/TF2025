@@ -88,6 +88,7 @@ const simulateExistingSaleUpdate = async (saleType, options = {}) => {
     updateSalesValues: [],
     connection,
     sale_time: requestedSaleTime,
+    remarks: '保留备注', purchase_cost: undefined, sale_price: undefined, condition: undefined, finalTransactionCost: 0,
     payment_method: options.paymentMethod,
     payment_channel: options.paymentChannel,
     effectiveSaleTime: requestedSaleTime || records[0].sale_time,

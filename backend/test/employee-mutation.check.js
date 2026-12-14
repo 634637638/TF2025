@@ -27,10 +27,10 @@ function serviceError(message, code, statusCode) {
 
 test('employee mutation routes preserve auth and each operation permission', () => {
   const route = fs.readFileSync(path.join(__dirname, '../src/routes/employees.js'), 'utf8')
-  assert.match(route, /router\.post\('\/', unifiedAuth, requirePermission\('employee:create'\), employeeMutationController\.create\.bind\(employeeMutationController\)\)/)
-  assert.match(route, /router\.put\('\/:id', unifiedAuth, requirePermission\('employee:edit'\), employeeMutationController\.update\.bind\(employeeMutationController\)\)/)
+  assert.match(route, /router\.post\('\/', unifiedAuth, requirePermission\('employee:create'\), fieldGuard\.write, employeeMutationController\.create\.bind\(employeeMutationController\)\)/)
+  assert.match(route, /router\.put\('\/:id', unifiedAuth, requirePermission\('employee:edit'\), fieldGuard\.write, employeeMutationController\.update\.bind\(employeeMutationController\)\)/)
   assert.match(route, /router\.delete\('\/:id', unifiedAuth, requirePermission\('employee:delete'\), employeeMutationController\.delete\.bind\(employeeMutationController\)\)/)
-  assert.match(route, /router\.patch\('\/:id\/status', unifiedAuth, requirePermission\('employee:edit'\), employeeMutationController\.updateStatus\.bind\(employeeMutationController\)\)/)
+  assert.match(route, /router\.patch\('\/:id\/status', unifiedAuth, requirePermission\('employee:edit'\), fieldGuard\.write, employeeMutationController\.updateStatus\.bind\(employeeMutationController\)\)/)
 })
 
 test('employee mutation service validates create data, hashes password and assigns normalized roles', async () => {

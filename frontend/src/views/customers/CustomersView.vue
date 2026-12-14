@@ -2824,7 +2824,7 @@ const saveCustomer = async () => {
     }
 
     for (const field of Object.keys(submitData)) {
-      if ((customerFieldMap[field] && !canViewField(field)) ||
+      if ((customerFieldMap[field] && !canEditField(field)) ||
         (!addressCapabilities.value.ready && ['district', 'town', 'village', 'region_version'].includes(field))) Reflect.deleteProperty(submitData, field)
     }
     let response: { success?: boolean; message?: string } | null = null

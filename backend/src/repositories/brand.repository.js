@@ -1,3 +1,4 @@
+const { prepareReferenceUpdate } = require('../utils/reference-options')
 /**
  * 品牌数据访问层
  * 封装所有数据库操作
@@ -101,13 +102,14 @@ class BrandRepository extends BaseRepository {
   }
 
   async updateManagementBrand({ id, name, status, sortOrder, businessScope }) {
-    const [existing] = await this.executePrepared(
-      'SELECT id FROM brands WHERE name = ? AND id != ?', [name, id]
-    )
-    if (existing.length) return { type: 'duplicate' }
+    if (name !== undefined) {
+      const [existing] = await this.executePrepared('SELECT id FROM brands WHERE name = ? AND id != ?', [name, id])
+      if (existing.length) return { type: 'duplicate' }
+    }
+    const { assignments, params } = prepareReferenceUpdate(['name', 'status', 'sort_order', 'business_scope'], [name, status, sortOrder, businessScope])
     const [result] = await this.executePrepared(
-      `UPDATE brands SET name = ?, status = ?, sort_order = ?${businessScope === undefined ? '' : ', business_scope = ?'}, updated_at = NOW() WHERE id = ?`,
-      [name, status, sortOrder, ...(businessScope === undefined ? [] : [businessScope]), id]
+      'UPDATE brands SET ' + assignments + ', updated_at = NOW() WHERE id = ?',
+      [...params, id]
     )
     return { type: result.affectedRows === 0 ? 'missing' : 'updated' }
   }

@@ -237,7 +237,7 @@ test('品牌业务范围沿用公共字段权限，隐藏时脱敏且拒绝写�
   await controller.list({ user: { id: 7 }, query: {} }, response)
   assert.equal(response.body.data[0].business_scope, null)
   const denied = createResponse()
-  await controller.rejectHiddenWrites({ business_scope: 'brand.business_scope' })({ user: { id: 7 }, body: { business_scope: 'phone' } }, denied, () => assert.fail('隐藏范围不得写入'))
+  await require('../src/middleware/field-access')(fields).rejectHiddenWrites(require('../src/config/field-write-mappings.json').brands.fields)({ user: { id: 7 }, body: { business_scope: 'phone' } }, denied, () => assert.fail('隐藏范围不得写入'))
   assert.equal(denied.statusCode, 403)
 })
 

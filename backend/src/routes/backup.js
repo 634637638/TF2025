@@ -35,7 +35,7 @@ router.post('/cloud/upload/:filename', unifiedAuth, requirePermission('backup:cr
 router.post('/create', unifiedAuth, requirePermission('backup:create'), backupController.create.bind(backupController))
 router.get('/list', unifiedAuth, requirePermission('backup:view'), backupController.list.bind(backupController))
 router.delete('/:filename', unifiedAuth, requirePermission('backup:delete'), backupController.remove.bind(backupController))
-router.post('/cleanup', unifiedAuth, requirePermission('backup:delete'), backupController.cleanup.bind(backupController))
+router.post('/cleanup', unifiedAuth, requirePermission('backup:delete'), require('../middleware/field-access').forModule('backup').action('keep_count'), backupController.cleanup.bind(backupController))
 router.get('/storage', unifiedAuth, requirePermission('backup:view'), backupController.storage.bind(backupController))
 router.get('/download-link/:filename', unifiedAuth, requirePermission('backup:view'), backupController.downloadLink.bind(backupController))
 router.get('/download/:filename', authenticateBackupDownload, backupController.download.bind(backupController))

@@ -1,4 +1,5 @@
 const express = require('express')
+const fieldGuard = require('../middleware/field-access').forModule('attendance')
 const router = express.Router()
 const AttendanceController = require('../controllers/attendance.controller')
 const { unifiedAuth, requirePermission, requireAnyPermission } = require('../middleware/unified-auth')
@@ -44,12 +45,12 @@ router.get('/:id',
 )
 
 // 创建考勤记录（新增申请） - 所有认证用户
-router.post('/', requirePermission('attendance:create'),
+router.post('/', requirePermission('attendance:create'), fieldGuard.write,
   AttendanceController.createAttendanceRecord.bind(AttendanceController)
 )
 
 // 更新考勤记录（管理员）
-router.put('/:id', requirePermission('attendance:edit'),
+router.put('/:id', requirePermission('attendance:edit'), fieldGuard.write,
   AttendanceController.updateAttendanceRecord.bind(AttendanceController)
 )
 
@@ -65,7 +66,7 @@ router.post('/:id/cancel',
 )
 
 // 审批考勤记录
-router.post('/:id/approve', requirePermission('attendance:approve'),
+router.post('/:id/approve', requirePermission('attendance:approve'), fieldGuard.write,
   AttendanceController.approveAttendanceRecord.bind(AttendanceController)
 )
 

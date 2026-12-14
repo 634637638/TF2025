@@ -212,7 +212,7 @@
                 <template #default>
                   <div
                     class="drag-handle"
-                    :class="{ disabled: !canEdit }"
+                    :class="{ disabled: !canSort }"
                   >
                     <i class="fas fa-grip-vertical" />
                   </div>
@@ -228,11 +228,11 @@
                   <el-input-number
                     :model-value="row.sort_order"
                     class="sort-order-control"
-                    :disabled="!canEdit"
+                    :disabled="!canSort"
                     :min="0"
                     :max="9999"
                     :controls="false"
-                    @change="handleSortOrderChange(row.id, row.sort_order || 0)"
+                    @change="handleSortOrderChange(row.id, $event)"
                   />
                 </template>
               </el-table-column>
@@ -618,12 +618,15 @@
             class="detail-section tf-detail-grid"
           >
             <h4>时间信息</h4>
-            <div class="detail-row">
+            <div
+              v-if="canViewField('created_at')"
+              class="detail-row"
+            >
               <span class="label">创建时间：</span>
               <span class="value">{{ formatDate(selectedStore.created_at || '') }}</span>
             </div>
             <div
-              v-if="selectedStore.updated_at"
+              v-if="canViewField('updated_at') && selectedStore.updated_at"
               class="detail-row"
             >
               <span class="label">更新时间：</span>
@@ -726,12 +729,14 @@ const storeFieldMap: Record<string, string> = {
   stats_phone_completion: 'stats.phone_completion',
   id: 'store.id',
   name: 'store.name',
+  code: 'store.code',
   address: 'store.address',
   phone: 'store.phone',
   manager: 'store.manager',
   status: 'store.status',
   sort_order: 'store.sort_order',
   created_at: 'store.created_at',
+  updated_at: 'store.updated_at',
   actions: 'system_info.operations'
 }
 
@@ -749,7 +754,8 @@ const canEditField = (fieldName: string) => {
   return (canCreate.value || canEdit.value) && fieldPermissions.isFieldEditable('stores_storesview', getFieldKey(fieldName), { allowUnconfigured: true })
 }
 
-const showSortField = computed(() => canViewField('sort_order') && !isMobile.value)
+const canSort = computed(() => canEdit.value && canEditField('sort_order'))
+const showSortField = computed(() => canSort.value && !isMobile.value)
 const showSortOrderField = computed(() => canViewField('sort_order') && !isMobile.value)
 const showAddressField = computed(() => canViewField('address') && !isMobile.value)
 const showManagerField = computed(() => canViewField('manager'))
@@ -1188,7 +1194,7 @@ const saveStore = async () => {
         sort_order: storeForm.sort_order
       }
 
-      result = await unifiedApi.put(`/stores/${currentEditingId.value}`, updateData, { showError: false })
+      result = await unifiedApi.put(`/stores/${currentEditingId.value}`, fieldPermissions.pickEditableFields('stores', updateData), { showError: false })
 
       if (result.success) {
         showSuccess(result.message || '门店修改成功')
@@ -1208,7 +1214,7 @@ const saveStore = async () => {
         sort_order: storeForm.sort_order
       }
 
-      result = await unifiedApi.post('/stores', createData, { showError: false })
+      result = await unifiedApi.post('/stores', fieldPermissions.pickEditableFields('stores', createData), { showError: false })
       if (result.success) {
         showSuccess(result.message || '门店创建成功')
         closeModal()
@@ -1347,7 +1353,7 @@ const { handleSortOrderChange, handleRowMove: handleStoreRowMove } = useReferenc
   rows: stores,
   endpoint: '/stores',
   moduleName: '店铺管理',
-  canEdit,
+  canEdit: canSort,
   reload: loadStoresSilent
 })
 

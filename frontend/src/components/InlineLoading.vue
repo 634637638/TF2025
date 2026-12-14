@@ -36,8 +36,9 @@ withDefaults(defineProps<Props>(), {
   justify-content: center;
   min-width: 0;
   max-width: 100%;
-  gap: 8px;
+  gap: var(--tf-loading-gap);
   color: var(--tf-loading-color, var(--tf-color-blue-600));
+  font-size: var(--tf-loading-font-size);
   font-weight: 600;
   letter-spacing: 0;
   vertical-align: middle;
@@ -54,10 +55,10 @@ withDefaults(defineProps<Props>(), {
 
 .inline-loading__spinner {
   flex: 0 0 auto;
-  width: 18px;
-  height: 18px;
+  width: var(--tf-loading-spinner-medium);
+  height: var(--tf-loading-spinner-medium);
   border-radius: 50%;
-  border: 2px solid var(--tf-loading-ring-track, rgba(37, 99, 235, 0.18));
+  border: var(--tf-loading-spinner-stroke) solid var(--tf-loading-ring-track, rgba(37, 99, 235, 0.18));
   border-top-color: var(--tf-loading-ring-primary, var(--tf-color-blue-600));
   border-right-color: var(--tf-loading-ring-secondary, var(--tf-color-sky-400));
   box-sizing: border-box;
@@ -70,30 +71,14 @@ withDefaults(defineProps<Props>(), {
   border-right-color: currentColor;
 }
 
-.inline-loading--small {
-  gap: 6px;
-  font-size: var(--tf-type-scale-12);
-}
-
 .inline-loading--small .inline-loading__spinner {
-  width: 14px;
-  height: 14px;
-  border-width: 2px;
-}
-
-.inline-loading--medium {
-  font-size: var(--tf-type-scale-14);
-}
-
-.inline-loading--large {
-  gap: 10px;
-  font-size: var(--tf-type-scale-16);
+  width: var(--tf-loading-spinner-small);
+  height: var(--tf-loading-spinner-small);
 }
 
 .inline-loading--large .inline-loading__spinner {
-  width: 24px;
-  height: 24px;
-  border-width: 3px;
+  width: var(--tf-loading-spinner-large);
+  height: var(--tf-loading-spinner-large);
 }
 
 @media (max-width: 767px) {

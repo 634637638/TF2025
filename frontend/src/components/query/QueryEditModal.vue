@@ -49,6 +49,7 @@
       ref="formRef"
       :model="formData"
       :rules="formRules"
+      :disabled="submitting"
       label-position="top"
       class="edit-form-content tf-form-layout tf-form-grid"
     >
@@ -61,11 +62,13 @@
         <!-- 品牌、型号、颜色、内存 一行展示 -->
         <div class="tf-query-modal-row tf-query-modal-row--4">
           <el-form-item
+            v-if="canSeeField('basic_info.brand')"
             label="品牌"
             prop="brand"
           >
             <el-select
               v-model="formData.brand"
+              :disabled="!canEditField('basic_info.brand') || !canEditField('basic_info.model')"
               placeholder="请选择"
               filterable
               teleported
@@ -82,11 +85,13 @@
           </el-form-item>
 
           <el-form-item
+            v-if="canSeeField('basic_info.model')"
             label="型号"
             prop="model"
           >
             <el-select
               v-model="formData.model"
+              :disabled="!canEditField('basic_info.model') || !formData.brand"
               placeholder="请选择"
               filterable
               remote
@@ -94,7 +99,7 @@
               :loading="modelOptionsLoading"
               teleported
               popper-class="tf2025-form-popper"
-              :disabled="!formData.brand || availableModels.length === 0"
+
               @change="handleModelChange"
             >
               <el-option
@@ -107,11 +112,13 @@
           </el-form-item>
 
           <el-form-item
+            v-if="canSeeField('basic_info.color')"
             label="颜色"
             prop="color"
           >
             <el-select
               v-model="formData.color"
+              :disabled="!canEditField('basic_info.color')"
               placeholder="请选择"
               filterable
               teleported
@@ -128,11 +135,13 @@
           </el-form-item>
 
           <el-form-item
+            v-if="canSeeField('basic_info.memory')"
             label="内存"
             prop="memory"
           >
             <el-select
               v-model="formData.memory"
+              :disabled="!canEditField('basic_info.memory')"
               placeholder="请选择"
               filterable
               teleported
@@ -152,6 +161,7 @@
         <!-- 序列号、IMEI、成色、状态一行展示 -->
         <div class="tf-query-modal-row tf-query-modal-row--4">
           <el-form-item
+            v-if="canSeeField('basic_info.serial_number')"
             class="tf-form-field--wide"
             label="序列号"
             prop="serial_number"
@@ -159,6 +169,7 @@
             <el-input
               v-model="formData.serial_number"
               v-identifier-input="'device-serial'"
+              :disabled="!canEditField('basic_info.serial_number')"
               placeholder="请输入序列号"
               maxlength="50"
               clearable
@@ -171,18 +182,20 @@
           </el-form-item>
 
           <el-form-item
+            v-if="canSeeField('basic_info.imei')"
             class="tf-form-field--wide"
             label="IMEI"
             prop="imei"
           >
             <div
-              class="imei-input-wrapper"
+              class="w-full cursor-pointer"
               @dblclick="handleImeiDoubleClick(undefined)"
               @touchend.stop="handleImeiTouchEnd($event, undefined)"
             >
               <el-input
                 v-model="formData.imei"
                 v-identifier-input="formData.isNoIMEIMode ? 'device-serial' : 'imei'"
+                :disabled="!canEditField('basic_info.imei')"
                 :class="{ 'tf-imei-input--no-imei': formData.isNoIMEIMode }"
                 :placeholder="formData.isNoIMEIMode ? '' : '请输入15位IMEI号'"
                 :maxlength="formData.isNoIMEIMode ? 50 : 15"
@@ -200,12 +213,13 @@
           </el-form-item>
 
           <el-form-item
+            v-if="canSeeField('basic_info.is_new')"
             label="成色"
             prop="is_new"
           >
             <el-select
               v-model="formData.is_new"
-              :disabled="hasCheckoutOrder"
+              :disabled="!canEditField('basic_info.is_new')"
               placeholder="请选择"
               teleported
               popper-class="tf2025-form-popper"
@@ -222,12 +236,13 @@
           </el-form-item>
 
           <el-form-item
+            v-if="canSeeField('basic_info.status')"
             label="状态"
             prop="status"
           >
             <el-select
               v-model="formData.status"
-              :disabled="hasCheckoutOrder"
+              :disabled="!canEditField('basic_info.status')"
               placeholder="请选择状态"
               teleported
               popper-class="tf2025-form-popper"
@@ -245,11 +260,13 @@
 
         <div class="tf-query-modal-row tf-query-modal-row--4">
           <el-form-item
+            v-if="canSeeField('supplier_info.supplier_name')"
             label="供应商"
             prop="supplier_id"
           >
             <el-select
               v-model="formData.supplier_id"
+              :disabled="!canEditField('supplier_info.supplier_name')"
               placeholder="请选择供应商"
               filterable
               clearable
@@ -266,12 +283,13 @@
           </el-form-item>
 
           <el-form-item
+            v-if="canSeeField('store_info.store_name')"
             label="店铺"
             prop="store_id"
           >
             <el-select
               v-model="formData.store_id"
-              :disabled="hasCheckoutOrder"
+              :disabled="!canEditField('store_info.store_name')"
               placeholder="请选择店铺"
               filterable
               clearable
@@ -288,12 +306,13 @@
           </el-form-item>
 
           <el-form-item
+            v-if="canSeeField('basic_info.purchase_cost')"
             label="入库价格"
             prop="purchase_cost"
           >
             <AmountInput
               :model-value="formData.purchase_cost"
-              :disabled="hasCheckoutOrder"
+              :disabled="!canEditField('basic_info.purchase_cost')"
               placeholder="请输入入库价格"
               class="w-full"
               :min="0"
@@ -306,12 +325,13 @@
           </el-form-item>
 
           <el-form-item
+            v-if="canSeeField('basic_info.sale_price')"
             :label="formData.status === 'peer_transfer' ? '批发价格' : formData.status === 'supplier_proxy' ? '划拨金额' : '销售价格'"
             prop="sale_price"
           >
             <AmountInput
               :model-value="formData.sale_price"
-              :disabled="hasCheckoutOrder"
+              :disabled="!canEditField('basic_info.sale_price')"
               placeholder="请输入销售价格"
               class="w-full"
               :min="0"
@@ -326,7 +346,6 @@
       </div>
 
       <div
-        v-if="!hasCheckoutOrder"
         class="tf-query-modal-section"
       >
         <div class="tf-query-modal-section-title">
@@ -336,14 +355,16 @@
 
         <div class="tf-query-modal-row tf-query-modal-row--3">
           <el-form-item
+            v-if="canSeeField('customer_info.customer_phone')"
             label="客户手机"
           >
             <div class="customer-search-container">
               <el-input
                 v-model="formData.customer_phone"
+                :disabled="!canEditField('customer_info.customer_phone') || !canEditField('customer_info.customer_name')"
                 placeholder="请输入用户手机号"
                 clearable
-                :readonly="editFoundCustomer !== null"
+
                 @input="handleCustomerPhoneInput"
                 @focus="editShowCustomerSearchResults = true"
                 @blur="handleCustomerPhoneBlur"
@@ -363,10 +384,15 @@
             </div>
           </el-form-item>
 
-          <el-form-item label="客户姓名">
+          <el-form-item
+            v-if="canSeeField('customer_info.customer_name')"
+            label="客户姓名"
+          >
             <CustomerNameLockInput
               ref="customerNameInputRef"
               v-model="formData.customer_name"
+              :locked="!canEditField('customer_info.customer_name')"
+              :clearable="canEditField('customer_info.customer_phone')"
               name="query-edit-customer-name"
               data-field="customer_name"
               :selected="editFoundCustomer !== null"
@@ -382,11 +408,13 @@
           </el-form-item>
 
           <el-form-item
+            v-if="canSeeField('customer_info.apple_id')"
             label="Apple ID"
             class="tf-query-modal-span-2 tf-form-field--wide"
           >
             <el-input
               v-model="formData.apple_id"
+              :disabled="!canEditField('customer_info.apple_id')"
               :readonly="!!editFoundCustomer && !customerPermissions.canEdit.value"
               placeholder="请输入 Apple ID（可选）"
               clearable
@@ -409,11 +437,13 @@
 
         <div class="tf-query-modal-row tf-query-modal-row--3">
           <el-form-item
+            v-if="canSeeField('time_info.inventory_time')"
             label="入库日期"
-            class="full-width"
+            class="w-full"
           >
             <el-date-picker
               v-model="formData.inventory_time"
+              :disabled="!canEditField('time_info.inventory_time')"
               :clearable="!hasCheckoutOrder"
               type="date"
               placeholder="请选择入库日期"
@@ -424,12 +454,13 @@
           </el-form-item>
 
           <el-form-item
+            v-if="canSeeField('time_info.sale_time')"
             label="销售日期"
-            class="full-width"
+            class="w-full"
           >
             <el-date-picker
               v-model="formData.sale_time"
-              :disabled="hasCheckoutOrder"
+              :disabled="!canEditField('time_info.sale_time')"
               type="date"
               placeholder="请选择销售日期"
               :format="TIME_FORMATS.DATE"
@@ -438,21 +469,27 @@
             />
           </el-form-item>
 
-          <el-form-item label="入库员">
+          <el-form-item
+            v-if="canSeeField('operator_info.inventory_operator')"
+            label="入库员"
+          >
             <el-input
-              :value="formData.purchase_operator_name"
+              :model-value="formData.purchase_operator_name"
               disabled
-              placeholder="当前用户"
+              placeholder="未记录"
             >
               <template #suffix>
                 <i class="fas fa-user" />
               </template>
             </el-input>
           </el-form-item>
-          <el-form-item label="销售员">
+          <el-form-item
+            v-if="canSeeField('operator_info.sale_operator')"
+            label="销售员"
+          >
             <el-select
               v-model="formData.sale_operator_id"
-              :disabled="hasCheckoutOrder"
+              :disabled="!canEditField('operator_info.sale_operator')"
               placeholder="请选择销售员"
               filterable
               remote
@@ -472,10 +509,13 @@
             </el-select>
           </el-form-item>
 
-          <el-form-item label="支付方式">
+          <el-form-item
+            v-if="canSeeField('sale_info.payment_method')"
+            label="支付方式"
+          >
             <PaymentMethodSelect
               v-model="formData.payment_method"
-              :disabled="hasCheckoutOrder"
+              :disabled="!canEditField('sale_info.payment_method')"
               placeholder="请选择"
               clearable
               teleported
@@ -485,12 +525,12 @@
           </el-form-item>
 
           <el-form-item
-            v-if="showPaymentChannel"
+            v-if="showPaymentChannel && canSeeField('sale_info.payment_channel')"
             label="支付渠道"
           >
             <PaymentChannelSelect
               v-model="formData.payment_channel"
-              :disabled="hasCheckoutOrder"
+              :disabled="!canEditField('sale_info.payment_channel')"
               :payment-method="formData.payment_method"
               placeholder="请选择"
               clearable
@@ -502,11 +542,13 @@
         </div>
 
         <el-form-item
+          v-if="canSeeField('other_info.remarks')"
           class="tf-form-field--wide"
           label="备注"
         >
           <el-input
             v-model="formData.remarks"
+            :disabled="!canEditField('other_info.remarks')"
             class="tf-textarea"
             type="textarea"
             :rows="2"
@@ -522,6 +564,7 @@
 </template>
 
 <script setup lang="ts">
+import { fieldPermissions } from '@/composables/useFieldPermissions'
 import { usePagePermissions } from '@/composables/usePagePermissions'
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import type { FormInstance } from 'element-plus'
@@ -538,9 +581,9 @@ import { useMobile } from '@/composables/mobile'
 import { useTouchDoubleTap } from '@/composables/useTouchDoubleTap'
 import unifiedApi from '@/utils/unified-api'
 import { toCanonicalPhoneUpdatePayload, type CanonicalPhoneUpdatePayload } from '@/utils/phone-update-payload'
-import { createCustomerProfile, searchCustomerOptions } from '@/services/customer-options'
+import { searchCustomerOptions } from '@/services/customer-options'
 import { TimeUtil, TIME_FORMATS } from '@/utils/time'
-import { isValidCustomerName, isValidMobilePhone, normalizeAppleId, normalizePersonName, normalizePhoneDigits, resolveAppleAccountEmail } from '@/utils/security'
+import { isValidCustomerName, isValidMobilePhone, normalizeAppleId, normalizePersonName, normalizePhoneDigits } from '@/utils/security'
 import { deviceSerialPattern, deviceIMEIPattern, normalizeDeviceSerial, normalizeDeviceIMEI } from '@/utils/device-identifier'
 import { sortOptionsByOrder } from '@/utils/option-sort'
 import {
@@ -598,6 +641,8 @@ interface CustomerOption extends Pick<Customer, 'id' | 'name' | 'phone'> {
   vip_level?: string
 }
 
+const canEditField = (key: string) => fieldPermissions.isFieldEditable('query_queryview', key, { allowUnconfigured: true })
+const canSeeField = (key: string) => fieldPermissions.isFieldVisible('query_queryview', key)
 const customerPermissions = usePagePermissions('customers')
 
 const { success: showSuccess, error: showError, info: showInfo } = useNotification()
@@ -644,7 +689,6 @@ interface FormData {
   apple_id: string
   store_id: number | null
   purchase_operator_name: string
-  purchase_operator_id: string
   sale_operator_id: string
   supplier_id: number | null
   inventory_time: string
@@ -996,6 +1040,7 @@ const normalizePhoneData = (item: unknown): NormalizedPhoneData => {
       sale_operator_name: rawItem?.sale_operator_name as string || rawItem?.salesperson_name as string || ''
     },
     销售信息: {
+      sale_id: toSectionValue(rawItem?.sale_id),
       has_checkout_order: rawItem?.has_checkout_order === true,
       payment_method: rawItem?.payment_method as string || '',
       payment_channel: rawItem?.payment_channel as string || ''
@@ -1030,7 +1075,6 @@ const defaultFormState = (): FormData => ({
   apple_id: '',
   store_id: null,
   purchase_operator_name: '',
-  purchase_operator_id: '',
   sale_operator_id: '',
   supplier_id: null,
   inventory_time: '',
@@ -1087,7 +1131,17 @@ const hasCheckoutOrder = ref(false)
 const options = reactive<EditModalOptions>(cloneOptions(EMPTY_OPTIONS))
 const formData = reactive<FormData>(defaultFormState())
 
-const checkoutDevicePayload = () => ({
+let saleId: number | null = null
+const editPayload = () => toCanonicalPhoneUpdatePayload({
+  condition: formData.is_new === '1' ? 'new' : 'used',
+  status: formData.status,
+  store_id: formData.store_id,
+  sale_time: formData.sale_time,
+  sale_operator_id: formData.sale_operator_id,
+  payment_method: formData.payment_method,
+  payment_channel: formData.payment_channel,
+  purchase_cost: formData.purchase_cost,
+  sale_price: formData.sale_price,
   brand_id: formData.brand_id,
   model_id: formData.model_id,
   color_id: formData.color_id,
@@ -1098,10 +1152,12 @@ const checkoutDevicePayload = () => ({
   inventory_time: formData.inventory_time || null,
   remarks: formData.remarks
 })
-let originalCheckoutDevice: ReturnType<typeof checkoutDevicePayload>
+let originalPayload: CanonicalPhoneUpdatePayload
 
 const savePhoneUpdate = async (payload: Partial<CanonicalPhoneUpdatePayload>) => {
-  const response = await unifiedApi.put(`/phones/${formData.id}`, payload, { showError: false })
+  const response = await unifiedApi.put(`/phones/${formData.id}`, payload, {
+    params: { field_module: 'query_queryview', sale_id: saleId ?? undefined }, showError: false
+  })
   if (!response.success) throw new Error(response.message || '更新失败')
   showSuccess('设备信息更新成功')
   emit('success')
@@ -1142,8 +1198,6 @@ const originalEditValues = ref({
   customer_id: '',
   customer_name: '',
   customer_phone: '',
-  sale_operator_id: '',
-  purchase_operator_id: '',
   apple_id: ''
 })
 const editCustomerOptions = ref<CustomerOption[]>([])
@@ -1324,6 +1378,7 @@ const showPaymentChannel = computed(() => {
 })
 
 const resetFormState = () => {
+  saleId = null
   hasCheckoutOrder.value = false
   Object.assign(formData, defaultFormState())
   Object.assign(options, cloneOptions(cachedOptions || EMPTY_OPTIONS))
@@ -1331,8 +1386,6 @@ const resetFormState = () => {
     customer_id: '',
     customer_name: '',
     customer_phone: '',
-    sale_operator_id: '',
-    purchase_operator_id: '',
     apple_id: ''
   }
   editCustomerOptions.value = []
@@ -1387,10 +1440,11 @@ const loadDialogData = async () => {
     const customerInfo = normalized.客户信息 || {}
     const operatorInfo = normalized.操作员信息 || {}
     const saleInfo = normalized.销售信息 || {}
+    saleId = toNullableNumber(saleInfo.sale_id)
     hasCheckoutOrder.value = saleInfo.has_checkout_order === true
     const rawImei = basicInfo.imei || ''
     const rawSerialNumber = basicInfo.serial_number || ''
-    const isNoImeiPhone = !rawImei && Boolean(rawSerialNumber)
+    const isNoImeiPhone = canSeeField('basic_info.imei') && !rawImei && Boolean(rawSerialNumber)
 
     Object.assign(formData, {
       id: Number(basicInfo.phone_id || props.phoneId || 0),
@@ -1414,7 +1468,6 @@ const loadDialogData = async () => {
       apple_id: normalizeAppleId(customerInfo.apple_id === '-' ? '' : customerInfo.apple_id),
       store_id: toNullableNumber(storeInfo.store_id),
       purchase_operator_name: operatorInfo.inventory_operator_name || operatorInfo.purchase_operator_name || '',
-      purchase_operator_id: operatorInfo.inventory_operator_id ? String(operatorInfo.inventory_operator_id) : '',
       sale_operator_id: operatorInfo.sale_operator_id ? String(operatorInfo.sale_operator_id) : '',
       supplier_id: supplierInfo.supplier_id ?? null,
       inventory_time: normalizeDate(timeInfo.inventory_time ? String(timeInfo.inventory_time) : ''),
@@ -1422,7 +1475,7 @@ const loadDialogData = async () => {
       // 查询响应中的展示占位符不能作为支付编码回写。
       payment_method: saleInfo.payment_method === '-' ? '' : saleInfo.payment_method || '',
       payment_channel: saleInfo.payment_channel === '-' ? '' : saleInfo.payment_channel || '',
-      isNoIMEIMode: isNoImeiPhone || rawImei === rawSerialNumber,
+      isNoIMEIMode: isNoImeiPhone || Boolean(rawImei && rawImei === rawSerialNumber),
       remarks: basicInfo.remarks || ''
     })
 
@@ -1435,14 +1488,12 @@ const loadDialogData = async () => {
     syncCatalogSelections()
     await loadModelsForBrand('', true)
     if (token !== lastLoadToken) return
-    originalCheckoutDevice = checkoutDevicePayload()
+    originalPayload = editPayload()
 
     originalEditValues.value = {
       customer_id: formData.customer_id,
       customer_name: formData.customer_name,
       customer_phone: formData.customer_phone,
-      sale_operator_id: formData.sale_operator_id,
-      purchase_operator_id: formData.purchase_operator_id,
       apple_id: formData.apple_id
     }
 
@@ -1515,6 +1566,7 @@ const formatImei = () => {
 }
 
 const toggleNoIMEIMode = () => {
+  if (!canEditField('basic_info.imei') || submitting.value) return
   formData.isNoIMEIMode = !formData.isNoIMEIMode
 
   if (formData.isNoIMEIMode) {
@@ -1565,7 +1617,6 @@ const focusCustomerNameInput = (input: HTMLInputElement | null) => {
 }
 
 const { promptCustomerName, promptingCustomerName } = useCustomerNamePrompt()
-const customerNameSaving = ref(false)
 
 const enableCustomerNameEdit = (event?: MouseEvent) => {
   if (!customerPermissions.requirePermission('edit')) return
@@ -1624,7 +1675,6 @@ const handleCustomerNameBlur = () => {
 
 const saveCustomerNameEdit = async () => {
   if (!customerPermissions.requirePermission('edit')) return
-  if (customerNameSaving.value) return
   if (!editFoundCustomer.value) {
     customerNameEditing.value = false
     return
@@ -1637,33 +1687,11 @@ const saveCustomerNameEdit = async () => {
     return
   }
 
-  if (formData.customer_name === normalizePersonName(editFoundCustomer.value.name, 20)) {
-    customerNameEditing.value = false
+  if (!isValidCustomerName(formData.customer_name, 20)) {
+    showError('客户姓名至少需要2个字符')
     return
   }
-
-  const customer = editFoundCustomer.value
-  const nextName = formData.customer_name
-  customerNameSaving.value = true
-  try {
-    const response = await unifiedApi.put(`/customers/${customer.id}`, {
-      name: nextName
-    })
-
-    if (!response.success) {
-      throw new Error(response.message || '更新客户失败')
-    }
-
-    customer.name = nextName
-    if (editFoundCustomer.value?.id !== customer.id || formData.customer_name !== nextName) return
-    if (String(customer.id) === originalEditValues.value.customer_id) originalEditValues.value.customer_name = nextName
-    customerNameEditing.value = false
-    showSuccess('客户姓名更新成功')
-  } catch (error: unknown) {
-    showError(error instanceof Error ? error.message : '更新客户失败')
-  } finally {
-    customerNameSaving.value = false
-  }
+  customerNameEditing.value = false
 }
 
 const formatAppleId = () => {
@@ -1709,16 +1737,13 @@ const handleCustomerPhoneInput = () => {
   }
 
   if (!formData.customer_phone) {
-    editCustomerOptions.value = []
-    editFoundCustomer.value = null
-    customerNameEditing.value = false
-    customerCreating.value = false
-    editShowCustomerSearchResults.value = false
-    formData.customer_id = ''
+    handleCustomerClear()
     return
   }
 
   if (editFoundCustomer.value && normalizeCustomerPhone(editFoundCustomer.value.phone) !== formData.customer_phone) {
+    formData.customer_name = ''
+    formData.apple_id = ''
     editFoundCustomer.value = null
     customerNameEditing.value = false
     customerCreating.value = false
@@ -1800,37 +1825,7 @@ const createNewCustomer = async () => {
     return
   }
 
-  editCustomerLookupLoading.value = true
-
-  try {
-    const normalizedAppleId = normalizeAppleId(formData.apple_id)
-    const response = await createCustomerProfile({
-      name: formData.customer_name,
-      phone: normalizeCustomerPhone(formData.customer_phone),
-      apple_id: normalizedAppleId || null,
-      email: resolveAppleAccountEmail(normalizedAppleId),
-      customer_type: 'individual',
-      vip_level: 'normal',
-      total_purchase_amount: 0,
-      total_purchase_count: 0,
-      notes: `通过综合查询编辑设备创建 - ${TimeUtil.nowFormatted(TIME_FORMATS.DATETIME)}`,
-      source: 'query_edit_modal'
-    })
-
-    if (!response.success || !response.data) {
-      throw new Error(response.message || '创建客户失败')
-    }
-
-    const newCustomer = normalizeCustomerOption(response.data)
-    selectCustomer(newCustomer)
-    customerCreating.value = false
-    customerNameEditing.value = false
-    showSuccess(`新客户 "${newCustomer.name}" 创建成功`)
-  } catch (error: unknown) {
-    showError(getErrorMessage(error, '创建客户失败'))
-  } finally {
-    editCustomerLookupLoading.value = false
-  }
+  customerNameEditing.value = false
 }
 
 const handleCustomerClear = () => {
@@ -1851,6 +1846,7 @@ const clearSelectedCustomer = () => {
 }
 
 const calculateSubsidyRemarks = () => {
+  if (!canEditField('other_info.remarks') || !canSeeField('basic_info.sale_price')) return
   const salePrice = Number(formData.sale_price || 0)
   if (salePrice <= 0) return
 
@@ -1860,7 +1856,7 @@ const calculateSubsidyRemarks = () => {
       formData.payment_method = ''
       formData.payment_channel = ''
     }
-    if (formData.remarks.startsWith('刷卡实际支付')) {
+    if (canEditField('other_info.remarks') && formData.remarks.startsWith('刷卡实际支付')) {
       formData.remarks = ''
     }
     return
@@ -1881,7 +1877,7 @@ const handlePaymentMethodChange = () => {
       showError('销售金额超过6000元，无法使用国补刷卡')
       formData.payment_method = ''
       formData.payment_channel = ''
-      if (formData.remarks.startsWith('刷卡实际支付')) {
+      if (canEditField('other_info.remarks') && formData.remarks.startsWith('刷卡实际支付')) {
         formData.remarks = ''
       }
       return
@@ -1892,7 +1888,7 @@ const handlePaymentMethodChange = () => {
   }
 
   formData.payment_channel = ''
-  if (formData.remarks.startsWith('刷卡实际支付')) {
+  if (canEditField('other_info.remarks') && formData.remarks.startsWith('刷卡实际支付')) {
     formData.remarks = ''
   }
 }
@@ -1907,137 +1903,91 @@ const handleSubmit = async () => {
   if (submitting.value) return
   if (!formRef.value) return
 
-  if (hasCheckoutOrder.value) {
-    if (formData.remarks !== originalCheckoutDevice.remarks) formatRemarks()
-    const next = checkoutDevicePayload()
-    if (formData.isNoIMEIMode && next.serial_number !== originalCheckoutDevice.serial_number &&
-      (!next.imei || next.imei === originalCheckoutDevice.imei)) next.imei = next.serial_number
-    const changes = Object.fromEntries(
-      Object.entries(next).filter(([key, value]) => value !== originalCheckoutDevice[key as keyof typeof next])
+  if (initializing.value || !originalPayload) return
+  submitting.value = true
+  try {
+    formatCustomerPhone()
+    formatCustomerName()
+    formatAppleId()
+    if (formData.remarks !== originalPayload.remarks) formatRemarks()
+    const next = editPayload()
+    if (canEditField('basic_info.imei') && formData.isNoIMEIMode && next.serial_number !== originalPayload.serial_number &&
+      (!next.imei || next.imei === originalPayload.imei)) next.imei = next.serial_number
+
+    const changes: Partial<CanonicalPhoneUpdatePayload> = Object.fromEntries(
+      Object.entries(next).filter(([key, value]) => value !== originalPayload[key as keyof CanonicalPhoneUpdatePayload])
     )
+    if (hasCheckoutOrder.value || !canSeeField('basic_info.imei') || !canSeeField('basic_info.serial_number')) {
+      const fields = ['brand', 'model', 'color', 'memory'].filter(key => key + '_id' in changes)
+      if (changes.imei !== undefined) fields.push('imei')
+      if (changes.serial_number !== undefined) fields.push('serial_number')
+      if (fields.length && !await formRef.value.validateField(fields).catch(() => false)) return
+    } else if (!await formRef.value.validate().catch(() => false)) return
+
+    const methodEditable = canEditField('sale_info.payment_method')
+    const channelEditable = canEditField('sale_info.payment_channel')
+    if (!methodEditable) delete changes.payment_method
+    if (!channelEditable) delete changes.payment_channel
+    if (canSeeField('sale_info.payment_method') && ['sold', 'peer_transfer'].includes(formData.status) &&
+      ((!hasCheckoutOrder.value && methodEditable && channelEditable) ||
+      changes.payment_method !== undefined || changes.payment_channel !== undefined || changes.status !== undefined)) {
+      if (!SALE_PAYMENT_METHODS.some(method => method.value === formData.payment_method)) {
+        showError('请选择有效的支付方式')
+        return
+      }
+      const channels = getPaymentChannelOptions(formData.payment_method)
+      if (channelEditable && channels.length && !channels.some(channel => channel.value === formData.payment_channel)) {
+        showError('请选择有效的支付渠道')
+        return
+      }
+      if (methodEditable) changes.payment_method = formData.payment_method
+      if (channelEditable) changes.payment_channel = channels.length ? formData.payment_channel : null
+    }
+    if (changes.store_id === null || changes.sale_operator_id === null) {
+      showError('店铺和销售员不能清空')
+      return
+    }
+    if (changes.status === 'supplier_proxy' && !canEditField('basic_info.sale_price')) {
+      showError('转为划拨需要销售价格编辑权限')
+      return
+    }
+    if (changes.status === 'supplier_proxy') {
+      formData.sale_price = 0
+      changes.sale_price = 0
+    }
+    if ((changes.sale_price !== undefined || changes.status !== undefined) &&
+      canSeeField('basic_info.sale_price') && ['sold', 'peer_transfer'].includes(formData.status) && formData.sale_price <= 0) {
+      showError('销售或批发价格须大于零')
+      return
+    }
+
+    const original = originalEditValues.value
+    const switched = formData.customer_id !== original.customer_id
+    const selected = editFoundCustomer.value
+    const newCustomer = !selected && (switched || formData.customer_phone !== original.customer_phone)
+    if (newCustomer && (!isValidMobilePhone(formData.customer_phone) || !isValidCustomerName(formData.customer_name, 20))) {
+      showError('请重新选择客户或填写有效的手机号和姓名')
+      return
+    }
+    if (switched || newCustomer) changes.customer_id = toNullableNumber(formData.customer_id)
+    if (newCustomer) changes.customer_phone = formData.customer_phone
+    const sameName = formData.customer_name === normalizePersonName(selected?.name ?? original.customer_name, 20)
+    if (newCustomer || !sameName) {
+      if (!isValidCustomerName(formData.customer_name, 20)) {
+        showError('请输入有效的客户姓名')
+        return
+      }
+      changes.customer_name = formData.customer_name
+    }
+    if (canEditField('customer_info.apple_id') &&
+      (formData.apple_id !== (selected ? selected.apple_id ?? '' : original.apple_id) || newCustomer && formData.apple_id)) {
+      changes.apple_id = formData.apple_id || null
+    }
     if (!Object.keys(changes).length) {
       dialogVisible.value = false
       return
     }
-    submitting.value = true
-    try {
-      await savePhoneUpdate(changes)
-    } catch (error: unknown) {
-      showError(getErrorMessage(error, '更新失败，请稍后重试'))
-    } finally {
-      submitting.value = false
-    }
-    return
-  }
-
-  formatCustomerPhone()
-  formatCustomerName()
-  formatAppleId()
-  formatRemarks()
-
-  const valid = await formRef.value.validate().catch(() => false)
-  if (!valid) return
-
-  if (['sold', 'peer_transfer'].includes(formData.status)) {
-    if (!SALE_PAYMENT_METHODS.some(method => method.value === formData.payment_method)) {
-      showError('请选择有效的支付方式')
-      return
-    }
-    const channels = getPaymentChannelOptions(formData.payment_method)
-    if (channels.length && !channels.some(channel => channel.value === formData.payment_channel)) {
-      showError('请选择有效的支付渠道')
-      return
-    }
-    if (!channels.length) formData.payment_channel = ''
-  }
-
-  const resolvedImei = formData.isNoIMEIMode
-    ? (formData.imei || formData.serial_number)
-    : formData.imei
-
-  if (!formData.isNoIMEIMode && resolvedImei !== formData.serial_number && (!resolvedImei || resolvedImei.length < 15)) {
-    showError('请输入完整的15位IMEI号')
-    return
-  }
-
-  if (!formData.serial_number) {
-    showError('请输入序列号')
-    return
-  }
-
-  if (formData.isNoIMEIMode && !resolvedImei) {
-    showError('无IMEI模式下请填写序列号')
-    return
-  }
-
-  submitting.value = true
-
-  try {
-    syncCatalogSelections()
-    const normalizedCustomerPhone = normalizeCustomerPhone(formData.customer_phone)
-    const normalizedCustomerName = normalizePersonName(formData.customer_name, 20)
-    const normalizedAppleId = normalizeAppleId(formData.apple_id)
-    const resolvedStoreId = toNullableNumber(formData.store_id)
-
-    if (!formData.brand_id || !formData.model_id || !formData.color_id || !formData.memory_id) {
-      showError('品牌、型号、颜色、内存必须从数据库已有选项中选择，不能使用不存在的数据')
-      return
-    }
-
-    if (!resolvedStoreId) {
-      showError('请选择店铺后再保存')
-      return
-    }
-
-    const requestData = toCanonicalPhoneUpdatePayload({
-      brand_id: formData.brand_id,
-      model_id: formData.model_id,
-      color_id: formData.color_id,
-      memory_id: formData.memory_id,
-      imei: resolvedImei,
-      serial_number: formData.serial_number,
-      condition: formData.is_new === '1' ? 'new' : 'used',
-      supplier_id: formData.supplier_id,
-      store_id: resolvedStoreId,
-      purchase_cost: formData.purchase_cost,
-      sale_price: formData.sale_price,
-      inventory_time: formData.inventory_time,
-      sale_time: formData.sale_time,
-      status: formData.status,
-      payment_method: formData.payment_method || null,
-      payment_channel: formData.payment_channel || null,
-      remarks: formData.remarks || ''
-    })
-
-    const original = originalEditValues.value
-    const customerChanged = formData.customer_id !== original.customer_id
-    const customerPhoneChanged = normalizedCustomerPhone !== original.customer_phone
-    const customerNameChanged = normalizedCustomerName !== original.customer_name
-    const appleIdChanged = normalizedAppleId !== original.apple_id
-
-    if (customerChanged || customerPhoneChanged || customerNameChanged || appleIdChanged) {
-      requestData.customer_id = formData.customer_id ? Number(formData.customer_id) : null
-    }
-    if (customerPhoneChanged && normalizedCustomerPhone) {
-      requestData.customer_phone = normalizedCustomerPhone
-    }
-    if ((customerNameChanged || customerPhoneChanged) && normalizedCustomerName) {
-      requestData.customer_name = normalizedCustomerName
-    }
-
-    if (formData.sale_operator_id !== originalEditValues.value.sale_operator_id) {
-      requestData.sale_operator_id = formData.sale_operator_id ? Number(formData.sale_operator_id) : null
-    }
-
-    if (formData.purchase_operator_id !== originalEditValues.value.purchase_operator_id) {
-      requestData.purchase_operator_id = formData.purchase_operator_id ? Number(formData.purchase_operator_id) : null
-    }
-
-    if (appleIdChanged) {
-      requestData.apple_id = normalizedAppleId || null
-    }
-
-    await savePhoneUpdate(requestData)
+    await savePhoneUpdate(changes)
   } catch (error: unknown) {
     showError(getErrorMessage(error, '更新失败，请稍后重试'))
   } finally {
@@ -2071,7 +2021,7 @@ watch(
     if (salePriceDebounceTimer) {
       clearTimeout(salePriceDebounceTimer)
     }
-    if (hasCheckoutOrder.value) return
+    if (initializing.value || !canEditField('other_info.remarks')) return
 
     salePriceDebounceTimer = setTimeout(() => {
       if (formData.payment_method === 'subsidy_card' || formData.payment_channel === 'subsidy_card') {

@@ -100,13 +100,13 @@ test('商城管理路由保留每项权限并委托 controller', () => {
   const routeContracts = [
     /router\.get\('\/config',\s*unifiedAuth,\s*requireAnyPermission\(H5_CONFIG_VIEW_PERMISSIONS\),\s*shopManagementController\.getAllConfigs\.bind\(shopManagementController\)\)/,
     /router\.get\('\/config\/category\/:category',\s*unifiedAuth,\s*requireAnyPermission\(H5_CONFIG_VIEW_PERMISSIONS\),\s*shopManagementController\.getConfigsByCategory\.bind\(shopManagementController\)\)/,
-    /router\.put\('\/config\/:key',\s*unifiedAuth,\s*requireAnyPermission\(H5_CONFIG_EDIT_PERMISSIONS\),\s*shopManagementController\.updateConfig\.bind\(shopManagementController\)\)/,
-    /router\.post\('\/config\/batch',\s*unifiedAuth,\s*requireAnyPermission\(H5_CONFIG_EDIT_PERMISSIONS\),\s*shopManagementController\.batchUpdateConfigs\.bind\(shopManagementController\)\)/,
+    /router\.put\('\/config\/:key',\s*unifiedAuth,\s*requireAnyPermission\(H5_CONFIG_EDIT_PERMISSIONS\),\s*checkConfigWrites,\s*shopManagementController\.updateConfig\.bind\(shopManagementController\)\)/,
+    /router\.post\('\/config\/batch',\s*unifiedAuth,\s*requireAnyPermission\(H5_CONFIG_EDIT_PERMISSIONS\),\s*checkConfigWrites,\s*shopManagementController\.batchUpdateConfigs\.bind\(shopManagementController\)\)/,
     /router\.get\('\/banners',\s*unifiedAuth,\s*requireAnyPermission\(H5_BANNER_VIEW_PERMISSIONS\),\s*shopManagementController\.getAllBanners\.bind\(shopManagementController\)\)/,
-    /router\.post\('\/banners',\s*unifiedAuth,\s*requireAnyPermission\(H5_BANNER_CREATE_PERMISSIONS\),\s*shopManagementController\.createBanner\.bind\(shopManagementController\)\)/,
-    /router\.put\('\/banners\/:id',\s*unifiedAuth,\s*requireAnyPermission\(H5_BANNER_EDIT_PERMISSIONS\),\s*shopManagementController\.updateBanner\.bind\(shopManagementController\)\)/,
+    /router\.post\('\/banners',\s*unifiedAuth,\s*requireAnyPermission\(H5_BANNER_CREATE_PERMISSIONS\),\s*bannerFields\.write,\s*shopManagementController\.createBanner\.bind\(shopManagementController\)\)/,
+    /router\.put\('\/banners\/:id',\s*unifiedAuth,\s*requireAnyPermission\(H5_BANNER_EDIT_PERMISSIONS\),\s*bannerFields\.write,\s*shopManagementController\.updateBanner\.bind\(shopManagementController\)\)/,
     /router\.delete\('\/banners\/:id',\s*unifiedAuth,\s*requireAnyPermission\(H5_BANNER_DELETE_PERMISSIONS\),\s*shopManagementController\.deleteBanner\.bind\(shopManagementController\)\)/,
-    /router\.put\('\/banners\/reorder',\s*unifiedAuth,\s*requireAnyPermission\(H5_BANNER_EDIT_PERMISSIONS\),\s*shopManagementController\.reorderBanners\.bind\(shopManagementController\)\)/
+    /router\.put\('\/banners\/reorder',\s*unifiedAuth,\s*requireAnyPermission\(H5_BANNER_EDIT_PERMISSIONS\),\s*bannerFields\.reorder,\s*shopManagementController\.reorderBanners\.bind\(shopManagementController\)\)/
   ]
   for (const contract of routeContracts) assert.match(route, contract)
   assert.ok(route.indexOf("router.put('/banners/reorder'") < route.indexOf("router.put('/banners/:id'"))

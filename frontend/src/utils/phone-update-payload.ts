@@ -20,7 +20,6 @@ export interface CanonicalPhoneUpdatePayload {
   customer_name?: string | null
   customer_phone?: string | null
   apple_id?: string | null
-  purchase_operator_id?: number | null
   sale_operator_id?: number | null
 }
 
@@ -56,6 +55,5 @@ export const toCanonicalPhoneUpdatePayload = (source: Record<string, unknown>): 
   ...(source.customer_name !== undefined ? { customer_name: source.customer_name ? String(source.customer_name) : null } : {}),
   ...(source.customer_phone !== undefined ? { customer_phone: source.customer_phone ? String(source.customer_phone) : null } : {}),
   ...(source.apple_id !== undefined ? { apple_id: source.apple_id ? String(source.apple_id) : null } : {}),
-  ...(source.purchase_operator_id !== undefined ? { purchase_operator_id: nullableNumber(source.purchase_operator_id) } : {}),
   ...(source.sale_operator_id !== undefined ? { sale_operator_id: nullableNumber(source.sale_operator_id) } : {})
 })

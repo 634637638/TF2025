@@ -170,6 +170,7 @@
 
               <!-- 供应商 -->
               <div
+                v-if="shouldShowField('supplier_info.supplier_name')"
                 class="form-group filter-item"
                 data-field="supplier"
               >
@@ -191,6 +192,7 @@
 
               <!-- 店铺 -->
               <div
+                v-if="shouldShowField('store_info.store_name')"
                 class="form-group filter-item"
                 data-field="store"
               >
@@ -212,6 +214,7 @@
 
               <!-- 品牌 -->
               <div
+                v-if="shouldShowField('basic_info.brand')"
                 class="form-group filter-item"
                 data-field="brand"
               >
@@ -233,6 +236,7 @@
 
               <!-- 型号 -->
               <div
+                v-if="shouldShowField('basic_info.model')"
                 class="form-group filter-item"
                 data-field="model"
               >
@@ -255,6 +259,7 @@
 
               <!-- 颜色 -->
               <div
+                v-if="shouldShowField('basic_info.color')"
                 class="form-group filter-item"
                 data-field="color"
               >
@@ -276,6 +281,7 @@
 
               <!-- 内存 -->
               <div
+                v-if="shouldShowField('basic_info.memory')"
                 class="form-group filter-item"
                 data-field="memory"
               >
@@ -297,6 +303,7 @@
 
               <!-- 状态 -->
               <div
+                v-if="shouldShowField('basic_info.status')"
                 class="form-group filter-item"
                 data-field="status"
               >
@@ -317,6 +324,7 @@
 
               <!-- 成色 -->
               <div
+                v-if="shouldShowField('basic_info.is_new')"
                 class="form-group filter-item"
                 data-field="condition"
               >
@@ -338,6 +346,7 @@
 
               <!-- 销售员 -->
               <div
+                v-if="shouldShowField('operator_info.sale_operator')"
                 class="form-group filter-item"
                 data-field="operator"
               >
@@ -1305,14 +1314,14 @@ const buildQueryParams = () => {
 }
 
 const getQueryCacheKey = (params: QueryParams) => {
-  return JSON.stringify(
+  return JSON.stringify([fieldPermissions.getHiddenFields('query_queryview'),
     Object.keys(params)
       .sort()
       .reduce((acc, key) => {
         acc[key] = params[key]
         return acc
       }, {} as QueryParams)
-  )
+  ])
 }
 
 const isCacheValid = (timestamp: number) => {
@@ -1884,6 +1893,7 @@ const handleReturnStockSuccess = async () => {
 
 const handleEditSuccess = async () => {
   invalidateQueryCaches()
+  refreshVisitedGoods()
   await loadQueryData(true)
 }
 
@@ -2424,7 +2434,7 @@ const openReceiptForItem = (item: QueryItem) => {
   receiptCustomerPhone.value = normalizePhoneDigits(customerInfo.customer_phone || '')
   receiptSupplierName.value = supplierInfo.supplier_name || ''
   receiptStoreName.value = storeInfo.store_name || ''
-  receiptSalesOperator.value = operatorInfo.sale_operator_name || operatorInfo.inventory_operator_name || ''
+  receiptSalesOperator.value = operatorInfo.sale_operator_name || ''
   receiptNumber.value = saleInfo.invoice_number || ''
 
   // 销售时间从"时间信息"对象中获取
@@ -2458,7 +2468,7 @@ const _openSelectedReceipt = () => {
   receiptCustomerPhone.value = normalizePhoneDigits(customerInfo.customer_phone || '')
   receiptSupplierName.value = supplierInfo.supplier_name || ''
   receiptStoreName.value = storeInfo.store_name || ''
-  receiptSalesOperator.value = operatorInfo.sale_operator_name || operatorInfo.inventory_operator_name || ''
+  receiptSalesOperator.value = operatorInfo.sale_operator_name || ''
 
   // 处理单据编号：多选时收集所有不同的单据编号
   const invoiceNumbers = new Set<string>()

@@ -3,6 +3,13 @@
  * 管理手机货款与商品采购整单打款，两类业务分别核算
  */
 const express = require('express')
+const paymentFields = require('../middleware/field-access').forModule('payments')
+const checkPaymentUpdate = (req, res, next) => {
+  if (req.body.payment_method === null && req.body.payment_time === null) {
+    return paymentFields.action('payment_method', 'payment_time', 'payment_remarks')(req, res, next)
+  }
+  return paymentFields.write(req, res, next)
+}
 const router = express.Router()
 const supplierPaymentController = require('../controllers/supplier-payment.controller')
 const AccessoryPurchaseController = require('../controllers/accessory-purchase.controller')
@@ -69,7 +76,7 @@ router.post('/unified-batches', unifiedAuth, requirePermission('supplier-payment
   body('request_key').matches(/^[a-f0-9]{32}$/),
   body('external_reference').optional().isString().isLength({ max: 100 }),
   body('remarks').optional().isString().isLength({ max: 1000 })
-], validateRequest, supplierUnifiedPaymentController.create.bind(supplierUnifiedPaymentController))
+], validateRequest, paymentFields.write, supplierUnifiedPaymentController.create.bind(supplierUnifiedPaymentController))
 router.get('/unified-batches', unifiedAuth, requirePermission('supplier-payments:view'), [query('page').optional().isInt({ min: 1 }), query('page_size').optional().isInt({ min: 1, max: 100 })], validateRequest, supplierUnifiedPaymentController.history.bind(supplierUnifiedPaymentController))
 router.get('/unified-batches/:id', unifiedAuth, requirePermission('supplier-payments:view'), [param('id').isUUID()], validateRequest, supplierUnifiedPaymentController.details.bind(supplierUnifiedPaymentController))
 router.post('/unified-batches/:id/cancel', unifiedAuth, requirePermission('supplier-payments:edit'), [param('id').isUUID(), body('request_key').matches(/^[a-f0-9]{32}$/), body('remarks').isString().isLength({ min: 1, max: 1000 })], validateRequest, supplierUnifiedPaymentController.cancel.bind(supplierUnifiedPaymentController))
@@ -165,6 +172,7 @@ router.post('/batch-payment',
     body('payment_remarks').optional().isString().isLength({ max: 1000 })
   ],
   validateRequest,
+  paymentFields.write,
   supplierPaymentController.batchPayment
 )
 
@@ -216,6 +224,7 @@ router.post('/:id/payment',
     body('payment_remarks').optional().isString().isLength({ max: 1000 })
   ],
   validateRequest,
+  paymentFields.write,
   supplierPaymentController.singlePayment
 )
 
@@ -239,6 +248,7 @@ router.put('/:id',
     body('payment_remarks').optional().isString().isLength({ max: 1000 })
   ],
   validateRequest,
+  checkPaymentUpdate,
   supplierPaymentController.updatePayment
 )
 

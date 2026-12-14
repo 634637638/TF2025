@@ -13,11 +13,8 @@ const { getUploadUrl } = require('../utils/upload-paths')
 const { createSharedFileUrl, verifySharedFileAccess } = require('../utils/shared-file-access')
 
 const SHARED_FIELD_MODULE_KEY = 'shared_sharedview'
-const SHARED_WRITE_FIELD_IDS = {
-  title: 'post_info.title', content: 'post_info.content', category: 'post_info.category',
-  visibility: 'post_info.visibility', attachments: 'post_info.attachments'
-}
-const SHARED_CATEGORY_WRITE_FIELD_IDS = { name: 'category_info.name' }
+const SHARED_WRITE_FIELD_IDS = require('../config/field-write-mappings.json').shared.fields
+const SHARED_CATEGORY_WRITE_FIELD_IDS = require('../config/field-write-mappings.json').sharedCategory.fields
 const SHARED_RESPONSE_KEYS = {
   'post_info.title': ['title'], 'post_info.content': ['content'], 'post_info.category': ['category'],
   'post_info.visibility': ['visibility'], 'post_info.attachments': ['attachments'], 'post_info.is_pinned': ['is_pinned'],

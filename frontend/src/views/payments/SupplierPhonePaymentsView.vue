@@ -1820,8 +1820,8 @@ const {
 
 // 权限计算属性（为了兼容现有代码）
 const canViewPayments = computed(() => canView.value)
-const canCreatePayment = computed(() => canCreate.value)
-const canEditPayment = computed(() => canEdit.value)
+const canCreatePayment = computed(() => canCreate.value && canEditPaymentField('payment_method') && canEditPaymentField('payment_time'))
+const canEditPayment = computed(() => canEdit.value && ['payment_method', 'payment_time', 'remarks'].some(canEditPaymentField))
 const canDeletePayment = computed(() => canDelete.value)
 const canExportPayment = computed(() => canExport.value)
 
@@ -2012,9 +2012,9 @@ interface SupplierPaymentError extends Error {
 const getPaymentFieldKey = (fieldName: string) => paymentFieldMap[fieldName] || fieldName
 const canViewPaymentField = (fieldName: string) => fieldPermissions.isFieldVisible('payments_supplierphonepaymentsview', getPaymentFieldKey(fieldName))
 const canEditPaymentField = (fieldName: string) => {
-  if (!canViewPaymentField(fieldName)) return false
-  if (canCreate.value || canEdit.value) return true
-  return fieldPermissions.isFieldEditable('payments_supplierphonepaymentsview', getPaymentFieldKey(fieldName))
+  return (canCreate.value || canEdit.value) && fieldPermissions.isFieldEditable(
+    'payments_supplierphonepaymentsview', getPaymentFieldKey(fieldName), { allowUnconfigured: true }
+  )
 }
 const showPaymentStatsCards = computed(() => (
   canViewPaymentField('stats_unpaid_count') ||
@@ -2913,7 +2913,7 @@ const handleSinglePaymentSubmit = async () => {
     submitting.value = true
 
     const response = await unifiedApi.post(`/supplier-payments/${phone.id}/payment`, {
-      ...paymentForm,
+      ...fieldPermissions.pickEditableFields('payments', paymentForm),
       payment_time: normalizePaymentDateTime(paymentForm.payment_time)
     }) as SupplierPaymentApiResponse<unknown>
 
@@ -2965,9 +2965,8 @@ const handleEditPaymentSubmit = async () => {
     submitting.value = true
 
     const response = await unifiedApi.put(`/supplier-payments/${phone.id}`, {
-      ...editPaymentForm,
-      payment_time: normalizePaymentDateTime(editPaymentForm.payment_time),
-      payment_remarks: editPaymentForm.payment_remarks
+      ...fieldPermissions.pickEditableFields('payments', editPaymentForm),
+      ...(canEditPaymentField('payment_time') ? { payment_time: normalizePaymentDateTime(editPaymentForm.payment_time) } : {})
     }) as SupplierPaymentApiResponse<SupplierPaymentUpdateResult>
 
     if (response.success) {
@@ -3235,8 +3234,7 @@ const handleBatchPayment = async () => {
         payment_method: paymentForm.payment_method,
         payment_time: paymentTime,
         actual_amount: batchExpectedAmount.value,
-        external_reference: '',
-        remarks: paymentForm.payment_remarks
+        ...(canEditPaymentField('remarks') ? { remarks: paymentForm.payment_remarks } : {})
       }
       const signature = JSON.stringify(payload)
       if (signature !== batchAccessoryRequestSignature) {
@@ -3250,7 +3248,7 @@ const handleBatchPayment = async () => {
     } else {
       response = await unifiedApi.post('/supplier-payments/batch-payment', {
         phone_ids: selectedPhones.value,
-        ...paymentForm,
+        ...fieldPermissions.pickEditableFields('payments', paymentForm),
         payment_time: paymentTime
       })
     }

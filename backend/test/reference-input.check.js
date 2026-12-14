@@ -51,3 +51,23 @@ for (const domain of ['color', 'memory', 'model', 'store', 'supplier', 'brand'])
     assert.equal(sideEffects, 0)
   })
 }
+
+for (const domain of ['brand', 'store', 'supplier']) {
+  test(domain + ' 只提交状态 0，数据库更新保留名称及其他未提交字段', async () => {
+    const Service = require('../src/services/' + domain + '-management.service')
+    const Repository = require('../src/repositories/' + (domain === 'supplier' ? 'supplier-management' : domain) + '.repository')
+    const writes = []
+    const execute = async (sql, params) => {
+      writes.push({ sql, params })
+      return [{ affectedRows: 1 }]
+    }
+    const repository = new Repository({ database: () => ({ execute }) })
+    repository.executePrepared = execute
+    repository.selectManagementStore = async () => null
+    const service = new Service({ repository, connected: () => true, databaseConnected: () => true })
+    await service.update(7, { status: 0 })
+    assert.equal(writes.length, 1)
+    assert.match(writes[0].sql, /SET status = \?, updated_at = (NOW\(\)|CURRENT_TIMESTAMP) WHERE id = \?$/)
+    assert.deepEqual(writes[0].params, [0, 7])
+  })
+}

@@ -29,8 +29,9 @@ test('供应商 routes 保留统一认证和八条原权限并全部委托 contr
     ['delete', '/:id', 'suppliers:delete', 'remove'],
     ['get', '/:id', 'suppliers:view', 'detail']
   ]) {
+    const guard = handler === 'reorder' ? 'fieldGuard\\.reorder, ' : ['create', 'update'].includes(handler) ? 'fieldGuard\\.write, ' : ''
     const escapedPath = endpoint.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-    assert.match(route, new RegExp(`router\\.${method}\\('${escapedPath}', requirePermission\\('${permission}'\\), supplierController\\.${handler}\\.bind\\(supplierController\\)\\)`))
+    assert.match(route, new RegExp(`router\\.${method}\\('${escapedPath}', requirePermission\\('${permission}'\\), ${guard}supplierController\\.${handler}\\.bind\\(supplierController\\)\\)`))
   }
   assert.equal((route.match(/supplierController\.[A-Za-z]+\.bind\(supplierController\)/g) || []).length, 8)
   assert.doesNotMatch(route, /async\s*\(/)

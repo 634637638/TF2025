@@ -187,14 +187,6 @@ body:has(.product-list-page) {
   max-height: min(320px, 55vh);
 }
 
-.tf2025-form-popper.el-select__popper .el-select-dropdown,
-.tf2025-form-popper.el-select__popper .el-scrollbar,
-.tf2025-form-popper.el-select__popper .el-select-dropdown__wrap,
-.tf2025-form-popper.el-select__popper .el-select-dropdown__list {
-  width: 100% !important;
-  min-width: 0 !important;
-}
-
 .tf2025-form-popper.el-picker__popper {
   width: auto !important;
   min-width: 0 !important;
@@ -209,9 +201,22 @@ body:has(.product-list-page) {
   max-width: 320px !important;
 }
 
+/* Element Plus 随选择框更新 min-width 或 width，选项只影响面板高度。 */
+.el-select__popper:not(.el-tree-select__popper) .el-select-dropdown {
+  contain: inline-size;
+  overflow-wrap: anywhere;
+}
+
 .el-select-dropdown {
   background-color: var(--color-bg-white) !important;
   border: 0 !important;
+}
+
+.el-select-dropdown:not(.tf2025-form-popper, .el-tree-select__popper) .el-select-dropdown__item {
+  height: auto;
+  padding-block: var(--tf-space-2);
+  line-height: 1.4;
+  white-space: normal;
 }
 
 .el-select-dropdown .el-select-dropdown__item {
@@ -251,17 +256,11 @@ body:has(.product-list-page) {
 }
 
 @media (max-width: 767px) {
-  .tf2025-form-popper.el-popper,
-  .tf2025-form-popper.el-select__popper,
   .tf2025-form-popper.el-picker__popper {
     width: min(380px, calc(100vw - 12px)) !important;
     max-width: calc(100vw - 12px) !important;
   }
 
-  .tf2025-form-popper.el-select__popper .el-select-dropdown,
-  .tf2025-form-popper.el-select__popper .el-scrollbar,
-  .tf2025-form-popper.el-select__popper .el-select-dropdown__wrap,
-  .tf2025-form-popper.el-select__popper .el-select-dropdown__list,
   .tf2025-form-popper.el-picker__popper .el-picker-panel,
   .tf2025-form-popper.el-picker__popper .el-date-picker,
   .tf2025-form-popper.el-picker__popper .el-date-picker__header,
@@ -274,8 +273,6 @@ body:has(.product-list-page) {
 }
 
 @media (max-width: 479px) {
-  .tf2025-form-popper.el-popper,
-  .tf2025-form-popper.el-select__popper,
   .tf2025-form-popper.el-picker__popper {
     width: calc(100vw - 12px) !important;
     max-width: calc(100vw - 12px) !important;
@@ -365,22 +362,22 @@ body:has(.product-list-page) {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: var(--tf-space-2);
+  gap: var(--tf-loading-gap);
   width: min(100%, calc(100vw - var(--tf-space-4)), 420px);
   min-width: 0;
   box-sizing: border-box;
   padding: var(--tf-space-2) var(--tf-space-4);
   color: var(--tf-loading-surface-text, var(--tf-color-slate-700));
-  font-size: var(--tf-type-scale-14);
+  font-size: var(--tf-loading-font-size);
   font-weight: 600;
   transform: translate(-50%, -50%);
 }
 
 .tf2025-loading-spinner__icon {
   flex: 0 0 auto;
-  width: 18px;
-  height: 18px;
-  border: 2px solid;
+  width: var(--tf-loading-spinner-medium);
+  height: var(--tf-loading-spinner-medium);
+  border: var(--tf-loading-spinner-stroke) solid;
   border-color: var(--tf-button-primary-soft-border);
   border-top-color: var(--tf-loading-ring-primary, var(--tf-color-blue-600));
   border-right-color: var(--tf-loading-ring-secondary, var(--tf-color-sky-400));

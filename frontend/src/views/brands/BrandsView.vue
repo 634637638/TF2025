@@ -223,7 +223,7 @@
                 <template #default>
                   <div
                     class="drag-handle"
-                    :class="{ disabled: !canEdit }"
+                    :class="{ disabled: !canSort }"
                   >
                     <i class="fas fa-grip-vertical" />
                   </div>
@@ -240,7 +240,7 @@
                     :key="`${row.id}:${savingOrder}`"
                     :model-value="row.sort_order"
                     class="sort-order-control"
-                    :disabled="!canEdit || savingOrder || tableLoading"
+                    :disabled="!canSort || savingOrder || tableLoading"
                     :min="0"
                     :max="9999"
                     :controls="false"
@@ -538,6 +538,7 @@ const brandFieldMap: Record<string, string> = {
   status: 'brand.status',
   sort_order: 'brand.sort_order',
   created_at: 'brand.created_at',
+  updated_at: 'brand.updated_at',
   actions: 'system_info.operations'
 }
 
@@ -555,7 +556,8 @@ const canEditField = (fieldName: string) => {
   return (canCreate.value || canEdit.value) && fieldPermissions.isFieldEditable('brands_brandsview', getFieldKey(fieldName), { allowUnconfigured: true })
 }
 
-const showSortField = computed(() => canViewField('sort_order') && !isMobile.value)
+const canSort = computed(() => canEdit.value && canEditField('sort_order'))
+const showSortField = computed(() => canSort.value && !isMobile.value)
 const showSortOrderField = computed(() => canViewField('sort_order') && !isMobile.value)
 const showActionField = computed(() => (
   shouldShowActionColumn(canViewField('actions'), [canEdit.value, canDelete.value]) && !isMobile.value
@@ -892,7 +894,7 @@ const submitForm = async () => {
         sort_order: parseInt(String(formData.value.sort_order)) || 0
       }
 
-      response = await unifiedApi.post('/brands', submitData, { showError: false })
+      response = await unifiedApi.post('/brands', fieldPermissions.pickEditableFields('brands', submitData), { showError: false })
       if (response.success) {
         closeModal()
         const refreshed = await loadBrands(true, true, false)
@@ -920,7 +922,7 @@ const submitForm = async () => {
         sort_order: parseInt(String(formData.value.sort_order)) || 0
       }
 
-      response = await unifiedApi.put(`/brands/${currentEditingId.value}`, submitData, { showError: false })
+      response = await unifiedApi.put(`/brands/${currentEditingId.value}`, fieldPermissions.pickEditableFields('brands', submitData), { showError: false })
       if (response.success) {
         closeModal()
         const refreshed = await loadBrands(true, true, false)
@@ -983,7 +985,7 @@ const { savingOrder, handleSortOrderChange, handleRowMove: handleBrandRowMove } 
   rows: brands,
   endpoint: '/brands',
   moduleName: '品牌管理',
-  canEdit,
+  canEdit: canSort,
   reload: async () => {
     if (await loadBrands(true, true, false) === false) throw new Error('品牌排序已保存，列表刷新失败')
   }
@@ -1020,7 +1022,8 @@ const mobileDetailFields = computed<RecordDetailField[]>(() => {
     { key: 'business_scope', label: '业务范围', value: businessScopeLabel(row.business_scope), visible: canViewField('business_scope') },
     { key: 'status', label: '状态', value: row.status === 1 ? '启用' : '禁用', visible: canViewField('status') },
     { key: 'sort_order', label: '排序', value: row.sort_order, visible: canViewField('sort_order') },
-    { key: 'created_at', label: '创建时间', value: formatDate(row.created_at || ''), visible: canViewField('created_at'), wide: true }
+    { key: 'created_at', label: '创建时间', value: formatDate(row.created_at || ''), visible: canViewField('created_at'), wide: true },
+    { key: 'updated_at', label: '更新时间', value: formatDate(row.updated_at || ''), visible: canViewField('updated_at'), wide: true }
   ]
 })
 

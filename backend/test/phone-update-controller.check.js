@@ -142,7 +142,7 @@ test('旧编辑请求回写客户占位符时只保存设备和现存销售记�
 
 test('共同单按字段更正设备资料和备注，校验权限并原子保存设备与销售备注', async () => {
   const events = []
-  const phone = { id: 11, status: 'sold', checkout_order_id: 71, store_id: 5, remarks: '原备注' }
+  const phone = { id: 11, status: 'sold', checkout_order_id: 71, current_sale_id: 33, is_new: 1, store_id: 5, remarks: '原备注' }
   const sale = { id: 33 }
   const connection = {
     async beginTransaction() { events.push('开始') },
@@ -154,6 +154,12 @@ test('共同单按字段更正设备资料和备注，校验权限并原子保�
   let failWrite = false
   let orderId = 71
   const service = new PhoneUpdateService({
+    correction: {
+      async lock() { return { header: { customer_id: 9 }, target: { sale_id: 33, phone_sale_type: 'retail' } } },
+      async correct(_connection, _order, _phone, changes) {
+        if (changes.sale_price !== undefined) throw Object.assign(new Error('收款记录不匹配'), { status: 409 })
+      }
+    },
     access: { async authorize(actor, current, action, changes) {
       assert.equal(actor, user)
       assert.equal(action, 'edit')
@@ -180,8 +186,11 @@ test('共同单按字段更正设备资料和备注，校验权限并原子保�
     '开始', ['销售', ['remarks = ?', 'updated_at = NOW()'], ['已核对贴膜'], sale.id],
     ['设备', ['color_id = ?', 'remarks = ?'], [4, '已核对贴膜'], phone.id], '提交'
   ])
-  await assert.rejects(save({ remarks: '改备注', sale_price: 5 }), { status: 409 })
-  assert.deepEqual(events.splice(0), ['开始', '回滚'])
+  await assert.rejects(save({ remarks: '改备注', sale_price: 5 }), /收款记录不匹配/)
+  assert.deepEqual(events.splice(0), ['开始', ['销售', ['remarks = ?', 'updated_at = NOW()'], ['改备注'], sale.id],
+    ['设备', ['remarks = ?'], ['改备注'], phone.id], '回滚'])
+  for (const key of ['inventory_operator_id', 'purchase_operator_id']) await assert.rejects(save({ [key]: 8 }), { status: 403 })
+  await assert.rejects(service.update({ params: { id: 11 }, query: { sale_id: 32 }, user, body: { sale_price: 10 } }), { status: 409 })
   deny = true
   await assert.rejects(save({ remarks: '' }), { status: 403 })
   assert.deepEqual(events.splice(0), [])

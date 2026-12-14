@@ -418,16 +418,39 @@ test('库存替代列表、详情、删除、汇总均传递当前身份，外�
 test('综合查询列表、详情、导出使用同一脱敏入口，字段读取故障不生成导出', async () => {
   const Controller = require('../src/controllers/query.controller')
   const source = require('../src/services/data-masking.service')
-  const original = { id: 1, purchase_cost: 300, '基本信息': { purchase_cost: 300 } }
+  const original = {
+    id: 1, purchase_cost: 300, '基本信息': { purchase_cost: 300 },
+    basic_info: { brand_id: 8, brand: '某品牌', remarks: '原备注', model: '保留型号' },
+    operator_info: { operator_id: 8, sale_operator_id: 8, sale_operator_name: '销售员', purchase_operator_name: '入库员',
+      inventory_operator_id: 3, inventory_operator_name: '入库员' },
+    price_info: { purchase_cost: 300, sale_price: 500, sales_record_price: 500, wholesale_price: 400, retail_price: 600 },
+    sale_info: { payment_method: 'mobile', payment_channel: 'wechat', sale_remarks: '销售备注' },
+    time_info: { sale_time: new Date('2026-12-01T00:00:00Z') }
+  }
   let fail = false
   let exports = 0
   const masking = {
-    async maskDataList(data, id, module) {
+    async getUserFieldPermissions(id, module, options) {
       assert.equal(id, 7); assert.equal(module, 'query_queryview')
+      assert.equal(options.strict, true)
       if (fail) throw new Error('字段读取故障')
-      return source.filterSensitiveFields(data, { hiddenFields: ['basic_info.purchase_cost'] })
+      return { hiddenFields: ['basic_info.purchase_cost', 'basic_info.sale_price', 'other_info.remarks', 'basic_info.brand',
+        'operator_info.sale_operator', 'operator_info.inventory_operator', 'sale_info.payment_channel'] }
     },
-    async maskDataItem(item, id, module) { return (await this.maskDataList([item], id, module))[0] }
+    filterSensitiveFields: source.filterSensitiveFields.bind(source)
+  }
+  const verify = data => {
+    assert.equal(data.purchase_cost, null)
+    assert.equal(data['基本信息'].purchase_cost, null)
+    assert.equal(data.basic_info.brand_id, null)
+    assert.equal(data.basic_info.remarks, null)
+    assert.equal(data.basic_info.model, '保留型号')
+    assert.ok(Object.values(data.price_info).every(value => value === null))
+    assert.ok(Object.values(data.operator_info).every(value => value === null))
+    assert.equal(data.sale_info.payment_method, 'mobile')
+    assert.equal(data.sale_info.payment_channel, null)
+    assert.equal(data.sale_info.sale_remarks, null)
+    assert.deepEqual(data.time_info.sale_time, original.time_info.sale_time)
   }
   const controller = new Controller({ masking, service: {
     async validateQueryFilters() {},
@@ -435,7 +458,7 @@ test('综合查询列表、详情、导出使用同一脱敏入口，字段读�
       assert.equal(store, null); assert.deepEqual(stores, [1, 2]); assert.equal(all, false)
       return { message: '查询成功', data: [structuredClone(original)], pagination: { total: 1, page: 1, page_size: 10 } }
     },
-    buildExcelExport(data) { exports++; assert.equal(data[0].purchase_cost, null); return { filename: 'test.xlsx', mimeType: 'test', total: 1, buffer: Buffer.from('isolated') } }
+    buildExcelExport(data) { exports++; verify(data[0]); return { filename: 'test.xlsx', mimeType: 'test', total: 1, buffer: Buffer.from('isolated') } }
   } })
   const req = { user: actor('query:view'), query: {}, params: { id: 1 } }
   for (const method of ['getComprehensiveQuery', 'getPhoneDetail', 'exportToExcel']) {
@@ -443,8 +466,7 @@ test('综合查询列表、详情、导出使用同一脱敏入口，字段读�
     await controller[method](req, res)
     if (method !== 'exportToExcel') {
       const data = Array.isArray(res.body.data) ? res.body.data[0] : res.body.data
-      assert.equal(data.purchase_cost, null)
-      assert.equal(data['基本信息'].purchase_cost, null)
+      verify(data)
     }
   }
   fail = true
@@ -505,4 +527,40 @@ test('综合查询按字段权限分别遮蔽手机概览，调货和划拨由�
       assert.equal(res.body.data[key], keys.includes(key) ? null : value, `${field} 对 ${key} 的可见性`)
     }
   }
+})
+
+
+test('综合查询逐字段执行隐藏、只读和显式编辑范围，付款方式、渠道与售价各自独立', async () => {
+  const permissions = { hiddenFields: [], readonlyFields: [], editableFields: [] }
+  const FieldAccessService = require('../src/services/field-access.service')
+  const access = new PhoneMutationAccessService({ permissionCheck: check, fields: moduleKey =>
+    new FieldAccessService({ moduleKey, masking: { async getUserFieldPermissions() { return permissions } } }) })
+  const user = actor('query_queryview:edit')
+  const save = body => access.authorize(user, { store_id: 1, status: 'sold', checkout_order_id: 17 }, 'edit', body, ['query'])
+  const fields = {
+    brand_id: 'basic_info.brand', model_id: 'basic_info.model', color_id: 'basic_info.color', memory_id: 'basic_info.memory',
+    imei: 'basic_info.imei', serial_number: 'basic_info.serial_number', condition: 'basic_info.is_new', status: 'basic_info.status',
+    purchase_cost: 'basic_info.purchase_cost', sale_price: 'basic_info.sale_price', supplier_id: 'supplier_info.supplier_name',
+    store_id: 'store_info.store_name', sale_operator_id: 'operator_info.sale_operator', remarks: 'other_info.remarks',
+    customer_name: 'customer_info.customer_name', customer_id: 'customer_info.customer_name', customer_phone: 'customer_info.customer_phone',
+    apple_id: 'customer_info.apple_id', inventory_time: 'time_info.inventory_time', sale_time: 'time_info.sale_time',
+    payment_method: 'sale_info.payment_method', payment_channel: 'sale_info.payment_channel'
+  }
+  for (const [key, field] of Object.entries(fields)) {
+    const body = { [key]: 1 }
+    permissions.editableFields = [field]
+    permissions.hiddenFields = [field]
+    await assert.rejects(save(body), { code: 'FIELD_PERMISSION_DENIED' })
+    permissions.hiddenFields = []
+    permissions.readonlyFields = [field]
+    await assert.rejects(save(body), { code: 'FIELD_PERMISSION_DENIED' })
+    permissions.readonlyFields = []
+    await save(body)
+    permissions.editableFields = []
+    await assert.rejects(save(body), { code: 'FIELD_PERMISSION_DENIED' })
+  }
+  permissions.editableFields = ['sale_info.payment_channel']
+  await save({ payment_channel: 'wechat' })
+  await assert.rejects(save({ payment_method: 'cash' }), { code: 'FIELD_PERMISSION_DENIED' })
+  await assert.rejects(save({ sale_price: 500 }), { code: 'FIELD_PERMISSION_DENIED' })
 })

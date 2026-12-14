@@ -22,7 +22,7 @@
 - [空状态](empty-state-standard.md)
 - [全局加载](global-loading-standard.md) — 区块默认全宽，区域覆盖层铺满当前宽高，手机提示文字统一单行省略
 - [字段一致性](field-consistency-standards.md)
-- [表单控件](form-control-standards.md) — 手机短字段两列、长字段整行及公共地区布局；公共金额输入、按字段语义防脏数据、中文输入法/粘贴及前后端校验验收；实现缺口见 T23
+- [表单控件](form-control-standards.md) — 选择框与下拉面板对齐、手机短字段两列、长字段整行及公共地区布局，公共金额输入、按字段语义防脏数据、中文输入法/粘贴及前后端校验验收，实现缺口见 T23
 - [最新请求处理](latest-request-standard.md)
 - [菜单图标管理](menu-icon-management-standard.md)
 - [后台导航与面包屑视觉](navigation-standards.md) — 含首页可配置快捷方式、全站页面目录、按页面分组的功能目录及受控跳转

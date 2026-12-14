@@ -511,13 +511,14 @@
                 <div class="daily-device-bulk-price">
                   <AmountInput
                     v-model="bulkDailySalePrice"
+                    :disabled="!canEditRentalField('sale_price')"
                     :min="0"
                     placeholder="统一价格"
                   />
                   <el-button
                     plain
                     type="primary"
-                    :disabled="Number(bulkDailySalePrice) <= 0"
+                    :disabled="!canEditRentalField('sale_price') || Number(bulkDailySalePrice) <= 0"
                     @click="applyBulkDailySalePrice"
                   >
                     应用到全部
@@ -534,6 +535,7 @@
                 </div>
                 <AmountInput
                   v-model="dailySalePrices[device.id]"
+                  :disabled="!canEditRentalField('sale_price')"
                   :min="0"
                   placeholder="销售价格"
                 />
@@ -547,6 +549,7 @@
                 <span class="contract-mode-label">合同类型</span>
                 <el-radio-group
                   v-model="form.billing_mode"
+                  :disabled="Boolean(editingId) || !canEditRentalField('billing_mode')"
                   class="tf-state-selector"
                   @change="handleBillingModeSelection"
                 >
@@ -565,6 +568,7 @@
               >
                 <AmountInput
                   v-model="form.sale_price"
+                  :disabled="!canEditRentalField('sale_price')"
                   :min="0"
                 />
               </el-form-item>
@@ -574,6 +578,7 @@
               >
                 <AmountInput
                   v-model="form.purchase_cost"
+                  :disabled="!canEditRentalField('purchase_cost')"
                   :min="0"
                 />
               </el-form-item>
@@ -583,6 +588,7 @@
               >
                 <AmountInput
                   v-model="form.unit_price"
+                  :disabled="!canEditRentalField('unit_price')"
                   :min="0"
                 />
               </el-form-item>
@@ -592,6 +598,7 @@
               >
                 <AmountInput
                   v-model="form.down_payment"
+                  :disabled="!canEditRentalField('down_payment')"
                   :min="0"
                   :max="form.sale_price ?? undefined"
                 />
@@ -602,6 +609,7 @@
               >
                 <AmountInput
                   v-model="form.monthly_rent"
+                  :disabled="!canEditRentalField('monthly_rent')"
                   :min="0"
                 />
               </el-form-item>
@@ -609,7 +617,10 @@
                 v-if="form.billing_mode !== 'daily' && canViewRentalField('term_months')"
                 label="分期期数"
               >
-                <el-select v-model="form.term_months">
+                <el-select
+                  v-model="form.term_months"
+                  :disabled="!canEditRentalField('term_months')"
+                >
                   <el-option
                     v-for="month in 12"
                     :key="month"
@@ -626,7 +637,7 @@
                   v-model="form.start_date"
                   type="date"
                   :value-format="TIME_FORMATS.DATE"
-                  :disabled="Boolean(editingId)"
+                  :disabled="Boolean(editingId) || !canEditRentalField('start_date')"
                 />
               </el-form-item>
               <el-form-item
@@ -635,6 +646,7 @@
               >
                 <AmountInput
                   v-model="form.deposit"
+                  :disabled="!canEditRentalField('deposit')"
                   :min="0"
                 />
               </el-form-item>
@@ -644,7 +656,7 @@
               >
                 <el-switch
                   v-model="form.monitoring_lock"
-                  :disabled="form.billing_mode !== 'daily'"
+                  :disabled="!canEditRentalField('monitoring_lock') || form.billing_mode !== 'daily'"
                   inline-prompt
                   active-text="安装"
                   inactive-text="不装"
@@ -658,6 +670,7 @@
             >
               <el-input
                 v-model="form.remarks"
+                :disabled="!canEditRentalField('remarks')"
                 class="tf-textarea"
                 type="textarea"
                 :rows="2"
@@ -707,7 +720,7 @@
                   v-model="form.start_date"
                   type="date"
                   :value-format="TIME_FORMATS.DATE"
-                  :disabled="Boolean(editingId)"
+                  :disabled="Boolean(editingId) || !canEditRentalField('start_date')"
                 />
               </el-form-item>
               <el-form-item
@@ -716,6 +729,7 @@
               >
                 <el-select
                   v-model="form.sale_store_id"
+                  :disabled="!canEditRentalField('sale_store_name')"
                   filterable
                   clearable
                   placeholder="选择销售店铺"
@@ -734,6 +748,7 @@
               >
                 <el-select
                   v-model="form.sale_operator_id"
+                  :disabled="!canEditRentalField('sale_operator_name')"
                   filterable
                   remote
                   reserve-keyword
@@ -756,6 +771,7 @@
               >
                 <PaymentMethodSelect
                   v-model="form.sale_payment_method"
+                  :disabled="!canEditRentalField('sale_payment_method')"
                   variant="rental"
                   placeholder="选择支付方式"
                 />
@@ -766,6 +782,7 @@
               >
                 <PaymentChannelSelect
                   v-model="form.sale_payment_channel"
+                  :disabled="!canEditRentalField('sale_payment_channel')"
                   :payment-method="form.sale_payment_method"
                   clearable
                   placeholder="选择支付渠道"
@@ -778,6 +795,7 @@
               >
                 <el-input
                   v-model="form.sale_remarks"
+                  :disabled="!canEditRentalField('sale_remarks')"
                   maxlength="500"
                 />
               </el-form-item>
@@ -1165,6 +1183,7 @@ import { buildRentalPayload } from './rental-payload'
 import type { RentalFormState, RentalPayload } from './rental-payload'
 import {
   canViewRentalField,
+  canEditRentalField,
   pickVisibleRentalFields,
   type RentalFieldName
 } from './rental-field-permissions'
@@ -1256,7 +1275,6 @@ const rentalPayloadFieldMapEntries: Array<[keyof RentalPayload, RentalFieldName]
   ['deposit', 'deposit'],
   ['remarks', 'remarks']
 ]
-const rentalPayloadFieldMap = Object.fromEntries(rentalPayloadFieldMapEntries) as Partial<Record<keyof RentalPayload, RentalFieldName>>
 const showCustomerColumn = computed(() => canViewRentalField('customer_name') || canViewRentalField('customer_phone'))
 const showCustomerSelector = computed(() => showCustomerColumn.value)
 const showCustomerProfileFields = computed(() => ['customer_name', 'customer_phone', 'customer_id_card'].some(field => canViewRentalField(field as RentalFieldName)))
@@ -1280,19 +1298,19 @@ const showSalesForm = computed(() => [
 const canCreateRentalBase = computed(() => (
   showCustomerSelector.value &&
   showDeviceSelector.value &&
-  canViewRentalField('billing_mode') &&
-  canViewRentalField('start_date') &&
-  canViewRentalField('sale_price')
+  canEditRentalField('billing_mode') &&
+  canEditRentalField('start_date') &&
+  canEditRentalField('sale_price')
 ))
 const canSubmitRental = computed(() => {
   if (editingId.value) {
-    return rentalPayloadFieldMapEntries.some(([, field]) => canViewRentalField(field))
+    return rentalPayloadFieldMapEntries.some(([, field]) => !['billing_mode', 'start_date'].includes(field) && canEditRentalField(field))
   }
   if (!canCreateRentalBase.value) return false
   return form.billing_mode === 'daily'
-    ? canViewRentalField('unit_price')
+    ? canEditRentalField('unit_price')
     : ['down_payment', 'monthly_rent', 'term_months', 'sale_store_name', 'sale_operator_name', 'sale_payment_method']
-      .every(field => canViewRentalField(field as RentalFieldName))
+      .every(field => canEditRentalField(field as RentalFieldName))
 })
 
 const summary = computed(() => ({
@@ -1419,15 +1437,16 @@ async function saveRental(){
     if(!editingId.value)await persistCustomer()
     if(editingId.value){
       const rawPayload=pendingPayloads[0]
-      const payload=pickVisibleRentalFields(rawPayload,rentalPayloadFieldMap)
+      const payload=fieldPermissions.pickEditableFields('rentals', rawPayload)
       delete payload.customer_id
       delete payload.phone_id
       delete payload.start_date
+      delete payload.billing_mode
       await unifiedApi.put(`/rentals/${editingId.value}`,payload)
     }else{
       for(const rawPayload of pendingPayloads){
         const phoneId=rawPayload.phone_id
-        const payload={ ...pickVisibleRentalFields(rawPayload,rentalPayloadFieldMap),customer_id:Number(form.customer_id),phone_id:phoneId }
+        const payload={ ...fieldPermissions.pickEditableFields('rentals', rawPayload),customer_id:Number(form.customer_id),phone_id:phoneId }
         await unifiedApi.post('/rentals',payload)
       }
     }

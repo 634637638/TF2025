@@ -123,6 +123,15 @@ if (!/--input-height-default\s*:\s*30px\s*;/.test(variablesSource)
   findings.push('普通表单控件在 PC、移动端和超窄屏的全局高度令牌必须统一为 30px')
 }
 
+// 普通选择框的面板宽度由 Element Plus 跟随触发控件测量，日期面板单独处理。
+for (const [, selectors, body] of globalStylesSource.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+  if (!/(?:^|[;\s])(?:min-)?width\s*:/.test(body)) continue
+  if (selectors.split(',').some(selector =>
+    /(?:\.el-select__popper|\.el-select-dropdown|\.tf2025-form-popper(?:\.el-popper)?)\s*$/.test(selector))) {
+    findings.push('公共选择面板不得覆盖选择框实测宽度，日期面板宽度规则请限定到 el-picker__popper')
+  }
+}
+
 // 下拉选项的包围效果只在公共样式维护，禁用选项不得出现交互外圈。
 const dropdownOptionRule = globalStylesSource.match(/\.el-select-dropdown\s+\.el-select-dropdown__item:not\(\.is-disabled\):is\(:hover,\s*\.is-hovering\),\s*\.customer-search-dropdown\s+\.el-button\.customer-search-dropdown__item:not\(:disabled\):is\(:hover,\s*:focus-visible\)\s*\{([^{}]*)\}/)
 if (!dropdownOptionRule

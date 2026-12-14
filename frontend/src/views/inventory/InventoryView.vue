@@ -245,6 +245,7 @@ const inventoryFieldMap: Record<string, string> = {
   supplier_name: 'supplier_info.supplier_name',
   supplier_id: 'supplier_info.supplier_name',
   store_id: 'store_info.store_name',
+  phone_id: 'basic.phone_id',
   brand_id: 'basic.brand',
   model_id: 'basic.model',
   color_id: 'basic.color',

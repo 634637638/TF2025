@@ -1,3 +1,27 @@
+import assert from 'node:assert/strict'
+
+export async function checkSelectLayout(page, trigger, label) {
+  const listId = await trigger.$eval('input[aria-controls]', input => input.getAttribute('aria-controls'))
+  await page.waitForSelector(`#${listId} .el-select-dropdown__item`, { visible: true })
+  const layout = await trigger.evaluate(async (element, id) => {
+    const list = document.getElementById(id)
+    const panel = list.closest('.el-popper')
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+    await Promise.allSettled(panel.getAnimations().map(animation => animation.finished))
+    const rect = panel.getBoundingClientRect()
+    const box = element.getBoundingClientRect()
+    const items = [...list.querySelectorAll('.el-select-dropdown__item')]
+    return {
+      aligned: Math.abs(rect.left - box.left) <= 1 && Math.abs(rect.right - box.right) <= 1,
+      inside: rect.left >= -1 && rect.right <= innerWidth + 1,
+      fits: items.every(item => item.scrollWidth <= item.clientWidth + 1 && item.scrollHeight <= item.clientHeight + 1),
+      heights: items.map(item => item.clientHeight)
+    }
+  }, listId)
+  assert.ok(layout.aligned && layout.inside && layout.fits, `${label}下拉面板应与选择框对齐且无裁切 ${JSON.stringify(layout)}`)
+  return { listId, heights: layout.heights }
+}
+
 // 正式公共交互回归：真实组件、真实页面片段，仅在隔离宿主中保存内存状态。
 export const overlayEntry = `
 import {createApp,h,reactive,nextTick,withDirectives} from 'vue';
@@ -18,6 +42,9 @@ import SalesSave from '/__quote-save-sales.js';
 import RoleFormDialog from '/src/views/permissions/page/RoleFormDialog.vue';
 import StoreBindingDialog from '/src/views/permissions/page/StoreBindingDialog.vue';
 import {vTFLoading} from '/src/directives/index.ts';
+import GlobalLoading from '/src/components/GlobalLoading.vue';
+import {useLoadingStore} from '/src/stores/loading.ts';
+import {GLOBAL_LOADING_SHOW_DELAY_MS} from '/src/constants/loading.ts';
 import {normalizeSafariPhoneViewportMeta,applyDeviceRootClass} from '/src/utils/device-detection.ts';
 import 'element-plus/dist/index.css';
 import '/src/styles.scss';
@@ -56,6 +83,7 @@ const app=createApp({setup(){
     ]):null,
     state.view==='section-loading'?h(ElForm,{class:'tf-dialog-form fixture-loading-form',labelPosition:'top',style:{width:state.narrowRegion?'min(100%, 200px)':'100%'}},()=>h(ElFormItem,{label:'选择商品'},()=>h(SectionLoading,{text:state.loadingText,size:state.sectionSize}))):null,
     state.view==='loading-overlay'?h(LoadingOverlay,{class:'fixture-loading-overlay',loading:true,text:state.loadingText,style:{height:'240px',width:state.narrowRegion?'min(100%, 200px)':'100%'}},()=>h('p','已有商品数据')):null,
+    state.view==='global-loading'?h(GlobalLoading,{size:state.sectionSize}):null,
     state.view==='dialog'?h(MobileDialog,{modelValue:state.base,'onUpdate:modelValue':value=>state.base=value,title:'公共明细测试',dialogClass:'fixture-base',width:'800px'},()=>[h(ElForm,{class:'tf-dialog-form'},()=>h(ElFormItem,{label:'表单标签'},()=>h(ElInput,{modelValue:'测试内容'}))),...Array.from({length:30},(_,i)=>h('p','长内容 '+i))]):null,
     state.view==='dialog'?h(MobileDialog,{modelValue:state.child,'onUpdate:modelValue':value=>state.child=value,title:'嵌套测试',dialogClass:'fixture-child'},()=>h('p','上层内容')):null,
     state.view==='name'?h(CustomerNameLockInput,{modelValue:state.name,selected:true,onUnlock:promptName}):null,
@@ -82,12 +110,18 @@ const clickable=(element,label)=>{const r=boundary(element,label),top=document.e
 const setInput=(input,value)=>{input.value=value;input.dispatchEvent(new Event('input',{bubbles:true}))};
 const messageButton=label=>[...one('.el-message-box').querySelectorAll('button')].find(button=>button.textContent.trim()===label);
 const escape=()=>document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',code:'Escape',bubbles:true,cancelable:true}));
+const checkLoadingScale=(label,icon,size)=>{
+  const textStyle=getComputedStyle(label),ringStyle=getComputedStyle(icon);
+  check(textStyle.fontSize==='12px','公共加载提示字号未统一为12px');
+  check(ringStyle.width===size+'px'&&ringStyle.height===size+'px'&&ringStyle.borderTopWidth==='2px','加载圆环尺寸或线宽与12px文字不匹配');
+};
 // 合成触摸事件验证真实组件的手势分支，不冒充物理手指或系统输入法。
 const touch=(target,type,points,changed=points)=>{const event=new Event(type,{bubbles:true,cancelable:true});Object.defineProperties(event,{touches:{value:points.map(([clientX,clientY])=>({clientX,clientY}))},changedTouches:{value:changed.map(([clientX,clientY])=>({clientX,clientY}))}});target.dispatchEvent(event)};
 const unlock=()=>document.querySelector('.customer-name-lock-input input').dispatchEvent(new MouseEvent('dblclick',{bubbles:true}));
 const checkLoadingLayout=(region,singleLine)=>{
   const spinner=region.querySelector('.tf2025-loading-spinner'),text=spinner.querySelector('span'),icon=spinner.querySelector('.tf2025-loading-spinner__icon');
   const host=boundary(region,'加载区域'),box=spinner.getBoundingClientRect(),label=text.getBoundingClientRect(),ring=icon.getBoundingClientRect();
+  checkLoadingScale(text,icon,16);
   const availableWidth=region.clientWidth,availableLeft=host.left+region.clientLeft,availableHeight=region.clientHeight,availableTop=host.top+region.clientTop;
   check(Math.abs(box.width-availableWidth)<1&&Math.abs(box.left-availableLeft)<1&&Math.abs(box.height-availableHeight)<1&&Math.abs(box.top-availableTop)<1,'区域加载提示未铺满当前宽高 '+JSON.stringify({region:region.className,host:{width:availableWidth,height:availableHeight},box:{width:box.width,height:box.height}}));
   const feedback=text.parentElement.getBoundingClientRect();
@@ -117,7 +151,7 @@ const runLoadingLayoutCase=async()=>{
       state.loadingText=text;await nextTick();checkLoadingLayout(one(view==='table'?'.fixture-table':'.fixture-loading-region'),false);
     }
     if(view==='loading-region'){
-      state.narrowRegion=true;state.loadingText='正在刷新客户贴膜记录...';await nextTick();checkLoadingLayout(one('.fixture-loading-region'),false);
+      state.narrowRegion=true;state.loadingText='正在刷新客户贴膜记录...';await nextTick();checkLoadingLayout(one('.fixture-loading-region'),true);
     }
     state.tableLoading=false;await settle();check(!one('.tf2025-loading-spinner'),'切换文案后加载提示未清理');
   }
@@ -165,6 +199,7 @@ const runTableLoadingCase=async(theme)=>{
         state.loadingText=text;await nextTick();
         const content=one('.fixture-loading-form .el-form-item__content'),section=one('.fixture-loading-form .section-loading'),label=section.querySelector('.inline-loading__text'),icon=section.querySelector('.inline-loading__spinner');
         const host=content.getBoundingClientRect(),box=section.getBoundingClientRect(),copy=label.getBoundingClientRect(),ring=icon.getBoundingClientRect();
+        checkLoadingScale(label,icon,{compact:14,normal:16,large:18}[size]);
         check(Math.abs(box.width-host.width)<1&&Math.abs(box.left-host.left)<1,'区块加载未铺满表单可用宽度 '+JSON.stringify({size,narrow,host:host.width,section:box.width}));
         check(copy.left>=box.left&&copy.right<=box.right+1,'区块加载文字溢出');
         check(label.title===text,'区块加载没有保留完整文案');
@@ -179,10 +214,25 @@ const runTableLoadingCase=async(theme)=>{
     state.narrowRegion=narrow;await nextTick();
     const host=one('.fixture-loading-overlay').getBoundingClientRect(),cover=one('.loading-overlay-region__cover').getBoundingClientRect(),section=one('.loading-overlay-region__cover .section-loading').getBoundingClientRect();
     check([cover,section].every(box=>Math.abs(box.width-host.width)<1&&Math.abs(box.height-host.height)<1&&Math.abs(box.left-host.left)<1&&Math.abs(box.top-host.top)<1),'公共覆盖层的背景或反馈未铺满当前宽高');
+    checkLoadingScale(one('.loading-overlay-region__cover .inline-loading__text'),one('.loading-overlay-region__cover .inline-loading__spinner'),16);
   }
+  state.view='global-loading';state.sectionSize='medium';await settle();
+  const store=useLoadingStore();store.startLoading('正在加载编辑数据，请稍候核对设备资料。'.repeat(6),'fixture-global');
+  try{
+    await pause(GLOBAL_LOADING_SHOW_DELAY_MS);await settle();
+    for(const size of ['small','medium','large']){
+      state.sectionSize=size;await nextTick();
+      const title=one('.loading-title'),subtitle=one('.loading-subtitle'),icon=one('.global-loading .inline-loading__spinner'),frame=one('.global-loading-ring');
+      checkLoadingScale(title,icon,{small:14,medium:16,large:18}[size]);
+      check(getComputedStyle(subtitle).fontSize==='12px','全屏加载副标题字号未统一为12px');
+      check(getComputedStyle(frame).width===({small:36,medium:40,large:44}[size])+'px','全屏装饰外圈未按比例缩小');
+      boundary(one('.loading-content'),'全屏加载卡片');
+      check(document.documentElement.scrollWidth<=document.documentElement.clientWidth+1,'全屏加载导致横向溢出');
+    }
+  }finally{store.stopLoading('fixture-global')}
   state.narrowRegion=false;state.loadingText='正在刷新设备查询结果...';
   state.view='dialog';await settle();
-  return {theme,case:'表格等待互斥、弹窗长列表滚动、区域背景及反馈铺满宽高、区块全宽、手机单行省略及圆环边界'};
+  return {theme,case:'表格等待互斥、弹窗长列表滚动、区域背景及反馈铺满宽高、区块全宽、手机单行省略、12px字号及配套圆环尺寸'};
 };
 window.runLoadingSmoke=async()=>({ok:true,results:[await runTableLoadingCase('light'),await runTableLoadingCase('dark')],width:innerWidth,height:innerHeight,standalone:matchMedia('(display-mode: standalone)').matches,userAgent:navigator.userAgent});
 window.runInputSmoke=async()=>{

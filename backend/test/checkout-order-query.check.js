@@ -270,3 +270,118 @@ test('商品销售与订单明细BIGINT按安全整数读取，不被手机INT�
   await assert.rejects(serviceFor(data).originalOrder(actor, '9007199254740992', 'goods'), { statusCode: 400 })
   await assert.rejects(serviceFor(data).originalOrder(actor, '3000000003', 'phone'), { statusCode: 400 })
 })
+
+const correctionFixture = () => {
+  const Correction = require('../src/services/checkout-phone-correction.service')
+  const { header, items } = fixture()
+  const [target, goods, gift] = items
+  Object.assign(header, { payment_status: 'paid', payment_method: 'cash', payment_channel: null,
+    checkout_result: { order_id: 10, points_earned: 20 }, points_config_snapshot: { enabled: true },
+    total_amount: 220, final_amount: 215, paid_amount: 215, points_awarded: 20 })
+  Object.assign(target, { phone_sale_type: 'retail', sale_points: 10, purchase_cost: 60, sale_cost: 60,
+    phone_sale_time: header.sale_time })
+  goods.purchase_cost = 8
+  gift.purchase_cost = 1
+  const second = structuredClone(target)
+  Object.assign(second, { id: 102, sale_id: 82, phone_id: 12, sale_phone_id: 12, phone_sale_no: 'PHONE-B' })
+  second.snapshot.invoice_number = 'PHONE-B'
+  items.push(second)
+  const payments = [{ id: 21, order_id: 81, amount: 100 }, { id: 22, order_id: null, amount: 15 }, { id: 23, order_id: 82, amount: 100 }]
+  for (const payment of payments) Object.assign(payment, { payment_status: 'success', customer_id: 1 })
+  const writes = { payments: [], sales: [], goods: [], points: [], orders: [], items: [] }
+  const repository = {
+    async hasAftersale() { return false },
+    async lockPayments() { return payments },
+    async getPhoneForUpdate() { return { current_sale_id: 82 } },
+    async findDuplicateImei() { return [] },
+    async updatePhone() {},
+    async updateSale(_connection, fields, values, id) {
+      writes.sales.push({ id, ...Object.fromEntries(values.map((value, index) => [fields[index].split(' ')[0], value])) })
+    },
+    async correctPayment(_connection, id, values) { writes.payments.push({ id, amount: values.amount, method: values.payment_method, customer: values.customer_id }) },
+    async correctGoods(_connection, row) { writes.goods.push(row) },
+    async correctFilms() {},
+    async correctItem(_connection, row) { writes.items.push(row.id) },
+    async correctPreorder() {},
+    async correctOrder(_connection, row) { writes.orders.push(row) }
+  }
+  const correction = new Correction({ repository,
+    orders: { async originalOrder(_scope, id, source, _connection, options) {
+      assert.deepEqual([id, source, options.lock], [81, 'phone', true])
+      return { header, items }
+    } },
+    checkout: {
+      async validStore() { return true },
+      async seller() { return { id: 8, name: '新销售员' } },
+      async lockCustomer() { return { id: 2, name: '新客户', phone: '13900000002' } },
+      async phoneSnapshots(_connection, ids) { return ids.map(id => ({ id, store_id: 1, is_new: 1, model_name: '当前名称' })) }
+    },
+    async invoice(type) { return type === 'wholesale' ? 'NEW-PF' : 'NEW-XS' },
+    async reconcile(args) {
+      writes.points.push(args)
+      return { points: args.saleType === 'retail' ? Math.floor(args.salePrice / 10) : 0 }
+    }
+  })
+  const phone = { id: 11, current_sale_id: 81, checkout_order_id: 10, is_new: 1, status: 'sold', purchase_cost: 60 }
+  const save = async (changes, type = 'retail', customer = 1) => {
+    const order = await correction.lock({}, phone, actor)
+    await correction.correct({}, order, phone, changes, type, customer)
+  }
+  return { writes, header, items, payments, save }
+}
+
+test('多机混合单单台改价和成本只调整对应收款与积分，保留另一台、赠品、抵扣及历史型号', async () => {
+  const { writes, header, items, save } = correctionFixture()
+  await save({ sale_price: 125.55, purchase_cost: 65.05 })
+  assert.deepEqual(writes.items, [101])
+  assert.deepEqual(writes.payments, [{ id: 21, amount: 125.55, method: 'cash', customer: 1 }])
+  assert.equal(writes.points[0].saleId, 81)
+  assert.equal(writes.points[0].config, header.points_config_snapshot)
+  assert.equal(writes.sales[0].purchase_cost, 65.05)
+  assert.equal(items[0].snapshot.model_name, '原手机型号')
+  assert.deepEqual([header.total_amount, header.final_amount, header.paid_amount, header.total_cost, header.total_profit,
+    header.points_awarded], [245.55, 240.55, 240.55, 134.05, 106.5, 22])
+  assert.equal(header.checkout_result.points_earned, 22)
+  assert.equal(readCheckoutOrder(header, items).points_used, 500)
+})
+
+test('改销售店铺、人员、日期与支付同步到同单所有交易，保留配件原出库店', async () => {
+  const { save, header, writes, items } = correctionFixture()
+  await save({ store_id: 2, sale_operator_id: 8, sale_time: '2026-11-15', payment_method: 'mobile', payment_channel: 'wechat' })
+  assert.equal(writes.sales.length, 2)
+  assert.equal(writes.goods.length, 2)
+  assert.ok(writes.goods.every(row => row.snapshot.stock_store_id === 1))
+  assert.ok(items.every(row => row.sale_store_id === 2 && row.sale_operator_id === 8))
+  assert.equal(writes.payments.length, 3)
+  assert.ok(writes.payments.every(row => row.method === 'mobile'))
+  assert.equal(writes.points.length, 0)
+  assert.equal(readCheckoutOrder(header, items).items[1].linked_phone_sale_no, 'NEW-XS')
+})
+
+test('批发转销售换号且初始化积分，收款不符或已抵扣时拒绝误写', async () => {
+  const { save, items, header, writes } = correctionFixture()
+  header.points_awarded = 10
+  Object.assign(items[0], { phone_sale_type: 'wholesale', sale_points: 0, points_awarded: 0 })
+  await save({ status: 'sold' })
+  assert.equal(writes.sales[0].invoice_number, 'NEW-XS')
+  assert.equal(writes.points[0].initialize, true)
+  assert.equal(header.points_awarded, 20)
+  const mixed = correctionFixture()
+  await assert.rejects(mixed.save({ customer_id: 2 }, 'retail', 2), /积分抵扣/)
+  mixed.payments[0].amount = 1
+  await assert.rejects(mixed.save({ sale_price: 80 }), /逐笔收款不匹配/)
+  assert.equal(mixed.writes.orders.length, 0)
+  assert.equal(mixed.writes.payments.length, 0)
+})
+
+test('整单换客户时迁移每台手机的积分及原收款归属', async () => {
+  const { save, items, header, payments, writes } = correctionFixture()
+  items.splice(1, 2)
+  payments.splice(1, 1)
+  Object.assign(header, { total_amount: 200, final_amount: 200, paid_amount: 200 })
+  await save({ customer_id: 2 }, 'retail', 2)
+  assert.equal(header.customer_id, 2)
+  assert.deepEqual(writes.points.map(row => [row.saleId, row.customerId]), [[81, 2], [82, 2]])
+  assert.deepEqual(writes.sales.map(row => row.customer_id), [2, 2])
+  assert.deepEqual(writes.payments.map(row => row.customer), [2, 2])
+})

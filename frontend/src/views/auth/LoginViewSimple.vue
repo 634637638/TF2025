@@ -10,13 +10,13 @@
         @submit.prevent="handleLogin"
       >
         <div class="form-group">
-          <label for="username">用户名</label>
+          <label for="username">账户</label>
           <el-input
             id="username"
             v-model="username"
             type="text"
             class="login-input-control"
-            placeholder="请输入用户名"
+            placeholder="请输入账户"
             :disabled="loading || isLocked"
             autocomplete="username"
           />
@@ -171,7 +171,7 @@ onMounted(() => {
 const handleLogin = async () => {
   if (loading.value) return
   if (!username.value || !password.value) {
-    showError('请输入完整的用户名和密码')
+    showError('请输入账户和密码')
     return
   }
 
@@ -248,12 +248,12 @@ const handleLogin = async () => {
 
       if (Number.isFinite(remainingAttempts.value)) {
         if (remainingAttempts.value <= 1) {
-          friendlyMessage = '用户名或密码错误（还有 1 次机会）'
+          friendlyMessage = '账户或密码错误（还有 1 次机会）'
         } else {
-          friendlyMessage = `用户名或密码错误（还有 ${remainingAttempts.value} 次机会）`
+          friendlyMessage = `账户或密码错误（还有 ${remainingAttempts.value} 次机会）`
         }
       } else {
-        friendlyMessage = '用户名或密码错误'
+        friendlyMessage = '账户或密码错误'
       }
     } else if (typeof errorPayload?.message === 'string') {
       // 使用后端返回的友好消息
@@ -263,7 +263,7 @@ const handleLogin = async () => {
       if (backendMessage.includes('禁用') || backendMessage.includes('disabled')) {
         friendlyMessage = '账户角色（工号）已被禁用，请联系管理员'
       } else if (backendMessage.includes('密码') || backendMessage.includes('用户名') || backendMessage.includes('输入验证失败')) {
-        friendlyMessage = '⚠️ 用户名或密码错误'
+        friendlyMessage = '⚠️ 账户或密码错误'
       } else {
         friendlyMessage = backendMessage
       }
@@ -274,7 +274,7 @@ const handleLogin = async () => {
       const errorMsg = getRequestErrorMessage(error, '')
 
       if (errorMsg.includes('401') || errorMsg.includes('Unauthorized')) {
-        friendlyMessage = '密码或账户错误'
+        friendlyMessage = '账户或密码错误'
         cleanupAuthData() // 清理无效认证数据
       } else if (errorMsg.includes('Network Error')) {
         friendlyMessage = '后端服务器连接出错'

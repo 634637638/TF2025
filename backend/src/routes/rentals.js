@@ -55,22 +55,6 @@ const maskRentalItem = async (item, req) => {
 const RENTAL_WRITE_FIELD_IDS = {
   customer_id: ['customer_info.customer_name', 'customer_info.customer_phone'],
   phone_id: RENTAL_DEVICE_FIELD_IDS,
-  billing_mode: 'contract_info.billing_mode',
-  unit_price: 'price_info.unit_price',
-  term_months: 'schedule_info.term_months',
-  sale_price: 'price_info.sale_price',
-  purchase_cost: 'price_info.purchase_cost',
-  down_payment: 'price_info.down_payment',
-  monthly_rent: 'price_info.monthly_rent',
-  sale_store_id: 'sales_info.sale_store_name',
-  sale_operator_id: 'sales_info.sale_operator_name',
-  sale_payment_method: 'sales_info.sale_payment_method',
-  sale_payment_channel: 'sales_info.sale_payment_channel',
-  sale_remarks: 'sales_info.sale_remarks',
-  monitoring_lock: 'status_info.monitoring_lock',
-  start_date: 'time_info.start_date',
-  deposit: 'price_info.deposit',
-  remarks: 'other_info.remarks'
 }
 const CUSTOMER_WRITE_FIELD_IDS = {
   name: 'customer_info.customer_name',
@@ -98,7 +82,10 @@ const rejectHiddenWrites = fieldMap => async (req, res, next) => {
     return next(error)
   }
 }
-const rejectHiddenRentalWriteFields = rejectHiddenWrites(RENTAL_WRITE_FIELD_IDS)
+const rejectHiddenRentalWriteFields = [
+  rejectHiddenWrites(RENTAL_WRITE_FIELD_IDS),
+  require('../middleware/field-access').forModule('rentals').write
+]
 const rejectHiddenCustomerWriteFields = rejectHiddenWrites(CUSTOMER_WRITE_FIELD_IDS)
 const requireVisibleRentalFieldOrAction = (fieldId, action) => async (req, res, next) => {
   try {

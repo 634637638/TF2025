@@ -769,6 +769,8 @@ const fieldIdMap: Record<string, string> = {
   'subsidy_rate': 'price_info.subsidy_rate',
   'subsidy_calc_price': 'price_info.subsidy_calc_price',
   // 时间信息
+  'id': 'basic_info.id',
+  'created_at': 'time_info.created_at',
   'apply_time': 'time_info.apply_time',
   'arrival_time': 'time_info.arrival_time',
   // 状态信息
@@ -811,6 +813,8 @@ const showStatsCards = computed(() => {
 })
 
 const fieldVisibility = computed(() => ({
+  id: canViewField('id'),
+  created_at: canViewField('created_at'),
   store_name: canViewField('store_name'),
   salesman_name: canViewField('salesman_name'),
   sale_time: canViewField('sale_time'),

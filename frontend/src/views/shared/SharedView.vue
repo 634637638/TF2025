@@ -252,6 +252,7 @@
           >
             <el-input
               v-model="form.title"
+              :disabled="!canEditSharedField('title')"
               maxlength="200"
               show-word-limit
               placeholder="清楚描述遇到的问题或经验主题"
@@ -268,6 +269,7 @@
             >
               <el-select
                 v-model="form.category"
+                :disabled="!canEditSharedField('category')"
                 filterable
                 placeholder="选择分类"
               >
@@ -286,6 +288,7 @@
             >
               <el-radio-group
                 v-model="form.visibility"
+                :disabled="!canEditSharedField('visibility')"
                 class="visibility-control tf-state-selector"
               >
                 <el-radio-button value="public">
@@ -308,7 +311,13 @@
               :class="{ 'is-initializing': !editorReady }"
               @pointerdown="requestEditorFocus"
             >
+              <RichContent
+                v-if="!canEditSharedField('content')"
+                class="detail-content"
+                :content="prepareSharedRichContent(form.content)"
+              />
               <RichTextEditor
+                v-else
                 v-model="form.content"
                 :upload-media="uploadInlineMedia"
                 placeholder="请输入文章内容"
@@ -346,7 +355,7 @@
                       @change="uploadInlineDocument"
                     >
                     <el-button
-                      v-if="canViewSharedField('attachments')"
+                      v-if="canEditSharedField('attachments')"
                       text
                       :loading="uploadingFile"
                       @click="fileInputRef?.click()"
@@ -383,7 +392,10 @@
         dialog-class="category-manager-dialog"
         :close-on-click-modal="false"
       >
-        <div class="category-create-row">
+        <div
+          v-if="canEditSharedField('category_name')"
+          class="category-create-row"
+        >
           <el-input
             v-model="newCategoryName"
             maxlength="60"
@@ -463,7 +475,7 @@
                 <template v-else>
                   <el-button
                     class="table-action table-action--edit"
-                    :disabled="row.name === '未分类'"
+                    :disabled="row.name === '未分类' || !canEditSharedField('category_name')"
                     @click.stop="startCategoryEdit(row)"
                   >
                     编辑
@@ -522,7 +534,7 @@
               <el-button
                 v-permission="'shared:manage'"
                 class="table-action table-action--edit"
-                :disabled="row.name === '未分类'"
+                :disabled="row.name === '未分类' || !canEditSharedField('category_name')"
                 @click.stop="startCategoryEdit(row)"
               >
                 编辑
@@ -690,7 +702,7 @@ import { deleteTempFiles } from '@/utils/temp-file-cleaner'
 import { useAuthStore } from '@/stores/auth'
 import { usePagePermissions } from '@/composables/usePagePermissions'
 import { fieldPermissions, shouldShowActionColumn } from '@/composables/useFieldPermissions'
-import { canViewSharedField, pickVisibleSharedFields, type SharedFieldName } from './shared-field-permissions'
+import { canViewSharedField, canEditSharedField, pickVisibleSharedFields, type SharedFieldName } from './shared-field-permissions'
 import { formatDateTime as formatGlobalDateTime } from '@/utils/format'
 import { TIME_FORMATS } from '@/utils/time'
 import type {
@@ -739,14 +751,16 @@ const rules:FormRules = { title:[{ required:true,message:'请输入经验标题'
 const acceptedDocuments = '.pdf,.ofd,.doc,.docx,.xls,.xlsx,.csv,.ppt,.pptx,.wps,.et,.dps,.txt,.md,.rtf,.log,.json,.xml,.zip,.rar,.7z,.tar,.gz,.tgz,.bz2,.epub,.mp3,.wav,.m4a,.aac,.flac'
 const sharedPayloadFieldMap: Partial<Record<keyof SharedPostForm, SharedFieldName>> = { title:'title', content:'content', category:'category', visibility:'visibility', attachments:'attachments' }
 const showPostActionColumn = computed(() => shouldShowActionColumn(canViewSharedField('operations'), [canEdit.value, canDelete.value, canManage.value]))
-const canSavePost = computed(() => Object.values(sharedPayloadFieldMap).some(canViewSharedField) && canViewSharedField('title') && canViewSharedField('content') && canViewSharedField('category'))
+const canSavePost = computed(() => editingId.value
+  ? (['title', 'content', 'category'] as const).some(canEditSharedField) || (canChooseVisibility.value && canEditSharedField('visibility'))
+  : canEditSharedField('title') && canEditSharedField('content') && canEditSharedField('category'))
 
 const currentUserId = computed(() => Number(authStore.user?.id || 0))
 const canChooseVisibility = computed(() => canManage.value && (editingId.value === null || editingAuthorId.value === currentUserId.value))
 const isOwnPost = (post:SharedPost) => Number(post.author_id) === currentUserId.value
 const canEditPost = (post:SharedPost) => canManage.value || (canEdit.value && isOwnPost(post))
 const canDeletePost = (post:SharedPost) => canManage.value || (canDelete.value && isOwnPost(post))
-const canPinPost = (post:SharedPost) => canManage.value && post.visibility === 'public'
+const canPinPost = (post:SharedPost) => canManage.value && canEditSharedField('is_pinned') && post.visibility === 'public'
 const categoryOptions = computed(() => categories.value.map(item => item.name))
 const isImage = (file:SharedAttachment) => file.type.startsWith('image/')
 const isVideo = (file:SharedAttachment) => file.type.startsWith('video/')
@@ -878,6 +892,7 @@ const loadCategories = async () => {
 }
 const openCategoryManager = async () => { cancelCategoryEdit();newCategoryName.value='';categoryManagerVisible.value=true;await loadCategories() }
 const createCategory = async () => {
+  if (!canEditSharedField('category_name')) return
   const name = newCategoryName.value.trim()
   if (!name) { globalNotifications.warning('请输入分类名称'); return }
   categorySaving.value = true
@@ -890,6 +905,7 @@ const createCategory = async () => {
 const startCategoryEdit = (category:SharedCategory) => { editingCategoryId.value=category.id;editingCategoryName.value=category.name }
 const cancelCategoryEdit = () => { editingCategoryId.value=null;editingCategoryName.value='' }
 const saveCategory = async (category:SharedCategory) => {
+  if (!canEditSharedField('category_name')) return
   const name = editingCategoryName.value.trim()
   if (!name) { globalNotifications.warning('请输入分类名称'); return }
   categorySaving.value=true
@@ -910,6 +926,7 @@ const search = () => { pagination.page=1;loadPosts() }
 const resetSearch = () => { keyword.value='';categoryFilter.value='';visibilityFilter.value='';pagination.page=1;loadPosts() }
 const pageChanged = (page:number,size:number) => { pagination.page=page;pagination.page_size=size;loadPosts() }
 const uploadInlineMedia = async (file:File, kind: 'image' | 'video'): Promise<RichTextMediaResult> => {
+  if (!canEditSharedField('attachments') || !canEditSharedField('content')) throw new Error('没有上传附件权限')
   if (file.size > 100 * 1024 * 1024) throw new Error(`${file.name} 超过100MB`)
   if (form.attachments.length + inlineUploaded.value.length >= 10) throw new Error('正文图片和视频最多上传10个')
   try {
@@ -931,6 +948,7 @@ const handleEditorDialogOpened = () => { if(editorFocusPending.value&&editorRead
 const handleEditorCreated = (editor: IDomEditor) => { editorInstance.value=editor; nextTick(()=>{ editorReady.value=true; if(editorFocusPending.value)focusEditor() }) }
 const escapeHtml = (value:string) => value.replace(/[&<>"']/g, char => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[char] || char))
 const uploadInlineDocument = async (event:Event) => {
+  if (!canEditSharedField('attachments') || !canEditSharedField('content')) throw new Error('没有上传附件权限')
   const input = event.target as HTMLInputElement
   const file = input.files?.[0]
   input.value = ''
@@ -1000,14 +1018,14 @@ const openEdit = async (id: number) => {
 
   editingId.value = id
   editingAuthorId.value = Number(post.author_id)
-  form.title = post.title
-  form.content = protectRichTextUrls(post.content)
+  form.title = post.title || ''
+  form.content = protectRichTextUrls(post.content || '')
   form.category = post.category || '未分类'
   form.visibility = post.visibility || 'public'
-  form.attachments = [...post.attachments]
+  form.attachments = [...(post.attachments || [])]
   inlineUploaded.value = []
   originalInlineUrls.value = new Set(
-    post.attachments.filter(file => post.content.includes(file.url)).map(storageUrl).filter(Boolean)
+    form.attachments.filter(file => post.content?.includes(file.url)).map(storageUrl).filter(Boolean)
   )
   detailVisible.value = false
   editorVisible.value = true
@@ -1017,7 +1035,7 @@ const savePost = async () => {
   if (!formRef.value || !canSavePost.value) return
   await formRef.value.validate()
 
-  if (!hasRichContent(form.content)) {
+  if (canEditSharedField('content') && !hasRichContent(form.content)) {
     globalNotifications.error('请输入内容')
     return
   }
@@ -1030,13 +1048,15 @@ const savePost = async () => {
     )
     const retainedInline = inlineUploaded.value.filter(file => storageContent.includes(storageUrl(file)))
     const removedInline = inlineUploaded.value.filter(file => !storageContent.includes(storageUrl(file)))
-    const payload = pickVisibleSharedFields({
+    const payload = fieldPermissions.pickEditableFields('shared', pickVisibleSharedFields({
       ...form,
       content: storageContent,
       visibility: canChooseVisibility.value ? form.visibility : 'public',
       category: form.category.trim(),
       attachments: [...retainedExisting, ...retainedInline].map(persistableAttachment)
-    }, sharedPayloadFieldMap)
+    }, sharedPayloadFieldMap))
+    if (!canChooseVisibility.value) delete payload.visibility
+    if (!canEditSharedField('content')) delete payload.attachments
     const response = editingId.value
       ? await api.put<SharedPost>(`/shared/${editingId.value}`, payload)
       : await api.post<SharedPost>('/shared', payload)

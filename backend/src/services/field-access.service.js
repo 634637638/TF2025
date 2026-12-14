@@ -19,7 +19,7 @@ class FieldAccessService {
 
   maskPayload(value, permissions) {
     if (Array.isArray(value)) return value.map(item => this.maskPayload(item, permissions))
-    if (!value || typeof value !== 'object') return value
+    if (!value || typeof value !== 'object' || value instanceof Date) return value
 
     const masked = Object.fromEntries(Object.entries(value).map(([key, child]) => [
       key, this.maskPayload(child, permissions)

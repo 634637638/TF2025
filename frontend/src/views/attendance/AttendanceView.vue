@@ -993,6 +993,7 @@
                 >
                   <el-date-picker
                     v-model="leaveStartDate"
+                    :disabled="!canEditAttendanceField('attendance_attendanceview', 'record_date')"
                     type="date"
                     placement="top-start"
                     placeholder="开始日期"
@@ -1006,6 +1007,7 @@
                 <el-form-item label="结束日期">
                   <el-date-picker
                     v-model="leaveEndDate"
+                    :disabled="!canEditAttendanceField('attendance_attendanceview', 'record_date')"
                     type="date"
                     placement="top-start"
                     placeholder="结束日期"
@@ -1089,6 +1091,7 @@
                 >
                   <el-date-picker
                     v-model="leaveStartDate"
+                    :disabled="!canEditAttendanceField('attendance_attendanceview', 'record_date')"
                     type="date"
                     placement="top-start"
                     placeholder="开始日期"
@@ -1102,6 +1105,7 @@
                 <el-form-item label="结束日期">
                   <el-date-picker
                     v-model="leaveEndDate"
+                    :disabled="!canEditAttendanceField('attendance_attendanceview', 'record_date')"
                     type="date"
                     placement="top-start"
                     placeholder="结束日期"
@@ -1167,6 +1171,7 @@
               >
                 <el-date-picker
                   v-model="formData.record_date"
+                  :disabled="!canEditAttendanceField('attendance_attendanceview', 'record_date')"
                   type="date"
                   placement="top-start"
                   placeholder="选择加班日期"
@@ -1565,7 +1570,7 @@
               <el-button
                 plain
                 type="success"
-                :disabled="approving"
+                :disabled="approving || !canEditAttendanceField('attendance_attendanceview', 'status')"
                 :loading="approving"
                 @click="handleApproveSubmit"
               >
@@ -2483,8 +2488,7 @@ const createSplitAttendanceRecords = async (
         attendance_batch_id: batchId,
         record_type: 'monthly_leave',
         record_date: group.startDate,
-        monthly_leave_days: group.days,
-        status: 'pending'
+        monthly_leave_days: group.days
       })
     } else {
       await attendanceApi.createAttendanceRecord({
@@ -2494,8 +2498,7 @@ const createSplitAttendanceRecords = async (
         record_date: group.startDate,
         leave_type: '事假',
         leave_days: group.days,
-        leave_reason: `请假 ${group.days} 天，无薪无提成！`,
-        status: 'pending'
+        leave_reason: `请假 ${group.days} 天，无薪无提成！`
       })
     }
   }
@@ -2562,8 +2565,7 @@ const filterSubmitData = (data: AttendanceRecord): AttendanceRecord => {
   const baseData = {
     employee_id: data.employee_id || authStore.user?.id,
     record_type: data.record_type,
-    record_date: data.record_date,
-    status: data.status || 'pending'
+    record_date: data.record_date
   }
 
   switch (data.record_type) {
@@ -2634,6 +2636,16 @@ const handleSubmit = async () => {
 
       // 过滤提交数据，只包含相关字段
       const submitData = filterSubmitData(formData)
+      if (formData.id) {
+        const allowed = fieldPermissions.pickEditableFields('attendance', submitData)
+        for (const key of ['record_type', 'record_date', 'leave_type', 'leave_reason', 'overtime_hours', 'overtime_reason'] as const) {
+          if (!(key in allowed)) delete submitData[key]
+        }
+        if (!('record_date' in allowed)) {
+          delete submitData.leave_days
+          delete submitData.monthly_leave_days
+        }
+      }
 
       if (formData.record_type === 'monthly_leave' && !formData.id) {
         const requestedDays = Number(formData.monthly_leave_days) || 0
@@ -2697,7 +2709,7 @@ const handleApprove = async (row: AttendanceTableRow) => {
 }
 
 const handleApproveSubmit = async () => {
-  if (approving.value) return
+  if (approving.value || !canEditAttendanceField('attendance_attendanceview', 'status')) return
   if (!canApprove.value) {
     handleAttendanceNoPermission('approve')
     return
@@ -2711,7 +2723,7 @@ const handleApproveSubmit = async () => {
     await attendanceApi.approveAttendanceRecord(
       recordId,
       approveForm.status,
-      approveForm.note
+      canEditAttendanceField('attendance_attendanceview', 'approval_note') ? approveForm.note : undefined
     )
     globalNotifications.success(approveForm.status === 'approved' ? '审批通过' : '已拒绝')
     approveDialogVisible.value = false

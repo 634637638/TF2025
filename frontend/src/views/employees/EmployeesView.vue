@@ -339,7 +339,7 @@
                     >
                       编辑
                     </el-button><el-button
-                      v-if="canEdit && isEmployeeActive(row.status)"
+                      v-if="canEdit && canEditField('status') && isEmployeeActive(row.status)"
                       v-permission="'employee:edit'"
                       type="warning"
                       :icon="UserFilled"
@@ -347,7 +347,7 @@
                     >
                       离职
                     </el-button><el-button
-                      v-else-if="canEdit"
+                      v-else-if="canEdit && canEditField('status')"
                       v-permission="'employee:edit'"
                       type="info"
                       :icon="CircleCheck"
@@ -383,14 +383,14 @@
                 >
                   <i class="fas fa-edit" /><span>编辑</span>
                 </el-button><el-button
-                  v-if="canEdit && isEmployeeActive(row.status)"
+                  v-if="canEdit && canEditField('status') && isEmployeeActive(row.status)"
                   v-permission="'employee:edit'"
                   type="warning"
                   @click.stop="runMobileDetailAction(() => toggleStatus(row))"
                 >
                   <i class="fas fa-user-slash" /><span>离职</span>
                 </el-button><el-button
-                  v-else-if="canEdit"
+                  v-else-if="canEdit && canEditField('status')"
                   v-permission="'employee:edit'"
                   type="info"
                   @click.stop="runMobileDetailAction(() => toggleStatus(row))"
@@ -1462,13 +1462,13 @@ const saveEmployee = async () => {
     if (showAddModal.value) {
       // 新增员工必须有密码
       data.password = employeeForm.value.password
-      response = await unifiedApi.post('/employees', data)
+      response = await unifiedApi.post('/employees', { ...fieldPermissions.pickEditableFields('employees', data), ...(data.password ? { password: data.password } : {}) })
     } else {
       // 编辑员工，如果填写了密码则更新密码
       if (employeeForm.value.password) {
         data.password = employeeForm.value.password
       }
-      response = await unifiedApi.put(`/employees/${selectedEmployee.value?.id}`, data)
+      response = await unifiedApi.put(`/employees/${selectedEmployee.value?.id}`, { ...fieldPermissions.pickEditableFields('employees', data), ...(data.password ? { password: data.password } : {}) })
     }
 
     // 检查是否需要重新登录（密码修改后）
@@ -1599,7 +1599,7 @@ const generateSecurePassword = () => {
 
 
 const toggleStatus = async (employee: Employee) => {
-  if (!canEdit.value) {
+  if (!canEdit.value || !canEditField('status')) {
     error('权限不足：您没有修改员工状态的权限')
     return
   }

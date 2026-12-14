@@ -1,5 +1,7 @@
 'use strict'
 
+const { prepareReferenceUpdate } = require('../utils/reference-options')
+
 const BaseRepository = require('./base.repository')
 const STORE_PUBLIC_COLUMNS = 's.id, s.name, s.location, s.phone, s.manager_id, s.status, s.sort_order, s.created_at, s.updated_at'
 
@@ -70,7 +72,9 @@ class StoreRepository extends BaseRepository {
   }
 
   async updateManagementStore(values) {
-    const [result] = await this.executePrepared('UPDATE stores SET name = ?, location = ?, phone = ?, manager_id = ?, status = ?, sort_order = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?', values)
+    const { assignments, params } = prepareReferenceUpdate(['name', 'location', 'phone', 'manager_id', 'status', 'sort_order'], values)
+    const [result] = await this.executePrepared('UPDATE stores SET ' + assignments + ', updated_at = CURRENT_TIMESTAMP WHERE id = ?',
+      [...params, values.at(-1)])
     return result.affectedRows
   }
 

@@ -167,3 +167,59 @@ test('商品字段配置损坏或读取故障时失败关闭，不能回退为�
     await assert.rejects(masking.getUserFieldPermissions(7, 'query_queryview', { fieldScope: 'goods' }))
   }
 })
+
+test('共用写入映射逐项执行隐藏、只读和编辑范围，拒绝时不进入业务', async t => {
+  const mappings = require('../src/config/field-write-mappings.json')
+  const { forModule } = require('../src/middleware/field-access')
+  let permissions
+  let module
+  t.mock.method(require('../src/services/data-masking.service'), 'getUserFieldPermissions', async (userId, key) => {
+    assert.equal(userId, 7)
+    assert.equal(key, module)
+    return permissions
+  })
+  for (const [name, { fields, moduleKey }] of Object.entries(mappings)) {
+    module = moduleKey
+    const guard = forModule(name)
+    for (const [key, field] of Object.entries(fields)) {
+      const actions = [[guard.write, { [key]: null }]]
+      if (key === 'status') actions.push([guard.toggle, {}])
+      if (key === 'sort_order') actions.push([guard.reorder, { items: [{ id: 1, sort_order: 0 }] }])
+      for (const [handler, body] of actions) {
+        for (permissions of [{ hiddenFields: [field] }, { readonlyFields: [field] }, { editableFields: [] },
+          { editableFields: [field] }, {}]) {
+          const res = response()
+          let passed = false
+          await handler({ user: { id: 7 }, body }, res, error => { assert.ifError(error); passed = true })
+          const allowed = !permissions.hiddenFields && !permissions.readonlyFields && permissions.editableFields?.length !== 0
+          assert.equal(passed, allowed, name + '.' + key)
+          if (!allowed) {
+            assert.equal(res.statusCode, 403)
+            assert.equal(res.body.field, field)
+          }
+        }
+      }
+    }
+  }
+})
+
+test('读取字段配置失败时写入与排序中间件向上转交错误', async t => {
+  const guard = require('../src/middleware/field-access').forModule('brands')
+  const failure = new Error('字段配置读取失败')
+  t.mock.method(require('../src/services/data-masking.service'), 'getUserFieldPermissions', async () => { throw failure })
+  for (const handler of [guard.write, guard.reorder]) {
+    let forwarded
+    await handler({ user: { id: 7 }, body: { name: '品牌' } }, response(), error => { forwarded = error })
+    assert.equal(forwarded, failure)
+  }
+})
+
+test('经验分享只修改标题时不改正文、可见范围、分类和附件，不触发文件清理', async () => {
+  const SharedService = require('../src/services/shared.service').constructor
+  const statements = []
+  const service = new SharedService(() => ({ query: async (sql, params) => statements.push({ sql, params }) }))
+  service.ensure = async () => {}
+  service.getById = async () => ({ author_id: 7, title: '旧标题', content: '保留', visibility: 'private', attachments: [{ url: 'existing' }] })
+  await service.update(1, 7, true, { title: ' 新标题 ' })
+  assert.deepEqual(statements, [{ sql: 'UPDATE shared_posts SET title=?,updated_at=NOW() WHERE id=?', params: ['新标题', 1] }])
+})

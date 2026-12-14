@@ -31,7 +31,7 @@
           :animation="200"
           handle=".drag-handle"
           item-key="id"
-          :disabled="!canEdit || reordering"
+          :disabled="!canEdit || !canEditField('banner.sort_order') || reordering"
           @update="handleDragEnd"
         >
           <template #item="{ element: banner }">
@@ -106,7 +106,7 @@
                   v-model="banner.status"
                   active-value="active"
                   inactive-value="inactive"
-                  :disabled="!canEdit"
+                  :disabled="!canEdit || !canEditField('banner.status')"
                   @change="handleStatusChange(banner)"
                 />
               </div>
@@ -177,6 +177,7 @@
           >
             <el-input
               v-model="form.title"
+              :disabled="!canEditField('banner.title')"
               placeholder="请输入标题"
             />
           </el-form-item>
@@ -213,7 +214,7 @@
                   </el-button>
                   <span class="table-number-badge banner-number-position">{{ index + 1 }}</span>
                   <MediaThumbnailActions
-                    :removable="canSaveCurrentBanner && !saving"
+                    :removable="canSaveCurrentBanner && canEditField('banner.image') && !saving"
                     :sortable="canSortBannerImages"
                     :can-set-primary="canSortBannerImages && index > 0"
                     @set-primary="moveBannerImageFirst(index)"
@@ -229,7 +230,7 @@
                   :multiple="true"
                   accept=".jpg,.jpeg,.png,.gif,.webp,.pdf,application/pdf"
                   :auto-upload="true"
-                  :disabled="!canSaveCurrentBanner || saving || bannerImages.length + uploading >= maxBannerImages"
+                  :disabled="!canSaveCurrentBanner || !canEditField('banner.image') || saving || bannerImages.length + uploading >= maxBannerImages"
                   class="banner-upload-trigger"
                 >
                   <div class="upload-placeholder">
@@ -253,6 +254,7 @@
           >
             <el-select
               v-model="form.link_type"
+              :disabled="!canEditField('banner.link_type')"
               placeholder="请选择跳转类型"
             >
               <el-option
@@ -276,6 +278,7 @@
           >
             <el-input
               v-model="form.link_url"
+              :disabled="!canEditField('banner.link_url')"
               placeholder="请输入跳转链接"
             />
             <template #tip>
@@ -291,6 +294,7 @@
           >
             <el-input-number
               v-model="form.sort_order"
+              :disabled="!canEditField('banner.sort_order')"
               :min="0"
               :controls="false"
             />
@@ -301,6 +305,7 @@
           >
             <el-input-number
               v-model="form.interval"
+              :disabled="!canEditField('banner.interval')"
               :min="500"
               :max="10000"
               :step="500"
@@ -316,6 +321,7 @@
           >
             <el-switch
               v-model="form.status"
+              :disabled="!canEditField('banner.status')"
               active-value="active"
               inactive-value="inactive"
               active-text="启用"
@@ -329,6 +335,7 @@
           >
             <DateRangePicker
               v-model="timeRange"
+              :disabled="!canEditField('banner.display_time')"
               start-placeholder="开始时间"
               end-placeholder="结束时间"
               picker-type="datetime"
@@ -434,6 +441,7 @@ const canEdit = computed(() => bannerPermissions.canEdit.value)
 const canDelete = computed(() => bannerPermissions.canDelete.value)
 const BANNERS_MODULE_KEY = 'h5_admin_bannersview'
 const canViewField = (fieldKey: string) => fieldPermissions.isFieldVisible(BANNERS_MODULE_KEY, fieldKey)
+const canEditField = (key: string) => fieldPermissions.isFieldEditable(BANNERS_MODULE_KEY, key, { allowUnconfigured: true })
 const showActionColumn = computed(() => shouldShowActionColumn(
   canViewField('system_info.operations'),
   [canEdit.value, canDelete.value]
@@ -525,7 +533,7 @@ const handleBannerUpload = async (options: UploadRequestOptions) => {
 
 // 移除图片
 const removeImage = async (index: number) => {
-  if (!canSaveCurrentBanner.value) {
+  if (!canSaveCurrentBanner.value || !canEditField('banner.image')) {
     handleNoPermission(dialogMode.value === 'add' ? 'create' : 'edit')
     return
   }
@@ -544,7 +552,7 @@ const removeImage = async (index: number) => {
 
 // 上传前验证和PDF转换
 const beforeUpload = (file: File) => {
-  if (!canSaveCurrentBanner.value) {
+  if (!canSaveCurrentBanner.value || !canEditField('banner.image')) {
     handleNoPermission(dialogMode.value === 'add' ? 'create' : 'edit')
     return false
   }
@@ -571,7 +579,7 @@ const reordering = ref(false)
 const hasInitializedPageData = ref(false)
 const showDialog = ref(false)
 const saving = ref(false)
-const canSortBannerImages = computed(() => canSaveCurrentBanner.value && !saving.value && bannerImages.value.length > 1)
+const canSortBannerImages = computed(() => canSaveCurrentBanner.value && canEditField('banner.image') && !saving.value && bannerImages.value.length > 1)
 
 const updateBannerImages = (images: BannerImage[]) => {
   bannerImages.value = images
@@ -738,25 +746,7 @@ const handleSave = async () => {
       form.value.end_time = undefined
     }
 
-    const payload: Partial<ShopBanner> = { ...form.value }
-    const fieldPayloadMap: Array<[keyof ShopBanner, string]> = [
-      ['title', 'banner.title'],
-      ['image_url', 'banner.image'],
-      ['images', 'banner.image'],
-      ['link_type', 'banner.link_type'],
-      ['link_url', 'banner.link_url'],
-      ['sort_order', 'banner.sort_order'],
-      ['interval', 'banner.interval'],
-      ['status', 'banner.status'],
-      ['start_time', 'banner.display_time'],
-      ['end_time', 'banner.display_time']
-    ]
-    fieldPayloadMap.forEach(([key, fieldKey]) => {
-      if (!canViewField(fieldKey)) {
-        delete payload[key]
-      }
-    })
-
+    const payload: Partial<ShopBanner> = fieldPermissions.pickEditableFields('h5_admin_bannersview', form.value)
     if (dialogMode.value === 'add') {
       if (!payload.title || !payload.image_url) {
         throw new Error('创建轮播图缺少标题或图片')
@@ -824,7 +814,7 @@ const handleDelete = (banner: ShopBanner) => {
 
 // 状态切换
 const handleStatusChange = async (banner: ShopBanner) => {
-  if (!ensureBannerPermission('edit')) {
+  if (!ensureBannerPermission('edit') || !canEditField('banner.status')) {
     banner.status = banner.status === 'active' ? 'inactive' : 'active'
     return
   }
@@ -836,7 +826,7 @@ const handleStatusChange = async (banner: ShopBanner) => {
   }
 
   try {
-    await updateBanner(banner.id, banner)
+    await updateBanner(banner.id, { status: banner.status })
     globalNotifications.success('状态更新成功')
   } catch (error: unknown) {
     // 恢复原状态
@@ -848,7 +838,7 @@ const handleStatusChange = async (banner: ShopBanner) => {
 // 拖拽排序
 const handleDragEnd = async () => {
   if (reordering.value) return
-  if (!ensureBannerPermission('edit')) {
+  if (!ensureBannerPermission('edit') || !canEditField('banner.sort_order')) {
     await loadBanners()
     return
   }

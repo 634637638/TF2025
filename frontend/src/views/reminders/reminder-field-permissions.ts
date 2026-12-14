@@ -20,6 +20,12 @@ export const canViewReminderField = (field: ReminderFieldName) => fieldPermissio
   REMINDER_FIELD_IDS[field]
 )
 
+export const canEditReminderField = (field: ReminderFieldName) => fieldPermissions.isFieldEditable(
+  REMINDER_FIELD_MODULE_KEY,
+  REMINDER_FIELD_IDS[field],
+  { allowUnconfigured: true }
+)
+
 export const pickVisibleReminderFields = <T extends object>(
   source: T,
   fieldMap: Partial<Record<keyof T, ReminderFieldName>>

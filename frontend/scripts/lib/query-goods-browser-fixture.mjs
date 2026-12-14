@@ -1,3 +1,4 @@
+import { checkSelectLayout } from './overlay-browser-fixture.mjs'
 import assert from 'node:assert/strict'
 import { salesEnvironment, clickVisible, clickButton, checkBoundaries, input, select } from './sales-checkout-browser-fixture.mjs'
 
@@ -206,6 +207,11 @@ export async function verifyQueryPhone(page, capture = async () => {}) {
   } else await clickVisible(modelCell, { count: 2 })
   await page.waitForSelector('.query-detail-dialog .query-detail-content')
   assert.equal(await visibleDialogs(), 1, '普通字段双击只打开设备详情')
+  await page.evaluate(() => { window.fixture.hidden.push('basic_info.sale_price', 'other_info.remarks') })
+  await page.waitForFunction(() => !document.querySelector('.query-detail-content .remark-row') &&
+    !document.querySelector('.query-detail-content')?.textContent.includes('销售价格'))
+  await page.evaluate(() => { window.fixture.hidden.splice(-2) })
+  await page.waitForSelector('.query-detail-content .remark-row')
   await checkBoundaries(page)
   await capture()
   await clickButton(page, '贴膜')
@@ -218,6 +224,50 @@ export async function verifyQueryPhone(page, capture = async () => {}) {
   await closeTop()
   await clickButton(page, '编辑')
   await page.waitForSelector('.query-edit-dialog textarea')
+  const [serial, imei] = await page.$eval('.query-edit-dialog', dialog =>
+    ['请输入序列号', '请输入15位IMEI号'].map(placeholder => {
+      const input = dialog.querySelector(`input[placeholder="${placeholder}"]`)
+      const box = input.closest('.el-input').getBoundingClientRect()
+      const row = input.closest('.tf-query-modal-row').getBoundingClientRect()
+      return {
+        left: box.left - row.left, right: row.right - box.right, top: box.top,
+        length: input.value.length, overflow: input.scrollWidth - input.clientWidth
+      }
+    }))
+  if (page.viewport().width <= 767) {
+    for (const field of [serial, imei]) {
+      assert.ok(Math.abs(field.left) <= 1 && Math.abs(field.right) <= 1,
+        `手机编辑序列号和 IMEI 应各占完整一行，左右空隙为 ${field.left}、${field.right}px`)
+    }
+    assert.ok(imei.top > serial.top, '手机编辑 IMEI 应在序列号下方')
+    assert.equal(imei.length, 15)
+    assert.ok(imei.overflow <= 1, '15 位 IMEI 应无需横向滚动即可看全')
+  } else {
+    assert.ok(Math.abs(imei.top - serial.top) <= 1, '平板和桌面编辑序列号与 IMEI 应保持同排')
+  }
+  await capture('edit')
+  for (const label of ['颜色', '内存', '供应商']) {
+    const trigger = await page.evaluateHandle(label => [...document.querySelectorAll('.query-edit-dialog .el-form-item')]
+      .find(row => row.querySelector('label')?.textContent.trim() === label).querySelector('.el-select__wrapper'), label)
+    await clickVisible(trigger)
+    const { listId, heights } = await checkSelectLayout(page, trigger, label)
+    if (label === '供应商') assert.ok(new Set(heights).size > 1, '长供应商名称应自动换行')
+    await capture(label)
+    await page.keyboard.press('Escape')
+    await page.waitForSelector(`#${listId}`, { hidden: true })
+    await trigger.dispose()
+  }
+  const editable = await page.$$eval('.query-edit-dialog .el-form-item', rows => Object.fromEntries(
+    rows.map(row => [row.querySelector('label')?.textContent.trim(), row.querySelector('input')?.disabled])))
+  assert.equal(editable['入库员'], true)
+  assert.equal(editable['入库价格'], false)
+  assert.equal(editable['销售价格'], false)
+  await page.evaluate(() => { window.fixture.hidden.push('basic_info.sale_price', 'operator_info.inventory_operator') })
+  await page.waitForFunction(() => !document.querySelector('.query-edit-dialog input[placeholder="请输入销售价格"]') &&
+    !document.querySelector('.query-edit-dialog')?.textContent.includes('入库员'))
+  assert.ok(await page.$('.query-edit-dialog input[placeholder="请输入入库价格"]'))
+  await page.evaluate(() => { window.fixture.hidden.splice(-2) })
+  await page.waitForSelector('.query-edit-dialog input[placeholder="请输入销售价格"]')
   await input(page, '备注', '共同订单备注已核对')
   await checkBoundaries(page)
   await clickButton(page, '保存更改')

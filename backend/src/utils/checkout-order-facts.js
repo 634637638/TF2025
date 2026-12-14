@@ -23,7 +23,7 @@ function readCheckoutOrder(header, rows) {
   for (const row of rows.filter(row => row.item_type === 'phone')) {
     const snapshot = snapshots.get(Number(row.id)), amount = moneyCents(row.total_amount)
     if (!validId(row.sale_id) || !validId(row.phone_id) || Number(row.phone_id) !== Number(row.sale_phone_id) || Number(row.quantity) !== 1 ||
-      amount === null || amount <= 0 || amount !== moneyCents(row.unit_price) || amount !== moneyCents(row.phone_sale_price) ||
+      amount === null || (row.phone_sale_type === 'supplier_proxy' ? amount !== 0 : amount <= 0) || amount !== moneyCents(row.unit_price) || amount !== moneyCents(row.phone_sale_price) ||
       !integer(row.points_awarded) || Number(row.points_awarded) > 2147483647 || snapshot.invoice_number !== row.phone_sale_no ||
       !text(row.phone_sale_no)?.trim() ||
       (snapshot.serial_number !== null && snapshot.serial_number !== undefined && typeof snapshot.serial_number !== 'string')) conflict()

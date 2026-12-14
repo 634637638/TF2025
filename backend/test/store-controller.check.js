@@ -23,12 +23,12 @@ test('门店路由保留各自权限、中间件和 controller 委托', () => {
   const expected = [
     "router.get('/', unifiedAuth, requireAnyPermission(['stores:view', 'inventory:view', 'sales:view', 'query:view']), cacheMiddleware({ ttl: CACHE_TTL.MEDIUM }), storeController.list.bind(storeController))",
     "router.get('/export', unifiedAuth, requirePermission('stores:export'), storeController.export.bind(storeController))",
-    "router.post('/', unifiedAuth, requirePermission('stores:create'), storeController.create.bind(storeController))",
-    "router.put('/:id(\\\\d+)', unifiedAuth, requirePermission('stores:edit'), storeController.update.bind(storeController))",
+    "router.post('/', unifiedAuth, requirePermission('stores:create'), fieldGuard.write, storeController.create.bind(storeController))",
+    "router.put('/:id(\\\\d+)', unifiedAuth, requirePermission('stores:edit'), fieldGuard.write, storeController.update.bind(storeController))",
     "router.delete('/:id', unifiedAuth, requirePermission('stores:delete'), storeController.remove.bind(storeController))",
     "router.get('/managers', unifiedAuth, requirePermission('stores:view'), storeController.managers.bind(storeController))",
     "router.get('/stats', unifiedAuth, requirePermission('stores:view'), storeController.stats.bind(storeController))",
-    "router.put('/batch/reorder', unifiedAuth, requirePermission('stores:edit'), storeController.reorder.bind(storeController))",
+    "router.put('/batch/reorder', unifiedAuth, requirePermission('stores:edit'), fieldGuard.reorder, storeController.reorder.bind(storeController))",
     "router.get('/:id', unifiedAuth, requirePermission('stores:view'), storeController.get.bind(storeController))"
   ]
   for (const declaration of expected) assert.ok(route.includes(declaration), declaration)

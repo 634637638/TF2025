@@ -5,6 +5,15 @@
 
 const express = require('express')
 const router = express.Router()
+const fieldAccess = require('../middleware/field-access')
+const bannerFields = fieldAccess.forModule('h5_admin_bannersview')
+const configFields = fieldAccess.forModule('h5_admin_configview')
+const checkConfigWrites = (req, res, next) => {
+  const keys = req.params.key !== undefined ? [req.params.key] :
+    (Array.isArray(req.body?.configs) ? req.body.configs.map(item => item?.key) : [])
+  return configFields.write({ user: req.user, body: Object.fromEntries(keys.map(key => [key, true])) }, res, next)
+}
+
 const multer = require('multer')
 const path = require('path')
 const fs = require('fs').promises
@@ -204,14 +213,14 @@ router.get('/config/category/:category', unifiedAuth, requireAnyPermission(H5_CO
  * PUT /api/shop/config/:key
  * 权限：h5-admin:edit
  */
-router.put('/config/:key', unifiedAuth, requireAnyPermission(H5_CONFIG_EDIT_PERMISSIONS), shopManagementController.updateConfig.bind(shopManagementController))
+router.put('/config/:key', unifiedAuth, requireAnyPermission(H5_CONFIG_EDIT_PERMISSIONS), checkConfigWrites, shopManagementController.updateConfig.bind(shopManagementController))
 
 /**
  * 批量更新配置
  * POST /api/shop/config/batch
  * 权限：h5-admin:edit
  */
-router.post('/config/batch', unifiedAuth, requireAnyPermission(H5_CONFIG_EDIT_PERMISSIONS), shopManagementController.batchUpdateConfigs.bind(shopManagementController))
+router.post('/config/batch', unifiedAuth, requireAnyPermission(H5_CONFIG_EDIT_PERMISSIONS), checkConfigWrites, shopManagementController.batchUpdateConfigs.bind(shopManagementController))
 
 // ============================================================================
 // 轮播图管理 API
@@ -229,21 +238,21 @@ router.get('/banners', unifiedAuth, requireAnyPermission(H5_BANNER_VIEW_PERMISSI
  * POST /api/shop/banners
  * 权限：shop:banners:create
  */
-router.post('/banners', unifiedAuth, requireAnyPermission(H5_BANNER_CREATE_PERMISSIONS), shopManagementController.createBanner.bind(shopManagementController))
+router.post('/banners', unifiedAuth, requireAnyPermission(H5_BANNER_CREATE_PERMISSIONS), bannerFields.write, shopManagementController.createBanner.bind(shopManagementController))
 
 /**
  * 批量更新轮播图排序
  * PUT /api/shop/banners/reorder
  * 权限：h5-banners:edit
  */
-router.put('/banners/reorder', unifiedAuth, requireAnyPermission(H5_BANNER_EDIT_PERMISSIONS), shopManagementController.reorderBanners.bind(shopManagementController))
+router.put('/banners/reorder', unifiedAuth, requireAnyPermission(H5_BANNER_EDIT_PERMISSIONS), bannerFields.reorder, shopManagementController.reorderBanners.bind(shopManagementController))
 
 /**
  * 更新轮播图
  * PUT /api/shop/banners/:id
  * 权限：shop:banners:edit
  */
-router.put('/banners/:id', unifiedAuth, requireAnyPermission(H5_BANNER_EDIT_PERMISSIONS), shopManagementController.updateBanner.bind(shopManagementController))
+router.put('/banners/:id', unifiedAuth, requireAnyPermission(H5_BANNER_EDIT_PERMISSIONS), bannerFields.write, shopManagementController.updateBanner.bind(shopManagementController))
 
 /**
  * 删除轮播图

@@ -44,12 +44,22 @@ export const canViewPreorderField = (fieldName: PreorderFieldName) => (
   fieldPermissions.isFieldVisible(PREORDER_FIELD_MODULE_KEY, getPreorderFieldId(fieldName))
 )
 
+export const canEditPreorderField = (fieldName: PreorderFieldName) => {
+  const editable = (field: PreorderFieldName) => fieldPermissions.isFieldEditable(
+    PREORDER_FIELD_MODULE_KEY, getPreorderFieldId(field), { allowUnconfigured: true }
+  )
+  return fieldName === 'customer_name' || fieldName === 'customer_phone'
+    ? editable('customer_name') && editable('customer_phone')
+    : editable(fieldName)
+}
+
 export const pickVisiblePreorderFields = <T extends Record<string, unknown>>(
   source: T,
-  fieldMap: Partial<Record<keyof T, PreorderFieldName>>
+  fieldMap: Partial<Record<keyof T, PreorderFieldName>>,
+  include = canViewPreorderField
 ) => Object.fromEntries(
   Object.entries(source).filter(([key]) => {
     const fieldName = fieldMap[key as keyof T]
-    return fieldName ? canViewPreorderField(fieldName) : false
+    return fieldName ? include(fieldName) : false
   })
 ) as Partial<T>

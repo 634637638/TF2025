@@ -669,7 +669,10 @@ class AccessoryRepository extends BaseRepository {
   }
 
   async saleForReturn(id, executor, forUpdate = false) {
-    const rows = await this.queryRows(`SELECT * FROM accessory_sales WHERE id = ?${forUpdate ? ' FOR UPDATE' : ''}`, [id], executor)
+    const rows = await this.queryRows(`SELECT s.*,
+      (SELECT JSON_UNQUOTE(JSON_EXTRACT(i.snapshot, '$.stock_store_id')) FROM sales_order_items i
+       WHERE i.accessory_sale_id = s.id AND i.item_type = 'accessory') AS stock_store_id
+      FROM accessory_sales s WHERE s.id = ?${forUpdate ? ' FOR UPDATE' : ''}`, [id], executor)
     return rows[0] || null
   }
 

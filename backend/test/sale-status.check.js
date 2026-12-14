@@ -28,8 +28,8 @@ function fixture(t) {
   t.after(() => { db.close(); clearSchemaInspectorCache() })
   clearSchemaInspectorCache()
   const schema = {
-    phones: 'id INTEGER PRIMARY KEY, imei, serial_number, status, store_id, brand_id, model_id, color_id, memory_id, supplier_id, inventory_operator_id, sale_operator_id, purchase_cost, sale_price, sale_time, inventory_time, is_new, is_preordered, quality_grade, remarks, purchase_number',
-    sales: 'id INTEGER PRIMARY KEY, phone_id, customer_id, operator_id, store_id, status, sale_type, sale_price, purchase_cost, sale_time, created_at, remarks, invoice_number, payment_method, payment_channel, points_awarded',
+    phones: 'id INTEGER PRIMARY KEY, imei, serial_number, status, store_id, brand_id, model_id, color_id, memory_id, supplier_id, inventory_operator_id, sale_operator_id, purchase_cost, sale_price, sale_time, inventory_time, is_new, is_preordered, quality_grade, remarks, purchase_number, payment_status, wholesale_date, wholesale_price, sale_id',
+    sales: 'id INTEGER PRIMARY KEY, phone_id, customer_id, operator_id, store_id, status, sale_type, sale_price, purchase_cost, sale_time, created_at, remarks, invoice_number, payment_method, payment_channel, points_awarded, points_accounted_at, updated_at',
     customers: 'id INTEGER PRIMARY KEY, name, phone, apple_id, email, customer_type, vip_level, gender, city, province, balance, points, status, remarks, created_at, updated_at, member_number, wechat, qq, id_card, address, last_purchase_date',
     brands: 'id INTEGER PRIMARY KEY, name', models: 'id INTEGER PRIMARY KEY, brand_id, name',
     colors: 'id INTEGER PRIMARY KEY, name', memories: 'id INTEGER PRIMARY KEY, size',
@@ -38,10 +38,11 @@ function fixture(t) {
     salary_templates: 'id INTEGER PRIMARY KEY, commission_type, commission_fixed, commission_new_fixed, commission_used_fixed, commission_percentage',
     attendance_records: 'employee_id, record_date, leave_days, leave_type, leave_reason, record_type, status',
     price_list: 'brand_id, model_id, color_id, memory_id, status, wholesale_price, retail_price',
-    H5_images: 'phone_id', payment_records: 'id, order_id, customer_id, payment_status, payment_channel',
-    sales_orders: 'id INTEGER PRIMARY KEY, request_key, order_status, order_no, store_id, customer_id',
-    sales_order_items: 'id INTEGER PRIMARY KEY, order_id, phone_id, sale_id, item_type, linked_phone_sale_id, accessory_id, accessory_sale_id, quantity, unit_price, total_amount, purchase_cost, points_awarded, snapshot',
-    accessory_sales: 'id INTEGER PRIMARY KEY, operator_id',
+    H5_images: 'phone_id', payment_records: 'id, order_id, customer_id, payment_status, payment_channel, sales_order_id, amount, payment_time, payment_method',
+    preorders: 'id, sale_id, customer_id, status',
+    sales_orders: 'id INTEGER PRIMARY KEY, request_key, order_status, order_no, store_id, customer_id, customer_name, customer_phone, operator_id, remarks, total_amount, final_amount, paid_amount, points_awarded, order_date, payment_method, payment_channel, payment_status, checkout_result, points_config_snapshot, completed_date, total_cost, total_profit, updated_at',
+    sales_order_items: 'id INTEGER PRIMARY KEY, order_id, phone_id, sale_id, item_type, linked_phone_sale_id, accessory_id, accessory_sale_id, quantity, unit_price, total_amount, purchase_cost, points_awarded, snapshot, created_at',
+    accessory_sales: 'id INTEGER PRIMARY KEY, operator_id, customer_id, store_id, sale_no, quantity, unit_price, total_price, sale_type, accessory_id',
     national_subsidies: 'phone_id, apply_status, subsidy_amount'
   }
   for (const [table, columns] of Object.entries(schema)) db.exec(`CREATE TABLE ${table} (${columns})`)
@@ -386,4 +387,48 @@ test('旧手机列表、精确与模糊检索、时间线及库存统计均限�
     assert.equal((await inventory.stats(f.connection, scope)).total, storeId === 2 ? 1 : 0)
   }
   assert.equal((await phones.listInventoryPhones({}, { page: 1, page_size: 20, scope: { allStores: false, storeIds: [] } })).total, 0)
+})
+
+
+test('综合查询更正已结算手机，真实执行明细、销售、实收与积分差额 SQL，最后一步故障全部回滚', async t => {
+  const Service = require('../src/services/phone-update.service')
+  const { db, connection, insert } = fixture(t)
+  db.function('GREATEST', (a, b) => Math.max(a, b))
+  db.exec(`UPDATE phones SET purchase_cost = 900, sale_price = 1500, inventory_operator_id = 66 WHERE id = 2;
+    UPDATE sales SET points_awarded = 15, points_accounted_at = NOW(), purchase_cost = 900, invoice_number = 'PHONE-B' WHERE id = 22;
+    UPDATE customers SET points = 25 WHERE id = 8;`)
+  insert('sales_orders', { id: 92, order_no: 'SO-92', store_id: 2, customer_id: 8, operator_id: 80,
+    request_key: 'correction', order_status: 'completed', payment_status: 'paid', payment_method: 'cash',
+    total_amount: 1500, paid_amount: 1500, final_amount: 1500, points_awarded: 15,
+    points_config_snapshot: JSON.stringify({ enabled: true, new_points_per_100: 1 }), checkout_result: '{"order_id":92}' })
+  insert('sales_order_items', { id: 102, order_id: 92, phone_id: 2, sale_id: 22, item_type: 'phone',
+    quantity: 1, total_amount: 1500, unit_price: 1500, purchase_cost: 900, points_awarded: 15, snapshot: '{"invoice_number":"PHONE-B"}' })
+  insert('payment_records', { id: 51, sales_order_id: 92, order_id: 22, customer_id: 8, amount: 1500, payment_status: 'success' })
+  const execute = connection.execute
+  connection.execute = async (sql, params) => {
+    if (/information_schema\.tables/i.test(sql)) return [[]]
+    if (/^\s*UPDATE/.test(sql)) return [{ affectedRows: db.prepare(sql).run(...params).changes }]
+    return execute(sql, params)
+  }
+  connection.beginTransaction = async () => db.exec('BEGIN')
+  connection.commit = async () => db.exec('COMMIT')
+  connection.rollback = async () => db.exec('ROLLBACK')
+  const repository = new PhoneUpdateRepository()
+  repository.withConnection = run => run(connection)
+  const service = new Service({ repository, access: { async authorize() {} } })
+  const save = body => service.update({ params: { id: 2 }, query: { field_module: 'query_queryview', sale_id: 22 },
+    user: { id: 80, store_ids: [2] }, body })
+  const check = () => {
+    assert.deepEqual(Object.values(db.prepare('SELECT sale_price, purchase_cost, inventory_operator_id FROM phones WHERE id=2').get()), [1750, 920, 66])
+    assert.deepEqual(Object.values(db.prepare('SELECT sale_price, purchase_cost, points_awarded FROM sales WHERE id=22').get()), [1750, 920, 17])
+    assert.deepEqual(Object.values(db.prepare('SELECT total_amount, purchase_cost, points_awarded FROM sales_order_items WHERE id=102').get()), [1750, 920, 17])
+    assert.deepEqual(Object.values(db.prepare('SELECT paid_amount, total_profit, points_awarded FROM sales_orders WHERE id=92').get()), [1750, 830, 17])
+    assert.equal(db.prepare('SELECT amount FROM payment_records WHERE id=51').get().amount, 1750)
+    assert.equal(db.prepare('SELECT points FROM customers WHERE id=8').get().points, 27)
+  }
+  await save({ sale_price: 1750, purchase_cost: 920 })
+  check()
+  db.exec("CREATE TRIGGER fail_header BEFORE UPDATE ON sales_orders BEGIN SELECT RAISE(ABORT, '模拟订单写入失败'); END")
+  await assert.rejects(save({ sale_price: 1400, purchase_cost: 850 }), /模拟订单写入失败/)
+  check()
 })

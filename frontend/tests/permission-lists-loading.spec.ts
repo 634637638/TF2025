@@ -251,6 +251,16 @@ it('库存字段三态读取和保存保留明确编辑范围，切换模块清�
   dialog.vm.$emit('selectModule', { key: 'query_queryview', name: '综合查询', icon: 'search' }); await flushPromises()
   expect(dialog.props('readonlyFields')).toEqual([])
   expect(dialog.props('editableFields')).toBeUndefined()
+  const phoneFields = dialog.props('fieldGroups').flatMap((group: { fields: { id: string; editable: boolean }[] }) => group.fields)
+  const editable = phoneFields.filter((field: { editable: boolean }) => field.editable).map((field: { id: string }) => field.id)
+  expect(editable.sort()).toEqual([
+    'basic_info.brand', 'basic_info.model', 'basic_info.color', 'basic_info.memory', 'basic_info.imei', 'basic_info.serial_number',
+    'basic_info.is_new', 'basic_info.status', 'basic_info.purchase_cost', 'basic_info.sale_price', 'operator_info.sale_operator',
+    'time_info.inventory_time', 'time_info.sale_time', 'supplier_info.supplier_name', 'store_info.store_name',
+    'customer_info.customer_name', 'customer_info.customer_phone', 'customer_info.apple_id', 'other_info.remarks',
+    'sale_info.payment_method', 'sale_info.payment_channel'
+  ].sort())
+  expect(phoneFields).toContainEqual(expect.objectContaining({ id: 'operator_info.inventory_operator', editable: false }))
 })
 
 

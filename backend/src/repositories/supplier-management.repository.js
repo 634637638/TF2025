@@ -1,5 +1,7 @@
 'use strict'
 
+const { prepareReferenceUpdate } = require('../utils/reference-options')
+
 const { getDatabase } = require('../config/database')
 const { buildReferenceOrder } = require('../utils/reference-options')
 const { withConnection } = require('../core/db/connection')
@@ -62,10 +64,9 @@ class SupplierManagementRepository {
   }
 
   update(values) {
-    return this.database().execute(`UPDATE suppliers
-      SET name = ?, contact = ?, phone = ?, address = ?, bank_info = ?,
-          tax_number = ?, business_scope = ?, status = ?, sort_order = ?, remarks = ?, updated_at = CURRENT_TIMESTAMP
-      WHERE id = ?`, values)
+    const { assignments, params } = prepareReferenceUpdate(['name', 'contact', 'phone', 'address', 'bank_info', 'tax_number', 'business_scope', 'status', 'sort_order', 'remarks'], values)
+    return this.database().execute('UPDATE suppliers SET ' + assignments + ', updated_at = CURRENT_TIMESTAMP WHERE id = ?',
+      [...params, values.at(-1)])
   }
 
   countAccessories(id, executor = this.database()) { return executor.execute('SELECT COUNT(*) AS count FROM accessories WHERE supplier_id = ?', [id]) }

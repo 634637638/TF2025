@@ -9,7 +9,7 @@ type ReferenceOrderRow = Pick<Brand, 'id' | 'sort_order'>
 
 interface ReferenceOrderingOptions<T extends ReferenceOrderRow> {
   rows: Ref<T[]>
-  endpoint: '/brands' | '/models' | '/colors' | '/memories' | '/stores'
+  endpoint: '/brands' | '/models' | '/colors' | '/memories' | '/stores' | '/suppliers'
   moduleName: string
   canEdit: Ref<boolean>
   reload: () => Promise<void>

@@ -222,7 +222,7 @@
                 <template #default>
                   <div
                     class="drag-handle"
-                    :class="{ disabled: !canEdit }"
+                    :class="{ disabled: !canSort }"
                   >
                     <i class="fas fa-grip-vertical" />
                   </div>
@@ -239,7 +239,7 @@
                     :key="`${row.id}:${savingOrder}`"
                     :model-value="row.sort_order"
                     class="sort-order-control"
-                    :disabled="!canEdit || savingOrder || tableLoading"
+                    :disabled="!canSort || savingOrder || tableLoading"
                     :min="0"
                     :max="9999"
                     :controls="false"
@@ -538,6 +538,7 @@ const modelFieldMap: Record<string, string> = {
   status: 'model.status',
   sort_order: 'model.sort_order',
   created_at: 'model.created_at',
+  updated_at: 'model.updated_at',
   actions: 'system_info.operations'
 }
 
@@ -556,7 +557,8 @@ const canEditField = (fieldName: string) => {
 }
 
 const hasBrandFilter = computed(() => searchForm.value.brand_id !== null)
-const showSortField = computed(() => canViewField('sort_order') && !isMobile.value && hasBrandFilter.value)
+const canSort = computed(() => canEdit.value && canEditField('sort_order'))
+const showSortField = computed(() => canSort.value && !isMobile.value && hasBrandFilter.value)
 const showSortOrderField = computed(() => canViewField('sort_order') && !isMobile.value && hasBrandFilter.value)
 const showModelIndexField = computed(() => canViewField('id') && !isMobile.value)
 const showActionField = computed(() => (
@@ -961,7 +963,7 @@ const submitForm = async () => {
     let response
 
     if (showCreateModal.value) {
-      response = await unifiedApi.post('/models', submissionData, { showError: false })
+      response = await unifiedApi.post('/models', fieldPermissions.pickEditableFields('models', submissionData), { showError: false })
       if (response.success) {
         success(`操作成功：${response.message || '型号创建成功'}`)
         closeModal()
@@ -985,20 +987,20 @@ const submitForm = async () => {
       }
 
       // 验证必需字段（编辑模式）
-      if (!editSubmissionData.brand_id || isNaN(editSubmissionData.brand_id)) {
+      if (canEditField('brand_name') && (!editSubmissionData.brand_id || isNaN(editSubmissionData.brand_id))) {
         error('表单验证失败：请选择品牌')
         submitting.value = false
         return
       }
 
-      if (!editSubmissionData.name) {
+      if (canEditField('name') && !editSubmissionData.name) {
         error('表单验证失败：请输入型号名称')
         submitting.value = false
         return
       }
 
 
-      response = await unifiedApi.put(`/models/${currentEditingId.value}`, editSubmissionData, { showError: false })
+      response = await unifiedApi.put(`/models/${currentEditingId.value}`, fieldPermissions.pickEditableFields('models', editSubmissionData), { showError: false })
       if (response.success) {
         success(`操作成功：${response.message || '型号更新成功'}`)
         closeModal()
@@ -1068,7 +1070,7 @@ const { savingOrder, handleSortOrderChange, handleRowMove: handleModelRowMove } 
   rows: models,
   endpoint: '/models',
   moduleName: '型号管理',
-  canEdit,
+  canEdit: canSort,
   scopeKey: model => model.brand_id,
   reload: async () => { await loadModels(true, false, false) }
 })
@@ -1093,7 +1095,8 @@ const mobileDetailFields = computed<RecordDetailField[]>(() => {
     { key: 'brand_name', label: '所属品牌', value: row.brand_name, visible: canViewField('brand_name') },
     { key: 'status', label: '状态', value: row.status === 1 ? '启用' : '禁用', visible: canViewField('status') },
     { key: 'sort_order', label: '排序', value: row.sort_order, visible: canViewField('sort_order') },
-    { key: 'created_at', label: '创建时间', value: formatDate(row.created_at || ''), visible: canViewField('created_at'), wide: true }
+    { key: 'created_at', label: '创建时间', value: formatDate(row.created_at || ''), visible: canViewField('created_at'), wide: true },
+    { key: 'updated_at', label: '更新时间', value: formatDate(row.updated_at || ''), visible: canViewField('updated_at'), wide: true }
   ]
 })
 

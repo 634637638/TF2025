@@ -115,20 +115,14 @@ class BrandManagementService {
 
   async update(id, body = {}) {
     id = parseReferenceId(id)
-    body = parseReferenceInput(body, { required: true, message: '品牌名称不能为空或格式不正确' })
+    body = parseReferenceInput(body)
     const unavailable = this.ensureConnected()
     if (unavailable) return unavailable
-    if (!body.name || body.name.trim() === '') return { type: 'empty-name' }
-    const name = body.name.trim()
+    const name = body.name?.trim()
     const businessScope = body.business_scope === undefined ? undefined : normalizeScope(body.business_scope)
     if (businessScope === 'all') return { type: 'invalid-scope' }
-    const update = {
-      id,
-      name,
-      status: body.status ?? 0,
-      sortOrder: body.sort_order ?? 0,
-      businessScope
-    }
+    const update = { id, name, status: body.status, sortOrder: body.sort_order, businessScope }
+    if ([name, update.status, update.sortOrder, businessScope].every(value => value === undefined)) return { type: 'empty-name' }
     const result = await this.repository.updateManagementBrand(update)
     if (result.type !== 'updated') return result
     if (body.sort_order !== undefined) await this.ordering.reorder([{ id, sort_order: update.sortOrder }])

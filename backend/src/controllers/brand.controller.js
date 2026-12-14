@@ -5,14 +5,12 @@ const ApiResponse = require('../utils/response')
 const log = require('../utils/log')
 const { isDatabaseAvailabilityError } = require('../utils/database-errors')
 const FieldAccessService = require('../services/field-access.service')
-const createFieldAccessMiddleware = require('../middleware/field-access')
 
 class BrandController {
   constructor({ service = new BrandManagementService(), clearCache = () => {}, fields = new FieldAccessService({ moduleKey: 'brands_brandsview', responseKeys: { 'brand.business_scope': ['business_scope'] } }) } = {}) {
     this.service = service
     this.clearCache = clearCache
     this.fields = fields
-    this.rejectHiddenWrites = createFieldAccessMiddleware(fields).rejectHiddenWrites
   }
 
   async maskScope(req, data) {

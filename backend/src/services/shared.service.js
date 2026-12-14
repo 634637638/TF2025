@@ -53,6 +53,8 @@ const normalizeCategory = value => {
 const normalizeVisibility = value => value === 'private' ? 'private' : 'public'
 
 class SharedService {
+  constructor(database = getDatabase) { this.database = database }
+
   async ensure() { await ensureSharedSchema() }
 
   serialize(row) {
@@ -234,21 +236,35 @@ class SharedService {
     const existing = await this.getById(id, userId)
     if (!existing) throw new Error('分享不存在')
     if (!canManage && Number(existing.author_id) !== Number(userId)) throw new Error('只能编辑自己发布的分享')
-    const title = String(payload.title || '').trim()
-    const content = sanitizeRichContent(payload.content)
-    if (!title) throw new Error('标题和内容不能为空')
-    if (title.length > 200) throw new Error('标题不能超过200个字符')
-    const category = normalizeCategory(payload.category)
-    await this.validateCategory(category)
-    const canSetVisibility = canManage && Number(existing.author_id) === Number(userId)
-    const visibility = canSetVisibility ? normalizeVisibility(payload.visibility) : existing.visibility
-    const attachments = validateAttachments(payload.attachments)
-    const previous = cleanAttachments(existing.attachments)
-    validateAttachmentOwnership(attachments, userId, previous)
-    const retained = new Set(attachments.map(item => item.url))
-    const db = getDatabase()
-    await db.query('UPDATE shared_posts SET title=?,content=?,attachments=?,category=?,visibility=?,updated_at=NOW() WHERE id=?', [title, content, JSON.stringify(attachments), category, visibility, id])
-    await deleteUnreferencedAttachmentFiles(db, previous.filter(item => !retained.has(item.url)))
+    const changes = {}
+    let removed = []
+    if (payload.title !== undefined) {
+      changes.title = String(payload.title || '').trim()
+      if (!changes.title) throw new Error('标题和内容不能为空')
+      if (changes.title.length > 200) throw new Error('标题不能超过200个字符')
+    }
+    if (payload.content !== undefined) changes.content = sanitizeRichContent(payload.content)
+    if (payload.category !== undefined) {
+      changes.category = normalizeCategory(payload.category)
+      await this.validateCategory(changes.category)
+    }
+    if (payload.visibility !== undefined && canManage && Number(existing.author_id) === Number(userId)) {
+      changes.visibility = normalizeVisibility(payload.visibility)
+    }
+    if (payload.attachments !== undefined) {
+      const attachments = validateAttachments(payload.attachments)
+      const previous = cleanAttachments(existing.attachments)
+      validateAttachmentOwnership(attachments, userId, previous)
+      const retained = new Set(attachments.map(item => item.url))
+      removed = previous.filter(item => !retained.has(item.url))
+      changes.attachments = JSON.stringify(attachments)
+    }
+    const columns = Object.keys(changes)
+    if (!columns.length) throw new Error('没有要更新的字段')
+    const db = this.database()
+    const assignments = columns.map(column => column + '=?').join(',')
+    await db.query('UPDATE shared_posts SET ' + assignments + ',updated_at=NOW() WHERE id=?', [...Object.values(changes), id])
+    if (removed.length) await deleteUnreferencedAttachmentFiles(db, removed)
     return this.getById(id, userId)
   }
 

@@ -455,6 +455,7 @@
               <el-form-item label="设备检索">
                 <el-autocomplete
                   v-model="deviceSearchKeyword"
+                  :disabled="!canEditRepairField('phone_id')"
                   class="device-search-input"
                   value-key="display_label"
                   :fetch-suggestions="searchDeviceSuggestions"
@@ -497,6 +498,7 @@
                 <el-select
                   v-if="customerMode !== 'manual'"
                   v-model="formData.customer_id"
+                  :disabled="!canEditRepairField('customer_name')"
                   placeholder="输入姓名或手机号检索"
                   filterable
                   remote
@@ -574,6 +576,7 @@
               <el-form-item label="维修时间">
                 <el-date-picker
                   v-model="formData.repair_time"
+                  :disabled="!canEditRepairField('repair_time')"
                   type="date"
                   :value-format="TIME_FORMATS.DATE"
                   placeholder="请选择维修时间"
@@ -590,6 +593,7 @@
               <el-form-item label="维修员">
                 <el-select
                   v-model="formData.technician_id"
+                  :disabled="!canEditRepairField('technician_name')"
                   placeholder="请选择维修员"
                   clearable
                 >
@@ -615,6 +619,7 @@
               >
                 <el-select
                   v-model="formData.brand_id"
+                  :disabled="!canEditRepairField('brand_name')"
                   placeholder="请选择品牌"
                   filterable
                   clearable
@@ -640,6 +645,7 @@
               >
                 <el-select
                   v-model="formData.phone_model"
+                  :disabled="!canEditRepairField('phone_model')"
                   placeholder="请输入手机型号"
                   filterable
                   allow-create
@@ -666,6 +672,7 @@
               <el-form-item label="颜色">
                 <el-select
                   v-model="formData.color_id"
+                  :disabled="!canEditRepairField('color_name')"
                   placeholder="请选择颜色"
                   filterable
                   clearable
@@ -688,6 +695,7 @@
               <el-form-item label="内存">
                 <el-select
                   v-model="formData.memory_id"
+                  :disabled="!canEditRepairField('memory_size')"
                   placeholder="请选择内存"
                   filterable
                   clearable
@@ -716,6 +724,7 @@
                 <el-input
                   v-model="formData.imei"
                   v-identifier-input="'serial-text'"
+                  :disabled="!canEditRepairField('imei')"
                   placeholder="请输入 IMEI"
                   @input="handleManualDeviceChange"
                 />
@@ -733,6 +742,7 @@
                 <el-input
                   v-model="formData.serial_number"
                   v-identifier-input="'serial-text'"
+                  :disabled="!canEditRepairField('serial_number')"
                   placeholder="请输入序列号"
                   @input="handleManualDeviceChange"
                 />
@@ -750,6 +760,7 @@
                 label="维修照片"
               >
                 <el-upload
+                  v-if="canEditRepairField('photos')"
                   class="repair-media-upload"
                   action="#"
                   multiple
@@ -792,7 +803,7 @@
                       <span class="repair-media-label">{{ media.type === 'video' ? '视频' : '图片' }}</span>
                     </el-button>
                     <MediaThumbnailActions
-                      removable
+                      :removable="canEditRepairField('photos')"
                       @remove="removeFormMedia(index)"
                     />
                   </div>
@@ -813,6 +824,7 @@
               >
                 <el-select
                   v-model="selectedProblems"
+                  :disabled="!canEditRepairField('problem_description')"
                   multiple
                   filterable
                   allow-create
@@ -840,6 +852,7 @@
               <el-form-item label="维修费">
                 <AmountInput
                   v-model="formData.actual_cost"
+                  :disabled="!canEditRepairField('actual_cost')"
                   :min="0"
                   :step="10"
                 />
@@ -858,6 +871,7 @@
               >
                 <el-input
                   v-model="formData.remarks"
+                  :disabled="!canEditRepairField('remarks')"
                   class="tf-textarea"
                   type="textarea"
                   :rows="2"
@@ -896,7 +910,7 @@
       >
         <div class="repair-media-manager">
           <el-upload
-            v-if="canEdit"
+            v-if="canEdit && canEditRepairField('photos')"
             action="#"
             multiple
             :show-file-list="false"
@@ -938,7 +952,7 @@
                 <span class="repair-media-label">{{ media.type === 'video' ? '视频' : '图片' }}</span>
               </el-button>
               <MediaThumbnailActions
-                :removable="canEdit"
+                :removable="canEdit && canEditRepairField('photos')"
                 @remove="removeManagerMedia(index)"
               />
             </div>
@@ -957,7 +971,7 @@
               关闭
             </el-button>
             <el-button
-              v-if="canEdit"
+              v-if="canEdit && canEditRepairField('photos')"
               type="primary"
               :loading="mediaSaving"
               @click="saveManagerMedia"
@@ -1098,6 +1112,10 @@ const canViewRepairField = (fieldName: string) => fieldPermissions.isFieldVisibl
   repairFieldMap[fieldName] || fieldName
 )
 
+const canEditRepairField = (name: string) => fieldPermissions.isFieldEditable(
+  'repairs_repairsview', repairFieldMap[name] || name, { allowUnconfigured: true }
+)
+
 const showStatsCards = computed(() => [
   'stats_pending', 'stats_processing', 'stats_completed', 'stats_monthly_revenue'
 ].some(canViewRepairField))
@@ -1108,7 +1126,7 @@ const showRepairSearchPanel = computed(() => showRepairSearchField.value || canV
 const showRepairStatusField = computed(() => canViewRepairField('status'))
 const requiredCreateFields = ['customer_name', 'brand_name', 'phone_model', 'problem_description']
 const canSubmitVisibleFields = computed(() => (
-  Boolean(editingRepairId.value) || requiredCreateFields.every(canViewRepairField)
+  editingRepairId.value ? Object.values(repairWriteFieldMap).some(canEditRepairField) : requiredCreateFields.every(canEditRepairField)
 ))
 
 const showActionField = computed(() => (
@@ -1134,7 +1152,7 @@ const repairWriteFieldMap: Record<keyof RepairOrderForm, string> = {
 
 const buildVisibleRepairPayload = (): Partial<RepairOrderForm> => Object.fromEntries(
   Object.entries(formData).filter(([field]) => (
-    canViewRepairField(repairWriteFieldMap[field as keyof RepairOrderForm])
+    canEditRepairField(repairWriteFieldMap[field as keyof RepairOrderForm])
   ))
 )
 
@@ -1541,7 +1559,7 @@ const closeMediaManager = () => {
   void cleanupPendingMedia()
 }
 const saveManagerMedia = async () => {
-  if (!managerRepair.value || !canEdit.value) return
+  if (!managerRepair.value || !canEdit.value || !canEditRepairField('photos')) return
   mediaSaving.value = true
   try {
     const response = await repairsApi.update(managerRepair.value.id, { photos: managerMedia.value })
@@ -1569,7 +1587,10 @@ const handleSubmit = async () => {
     return
   }
   formData.problem_description = selectedProblems.value.join('、')
-  if (!formData.customer_id || !formData.brand_id || !formData.phone_model || !formData.problem_description) {
+  if ((!editingRepairId.value || canEditRepairField('customer_name')) && !formData.customer_id ||
+    (!editingRepairId.value || canEditRepairField('brand_name')) && !formData.brand_id ||
+    (canEditRepairField('phone_model') && !formData.phone_model) ||
+    (canEditRepairField('problem_description') && !formData.problem_description)) {
     notifyError('请完整填写必填项')
     return
   }

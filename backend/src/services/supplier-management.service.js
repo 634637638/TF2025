@@ -46,7 +46,7 @@ const parseStatus = value => {
 
 const parseBusinessScope = value => ['phone', 'accessory', 'both'].includes(value) ? value : undefined
 
-const parseSupplierInput = body => parseInput(parseReferenceInput(body, { required: true, message: '供应商名称不能为空或格式不正确' }), {
+const parseSupplierInput = (body, required = true) => parseInput(parseReferenceInput(body, { required, message: '供应商名称不能为空或格式不正确' }), {
   contact: { type: 'string', maxLength: 50, label: '联系人' },
   phone: { type: 'string', maxLength: 20, label: '联系电话' },
   address: { type: 'string', maxLength: 200, multiline: true, label: '地址' },
@@ -184,37 +184,22 @@ class SupplierManagementService extends BaseService {
   }
 
   async update(id, body) {
-    body = parseSupplierInput(body)
+    body = parseSupplierInput(body, false)
     if (!this.connected()) throw this.createError('数据库未连接', 500)
     const supplierId = parseSupplierId(id)
     if (supplierId === null) throw this.createError('无效的供应商ID', 400)
-    const {
-      name, contact, phone, address, bank_info, tax_number, business_scope = 'both',
-      status, sort_order, remarks
-    } = body
-    const normalizedName = normalizeNullableString(name)
-    const statusValue = parseStatus(status)
-    const scopeValue = parseBusinessScope(business_scope)
-    const sortOrderValue = sort_order
-    if (!normalizedName) throw this.createError('供应商名称不能为空', 400)
-    if (statusValue === undefined || statusValue === null) throw this.createError('供应商状态只能是0或1', 400)
-    if (!scopeValue) throw this.createError('供应商业务范围无效', 400)
-    if (!Number.isInteger(sortOrderValue) || sortOrderValue < 0) throw this.createError('排序值必须是非负整数', 400)
-    const [duplicateRows] = await this.repository.findDuplicate(normalizedName, supplierId)
-    if (duplicateRows.length > 0) throw this.createError(`供应商名称"${normalizedName}"已存在，请使用其他名称`, 409)
-    const [result] = await this.repository.update([
-      normalizedName,
-      normalizeNullableString(contact),
-      normalizeNullableString(phone),
-      normalizeNullableString(address),
-      normalizeNullableString(bank_info),
-      normalizeNullableString(tax_number),
-      scopeValue,
-      statusValue,
-      sortOrderValue,
-      normalizeNullableString(remarks),
-      supplierId
-    ])
+    if (body.business_scope !== undefined && !parseBusinessScope(body.business_scope)) throw this.createError('供应商业务范围无效', 400)
+    const normalize = value => value === undefined ? undefined : normalizeNullableString(value)
+    const name = normalize(body.name)
+    if (name !== undefined) {
+      if (!name) throw this.createError('供应商名称不能为空', 400)
+      const [duplicates] = await this.repository.findDuplicate(name, supplierId)
+      if (duplicates.length) throw this.createError('供应商名称已存在', 409)
+    }
+    const values = [name, normalize(body.contact), normalize(body.phone), normalize(body.address), normalize(body.bank_info),
+      normalize(body.tax_number), body.business_scope, body.status, body.sort_order, normalize(body.remarks)]
+    if (values.every(value => value === undefined)) throw this.createError('没有要更新的字段', 400)
+    const [result] = await this.repository.update([...values, supplierId])
     if (result.affectedRows === 0) throw this.createError('供应商不存在', 404)
     return null
   }

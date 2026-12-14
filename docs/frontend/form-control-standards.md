@@ -181,6 +181,12 @@ Excel 导入同样在查询及业务写入前检查设备、姓名、手机号�
 
 因此，销售、库存、综合查询、系统设置、国补、工资、权限、基础资料、付款和 H5 管理页面必须使用同一公共控件入口；新增页面若出现页面级控件圆角或高度，`check:form-controls` 必须失败。
 
+## 选择框与下拉面板对齐
+
+手机、平板和电脑的普通 `el-select` 面板跟随当前选择框的实际宽度，左右边缘对齐。长名称和连续编码在选项内换行，面板高度随内容变化，超过列表高度后纵向滚动。日期、树形选择和级联面板保留独立布局。
+
+`frontend/src/styles.scss` 保留 Element Plus 随控件尺寸更新的宽度或最小宽度，限制选项内容对面板宽度的影响。页面无需额外设置弹层宽度。`check:form-controls` 检查公共宽度覆盖。使用 `node frontend/scripts/test-checkout-order.mjs --phone-query-only` 检查综合查询编辑的颜色、内存和长供应商名称，使用 `node frontend/scripts/test-region-address.mjs` 检查普通地区选择框。
+
 ## 下拉选项统一包围
 
 - Element Plus `el-select` 的弹出选项由 `frontend/src/styles.scss` 的公共 `.el-select-dropdown` 规则维护，页面无需另行接入或复制样式。

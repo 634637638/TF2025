@@ -285,26 +285,18 @@ class HomeSectionService {
    * 更新推荐区域
    */
   async updateSection(id, data) {
-    const { section_name, section_type, icon, is_enabled, sort_order, product_limit } = data
-    const query = `
-      UPDATE H5_home_sections
-      SET section_name = ?, section_type = ?, icon = ?, is_enabled = ?, sort_order = ?, product_limit = ?
-      WHERE id = ?
-    `
-    await db.getDatabase().query(query, [
-      section_name, section_type || 'products', icon || 'fas fa-list',
-      is_enabled !== false, sort_order || 0, product_limit || 10,
-      id
-    ])
-    return {
-      id,
-      section_name,
-      section_type: section_type || 'products',
-      icon: icon || 'fas fa-list',
-      is_enabled: is_enabled !== false,
-      sort_order: sort_order || 0,
-      product_limit: product_limit || 10
-    }
+    const changes = {}
+    if (data.section_name !== undefined) changes.section_name = data.section_name
+    if (data.section_type !== undefined) changes.section_type = data.section_type || 'products'
+    if (data.icon !== undefined) changes.icon = data.icon || 'fas fa-list'
+    if (data.is_enabled !== undefined) changes.is_enabled = Boolean(data.is_enabled)
+    if (data.sort_order !== undefined) changes.sort_order = data.sort_order
+    if (data.product_limit !== undefined) changes.product_limit = data.product_limit || 10
+    const columns = Object.keys(changes)
+    if (!columns.length) throw Object.assign(new Error('没有要更新的推荐区域字段'), { statusCode: 400 })
+    const assignments = columns.map(column => column + ' = ?').join(', ')
+    await db.getDatabase().query('UPDATE H5_home_sections SET ' + assignments + ' WHERE id = ?', [...Object.values(changes), id])
+    return { id, ...changes }
   }
 
   /**

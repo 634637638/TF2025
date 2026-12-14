@@ -21,13 +21,84 @@ class PhoneUpdateRepository {
       SELECT id, status, brand_id, model_id, color_id, memory_id, store_id,
              imei, serial_number, purchase_cost, sale_price, is_new,
              supplier_id, inventory_operator_id, sale_operator_id,
-             inventory_time, sale_time, remarks,
+             inventory_time, sale_time, remarks, payment_status,
+             (${getLatestActiveSaleIdSql('p', 'current_sale')}) AS current_sale_id,
              (SELECT i.order_id FROM sales_order_items i
                WHERE i.sale_id = (${getLatestActiveSaleIdSql('p', 'current_sale')})
                ORDER BY i.id DESC LIMIT 1) AS checkout_order_id
       FROM phones p WHERE id = ?${lock ? ' FOR UPDATE' : ''}
     `, [id])
     return rows[0] || null
+  }
+
+  async lockPayments(connection, orderId, saleId, customerId) {
+    const [rows] = orderId
+      ? await connection.execute(`SELECT id, order_id, customer_id, amount, payment_status FROM payment_records
+          WHERE sales_order_id = ? ORDER BY id FOR UPDATE`, [orderId])
+      : await connection.execute(`SELECT id, order_id, customer_id, amount, payment_status FROM payment_records
+          WHERE sales_order_id IS NULL AND order_id = ? AND customer_id = ? FOR UPDATE`, [saleId, customerId])
+    return rows
+  }
+
+  async correctPayment(connection, id, { customer_id, payment_method, payment_channel, amount, time }) {
+    await connection.execute(`UPDATE payment_records SET customer_id = ?, payment_method = ?, payment_channel = ?,
+      amount = ?, payment_time = COALESCE(?, payment_time) WHERE id = ?`,
+    [customer_id, payment_method, payment_channel, amount, time, id])
+  }
+
+  async hasAftersale(connection, orderId) {
+    const [rows] = await connection.execute('SELECT id FROM sales_aftersales WHERE order_id = ? LIMIT 1 FOR UPDATE', [orderId])
+    return rows.length > 0
+  }
+
+  async hasSettledCommission(connection, itemId) {
+    const [rows] = await connection.execute('SELECT id FROM salary_goods_settlements WHERE source_key = ? FOR UPDATE', [`goods_sale:${itemId}`])
+    return rows.length > 0
+  }
+
+  async correctItem(connection, row, time) {
+    await connection.execute(`UPDATE sales_order_items SET unit_price = ?, total_amount = ?, purchase_cost = ?,
+      points_awarded = ?, snapshot = ?, created_at = COALESCE(?, created_at) WHERE id = ? AND order_id = ?`,
+    [row.unit_price, row.total_amount, row.purchase_cost, row.points_awarded, JSON.stringify(row.snapshot), time, row.id, row.order_id])
+  }
+
+  async correctGoods(connection, row, header, seller, time) {
+    await connection.execute(`UPDATE accessory_sales SET store_id = ?, customer_id = ?, customer_name = ?, customer_phone = ?,
+      operator_id = ?, operator_name = COALESCE(?, operator_name), sale_time = COALESCE(?, sale_time) WHERE id = ?`,
+    [header.store_id, header.customer_id, header.customer_name, header.customer_phone, header.operator_id,
+      seller ? seller.name || seller.username : null, time, row.accessory_sale_id])
+  }
+
+  async correctFilms(connection, header, time, phone) {
+    await connection.execute(`UPDATE customer_film_services SET customer_id = ?, store_id = ?, operator_id = ?,
+      business_time = COALESCE(?, business_time) WHERE order_id = ?`,
+    [header.customer_id, header.store_id, header.operator_id, time, header.id])
+    if (phone) await connection.execute(`UPDATE customer_film_services SET model_id = ?,
+      phone_snapshot = JSON_SET(phone_snapshot, '$.model_name', ?) WHERE order_id = ? AND phone_id = ?`,
+    [phone.model_id, phone.model_name, header.id, phone.id])
+  }
+
+  async correctPreorder(connection, sale, price, time, operatorId) {
+    const [rows] = await connection.execute(`SELECT id, customer_id FROM preorders
+      WHERE sale_id = ? AND status = 'completed' FOR UPDATE`, [sale.sale_id])
+    for (const row of rows) {
+      if (Number(row.customer_id) !== Number(sale.sale_customer_id) || sale.phone_sale_type !== 'retail') {
+        throw Object.assign(new Error('预定交付的客户或交易类型与预定单不符，请先核对预定单'), { statusCode: 409 })
+      }
+      await connection.execute(`UPDATE preorders SET actual_price = ?, remaining_amount = GREATEST(0, ? - COALESCE(deposit_amount, 0)),
+        delivered_time = COALESCE(?, delivered_time), operator_id = ?, updated_at = NOW() WHERE id = ?`,
+      [price, price, time, operatorId, row.id])
+    }
+  }
+
+  async correctOrder(connection, order, time) {
+    await connection.execute(`UPDATE sales_orders SET customer_id = ?, customer_name = ?, customer_phone = ?, operator_id = ?,
+      store_id = ?, order_date = COALESCE(?, order_date), completed_date = COALESCE(?, completed_date),
+      payment_method = ?, payment_channel = ?, total_amount = ?, final_amount = ?, paid_amount = ?,
+      total_cost = ?, total_profit = ?, points_awarded = ?, checkout_result = ?, updated_at = NOW() WHERE id = ?`,
+    [order.customer_id, order.customer_name, order.customer_phone, order.operator_id, order.store_id, time, time,
+      order.payment_method, order.payment_channel, order.total_amount, order.final_amount, order.paid_amount,
+      order.total_cost, order.total_profit, order.points_awarded, JSON.stringify(order.checkout_result), order.id])
   }
 
   async findDuplicateImei(connection, imei, phoneId) {
@@ -38,14 +109,6 @@ class PhoneUpdateRepository {
       WHERE p.imei = ? AND p.id != ?
     `, [imei, phoneId])
     return rows
-  }
-
-  async getPhoneOperatorIds(connection, phoneId) {
-    const [rows] = await connection.execute(
-      'SELECT inventory_operator_id, sale_operator_id FROM phones WHERE id = ?',
-      [phoneId]
-    )
-    return rows[0] || null
   }
 
   async lockPhoneStatus(connection, phoneId) {
@@ -62,13 +125,13 @@ class PhoneUpdateRepository {
   }
 
   async findCustomerById(connection, customerId) {
-    const [rows] = await connection.execute('SELECT id, name, phone, apple_id FROM customers WHERE id = ?', [customerId])
+    const [rows] = await connection.execute('SELECT id, name, phone, apple_id FROM customers WHERE id = ? FOR UPDATE', [customerId])
     return rows[0] || null
   }
 
   async findCustomerByPhone(connection, phone) {
     const [rows] = await connection.execute(
-      'SELECT id, name, apple_id FROM customers WHERE phone = ? ORDER BY id DESC LIMIT 1',
+      'SELECT id, name, phone, apple_id FROM customers WHERE phone = ? ORDER BY id DESC LIMIT 1 FOR UPDATE',
       [phone]
     )
     return rows[0] || null
@@ -102,18 +165,10 @@ class PhoneUpdateRepository {
               s.invoice_number, s.sale_price, s.purchase_cost, s.sale_type,
               s.payment_method, s.payment_channel
        FROM phones p JOIN sales s ON s.id = (${getLatestActiveSaleIdSql('p', 'current_sale')})
-       WHERE p.id = ?`,
+       WHERE p.id = ? FOR UPDATE`,
       [phoneId]
     )
     return rows[0] || null
-  }
-
-  async syncCompletedPreorderOperator(connection, { operatorId, saleId, phoneId }) {
-    await connection.execute(`
-      UPDATE preorders
-      SET operator_id = ?, sale_id = ?, updated_at = NOW()
-      WHERE matched_phone_id = ? AND status = 'completed'
-    `, [operatorId, saleId, phoneId])
   }
 
   async createSale(connection, values) {

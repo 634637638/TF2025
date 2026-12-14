@@ -520,7 +520,8 @@ class SupplierPaymentService {
         const [phones] = await connection.execute(`
           SELECT
             id,
-                  imei,
+            store_id,
+            imei,
             supplier_id,
             payment_status,
             payment_method,
@@ -609,13 +610,17 @@ class SupplierPaymentService {
           throw new Error('未找到可编辑的打款批次')
         }
 
-        await connection.execute(`
-          UPDATE phones
-          SET payment_method = ?,
-              payment_time = ?,
-              payment_remarks = ?
-          WHERE id IN (${batchIds.map(() => '?').join(',')})
-        `, [nextPaymentMethod, paymentTime, nextPaymentRemarks, ...batchIds])
+        // 同一批次各行可能有不同备注，未授权或省略的字段保留每行自身的原值。
+        const updates = []
+        const params = []
+        if (payment_method !== undefined) { updates.push('payment_method = ?'); params.push(nextPaymentMethod) }
+        if (payment_time !== undefined) { updates.push('payment_time = ?'); params.push(paymentTime) }
+        if (payment_remarks !== undefined) { updates.push('payment_remarks = ?'); params.push(nextPaymentRemarks) }
+        if (!updates.length) throw Object.assign(new Error('没有要更新的打款字段'), { statusCode: 400 })
+        await connection.execute(
+          'UPDATE phones SET ' + updates.join(', ') + ' WHERE id IN (' + batchIds.map(() => '?').join(',') + ')',
+          [...params, ...batchIds]
+        )
 
         await connection.commit()
 

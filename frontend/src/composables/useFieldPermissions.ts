@@ -1,3 +1,4 @@
+import writeFields from '../../../backend/src/config/field-write-mappings.json'
 import { ref, computed, watch } from 'vue'
 import { useAuthStore } from '@/stores/auth'
 import { unifiedApi as api } from '@/utils/unified-api'
@@ -217,6 +218,19 @@ export function useFieldPermissions() {
   }
 
   // 初始化 - 实时获取权限
+  // 密码等独立动作参数由调用方显式传入，普通业务字段只按登记范围选取。
+  const pickEditableFields = (key: keyof typeof writeFields, input: object) => {
+    const { moduleKey, fields } = writeFields[key]
+    const allowed = new Set(Object.entries(fields)
+      .filter(([, fieldId]) => isFieldEditable(moduleKey, fieldId, { allowUnconfigured: true }))
+      .map(([name]) => name))
+    const selected: Record<string, unknown> = {}
+    for (const name of allowed) {
+      if (Object.prototype.hasOwnProperty.call(input, name)) selected[name] = Reflect.get(input, name)
+    }
+    return selected
+  }
+
   const init = async (forceRefresh = false) => {
     // 如果有token，直接从服务器获取最新权限
     if (authStore.token) {
@@ -234,6 +248,7 @@ export function useFieldPermissions() {
     getModuleFieldPermissions,
     isFieldVisible,
     isFieldEditable,
+    pickEditableFields,
     hasModulePermission,
     fetchUserFieldPermissions,
     getFieldPermissionClass,

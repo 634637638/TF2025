@@ -20,7 +20,7 @@ test('分享 routes 保留公开签名附件、权限和字段权限并委托业
   assert.ok(route.indexOf("'/files/:filename'") < route.indexOf('router.use(unifiedAuth)'))
   assert.match(route, /requirePermission\('shared:view'\), sharedController\.list\.bind/)
   assert.match(route, /requirePermission\('shared:create'\), sharedController\.rejectHiddenWrites\(SharedController\.FIELD_WRITE_IDS\)/)
-  assert.match(route, /requireAnyPermission\(\['shared:create', 'shared:edit', 'shared:manage'\]\), sharedController\.requireVisibleField\('post_info\.attachments'\)/)
+  assert.match(route, /requireAnyPermission\(\['shared:create', 'shared:edit', 'shared:manage'\]\), sharedFields\.action\('attachments', 'content'\), uploadSharedFiles/)
   assert.equal((route.match(/sharedController\.[A-Za-z]+\.bind\(sharedController\)/g) || []).length, 15)
   assert.doesNotMatch(route, /async\s*\(/)
 })

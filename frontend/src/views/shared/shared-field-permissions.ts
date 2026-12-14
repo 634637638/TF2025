@@ -17,6 +17,12 @@ export const canViewSharedField = (field: SharedFieldName) => fieldPermissions.i
   SHARED_FIELD_IDS[field]
 )
 
+export const canEditSharedField = (field: SharedFieldName) => fieldPermissions.isFieldEditable(
+  SHARED_FIELD_MODULE_KEY,
+  SHARED_FIELD_IDS[field],
+  { allowUnconfigured: true }
+)
+
 export const pickVisibleSharedFields = <T extends object>(
   source: T,
   fieldMap: Partial<Record<keyof T, SharedFieldName>>

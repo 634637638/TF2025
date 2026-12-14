@@ -146,7 +146,7 @@ export default defineComponent({
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 16px;
+  gap: var(--tf-space-3);
   width: min(280px, 100%);
   min-width: 0;
   padding: 24px 22px 22px;
@@ -171,13 +171,14 @@ export default defineComponent({
 }
 
 .global-loading-ring {
+  --loading-frame-size: calc(var(--tf-loading-spinner-medium) * 2 + var(--tf-space-2));
   position: relative;
   z-index: 1;
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 76px;
-  height: 76px;
+  width: var(--loading-frame-size);
+  height: var(--loading-frame-size);
   border-radius: 50%;
   background: rgba(239, 246, 255, 0.9);
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.9), 0 12px 26px rgba(37, 99, 235, 0.14);
@@ -186,7 +187,7 @@ export default defineComponent({
 .global-loading-ring::before {
   content: '';
   position: absolute;
-  inset: -14px;
+  inset: calc(-1 * var(--tf-space-1));
   border-radius: 50%;
   border: 1px solid rgba(56, 189, 248, 0.28);
   animation: ring-pulse 1.8s ease-in-out infinite;
@@ -198,13 +199,11 @@ export default defineComponent({
 }
 
 .global-loading-ring--small {
-  width: 64px;
-  height: 64px;
+  --loading-frame-size: calc(var(--tf-loading-spinner-small) * 2 + var(--tf-space-2));
 }
 
 .global-loading-ring--large {
-  width: 92px;
-  height: 92px;
+  --loading-frame-size: calc(var(--tf-loading-spinner-large) * 2 + var(--tf-space-2));
 }
 
 .loading-copy {
@@ -216,7 +215,7 @@ export default defineComponent({
 }
 
 .loading-title {
-  font-size: var(--tf-type-scale-15);
+  font-size: var(--tf-loading-font-size);
   color: var(--tf-loading-surface-text, var(--tf-color-slate-900));
   font-weight: 800;
   letter-spacing: 0;
@@ -224,7 +223,7 @@ export default defineComponent({
 
 .loading-subtitle {
   margin-top: 6px;
-  font-size: var(--tf-type-scale-12);
+  font-size: var(--tf-loading-font-size);
   color: var(--tf-color-slate-500);
   font-weight: 600;
   letter-spacing: 0;

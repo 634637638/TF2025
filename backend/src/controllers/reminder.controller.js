@@ -10,18 +10,8 @@ const { parseInput } = require('../middleware/validation')
 const parseId = id => parseInput({ id }, { id: { type: 'id', required: true } }).id
 
 const REMINDER_FIELD_MODULE_KEY = 'reminders_reminderview'
-const REMINDER_WRITE_FIELD_IDS = {
-  type_id: 'type_info.type_name', title: 'basic_info.title', content: 'basic_info.content', priority: 'basic_info.priority',
-  target_mode: 'target_info.target_mode', target_user_ids: 'target_info.target_users', repeat_type: 'repeat_info.repeat_type',
-  interval_value: 'repeat_info.interval_value', weekdays: 'repeat_info.weekdays', year_month: 'repeat_info.repeat_type',
-  month_day: 'repeat_info.repeat_type', missing_day_policy: 'repeat_info.repeat_type', start_at: 'schedule_info.start_at',
-  remind_before_days: 'schedule_info.remind_before_days', end_type: 'repeat_info.end_type', end_at: 'repeat_info.end_at',
-  occurrence_limit: 'repeat_info.occurrence_limit'
-}
-const REMINDER_TYPE_WRITE_FIELD_IDS = {
-  name: 'type_info.type_name', default_remind_days: 'type_info.default_remind_days',
-  color: 'type_info.type_color', sort_order: 'type_info.sort_order', is_active: 'type_info.is_active'
-}
+const REMINDER_WRITE_FIELD_IDS = require('../config/field-write-mappings.json').reminders.fields
+const REMINDER_TYPE_WRITE_FIELD_IDS = require('../config/field-write-mappings.json').remindersType.fields
 const REMINDER_RESPONSE_KEYS = {
   'basic_info.title': ['title'], 'basic_info.content': ['content'], 'basic_info.priority': ['priority'],
   'type_info.type_name': ['type_id', 'type_name'], 'type_info.default_remind_days': ['default_remind_days'],

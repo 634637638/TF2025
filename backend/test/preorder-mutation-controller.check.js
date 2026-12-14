@@ -35,9 +35,9 @@ test('预定删除 route 保留认证、删除权限并委托 mutation controlle
 
   assert.match(route, /router\.delete\('\/:id', unifiedAuth, requirePermission\('preorders:delete'\), preorderMutationController\.remove\.bind\(preorderMutationController\)\)/)
   assert.match(route, /router\.put\('\/:id\/cancel', unifiedAuth, requirePermission\('preorders:cancel'\), preorderMutationController\.cancel\.bind\(preorderMutationController\)\)/)
-  assert.match(route, /router\.put\('\/:id\/deliver', unifiedAuth, requirePermission\('preorders:deliver'\), rejectHiddenPreorderWriteFields, preorderMutationController\.deliver\.bind\(preorderMutationController\)\)/)
+  assert.match(route, /router\.put\('\/:id\/deliver', unifiedAuth, requirePermission\('preorders:deliver'\), rejectHiddenPreorderActionFields, preorderMutationController\.deliver\.bind\(preorderMutationController\)\)/)
   assert.match(route, /router\.put\('\/:id\/restore', unifiedAuth, requirePermission\('preorders:edit'\), preorderMutationController\.restore\.bind\(preorderMutationController\)\)/)
-  assert.match(route, /router\.put\('\/:id\/match', unifiedAuth, requirePermission\('preorders:match'\), rejectHiddenPreorderWriteFields, preorderMutationController\.match\.bind\(preorderMutationController\)\)/)
+  assert.match(route, /router\.put\('\/:id\/match', unifiedAuth, requirePermission\('preorders:match'\), rejectHiddenPreorderActionFields, preorderMutationController\.match\.bind\(preorderMutationController\)\)/)
   assert.match(route, /router\.put\('\/:id', unifiedAuth, requirePermission\('preorders:edit'\), rejectHiddenPreorderWriteFields, preorderMutationController\.update\.bind\(preorderMutationController\)\)/)
   assert.match(route, /router\.post\('\/', unifiedAuth, requirePermission\('preorders:create'\), rejectHiddenPreorderWriteFields, preorderMutationController\.create\.bind\(preorderMutationController\)\)/)
   assert.doesNotMatch(route, /router\.put\('\/:id'[^\n]*async\s*\(/)

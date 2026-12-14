@@ -16,8 +16,8 @@ test('首页推荐 routes 保留公开访问边界和管理权限并全部委托
 
   assert.match(route, /router\.get\('\/public\/home\/sections', homeSectionController\.getActiveSections\.bind/)
   assert.match(route, /router\.get\('\/home\/sections', unifiedAuth, requirePermission\('home-sections:view'\), homeSectionController\.getAllSections\.bind/)
-  assert.match(route, /router\.post\('\/home\/sections', unifiedAuth, requirePermission\('home-sections:create'\), homeSectionController\.createSection\.bind/)
-  assert.match(route, /router\.put\('\/home\/sections\/:id', unifiedAuth, requirePermission\('home-sections:edit'\), homeSectionController\.updateSection\.bind/)
+  assert.match(route, /router\.post\('\/home\/sections', unifiedAuth, requirePermission\('home-sections:create'\), sectionFields\.write, homeSectionController\.createSection\.bind/)
+  assert.match(route, /router\.put\('\/home\/sections\/:id', unifiedAuth, requirePermission\('home-sections:edit'\), sectionFields\.write, homeSectionController\.updateSection\.bind/)
   assert.match(route, /router\.delete\('\/home\/sections\/:id', unifiedAuth, requirePermission\('home-sections:delete'\), homeSectionController\.deleteSection\.bind/)
   assert.equal((route.match(/homeSectionController\.[A-Za-z]+\.bind\(homeSectionController\)/g) || []).length, 12)
   assert.doesNotMatch(route, /async\s*\(/)

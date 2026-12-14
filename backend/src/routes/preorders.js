@@ -63,25 +63,20 @@ const preorderReadController = new PreorderReadController({
 })
 const preorderMutationController = new PreorderMutationController({ maskItem: maskPreorderItem })
 
+const preorderFields = require('../middleware/field-access').forModule('preorders')
+const rejectHiddenPreorderWriteFields = (req, res, next) => (
+  req.body?.customer_id === undefined
+    ? preorderFields.write(req, res, next)
+    : preorderFields.write({ user: req.user, body: { ...req.body, customer_phone: true } }, res, next)
+)
 const PREORDER_WRITE_FIELD_IDS = {
-  created_by: 'operator_info.operator_name',
-  customer_id: 'customer_info.customer_name',
-  store_id: 'store_info.store_name',
-  brand_id: 'product_info.brand_name',
-  model_id: 'product_info.model_name',
-  color_id: 'product_info.color_name',
-  memory_id: 'product_info.memory_size',
-  is_new: 'product_info.is_new',
-  total_price: 'price_info.total_price',
+  ...require('../config/field-write-mappings.json').preorders.fields,
   actual_price: 'price_info.actual_price',
-  deposit_amount: 'price_info.deposit_amount',
-  expected_arrival: 'time_info.expected_arrival',
   arrival_date: 'time_info.expected_arrival',
-  actual_model: 'product_info.model_name',
-  remarks: 'other_info.remarks'
+  actual_model: 'product_info.model_name'
 }
 
-const rejectHiddenPreorderWriteFields = async (req, res, next) => {
+const rejectHiddenPreorderActionFields = async (req, res, next) => {
   try {
     const hiddenFields = await getPreorderHiddenFields(req)
     const deniedEntry = Object.entries(PREORDER_WRITE_FIELD_IDS).find(([bodyField, fieldId]) => (
@@ -161,7 +156,7 @@ router.post('/', unifiedAuth, requirePermission('preorders:create'), rejectHidde
  * 匹配预定单（将手机分配给预定单；已匹配且未交付时可更换设备）
  * PUT /api/preorders/:id/match
  */
-router.put('/:id/match', unifiedAuth, requirePermission('preorders:match'), rejectHiddenPreorderWriteFields, preorderMutationController.match.bind(preorderMutationController))
+router.put('/:id/match', unifiedAuth, requirePermission('preorders:match'), rejectHiddenPreorderActionFields, preorderMutationController.match.bind(preorderMutationController))
 
 /**
  * 完成交付（标记为已交付）
@@ -171,7 +166,7 @@ router.put('/:id/match', unifiedAuth, requirePermission('preorders:match'), reje
  * 更新设备状态、写入销售时间并完成预定单；保留这个地址仅用于给旧客户端
  * 返回明确提示，不能让旧流程绕过销售记录直接改库存状态。
  */
-router.put('/:id/deliver', unifiedAuth, requirePermission('preorders:deliver'), rejectHiddenPreorderWriteFields, preorderMutationController.deliver.bind(preorderMutationController))
+router.put('/:id/deliver', unifiedAuth, requirePermission('preorders:deliver'), rejectHiddenPreorderActionFields, preorderMutationController.deliver.bind(preorderMutationController))
 
 /**
  * 取消预定单

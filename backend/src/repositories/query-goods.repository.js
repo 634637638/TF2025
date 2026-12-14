@@ -58,7 +58,8 @@ class QueryGoodsRepository {
   constructor({ database = getDatabase } = {}) { this.database = database }
   withConnection(operation) { return withConnection(this.database, operation) }
 
-  async originalOrder(scope, id, source, connection) {
+  async originalOrder(scope, id, source, connection, { lock = false } = {}) {
+    const suffix = lock ? ' FOR UPDATE' : ''
     const phone = source === 'phone'
     const sourceJoin = phone ? "JOIN sales_order_items origin ON origin.order_id = o.id AND origin.item_type = 'phone' JOIN sales sale ON sale.id = origin.sale_id"
       : "JOIN sales_order_items origin ON origin.order_id = o.id AND origin.item_type = 'accessory' JOIN accessory_sales sale ON sale.id = origin.accessory_sale_id"
@@ -68,13 +69,15 @@ class QueryGoodsRepository {
     const [headers] = await connection.query(`SELECT o.id, o.order_no, o.customer_name, o.customer_phone, o.store_id,
       st.name AS store_name, seller.name AS operator_name, o.customer_id, o.operator_id,
       COALESCE(sale.sale_time, sale.created_at) AS sale_time, o.remarks, o.total_amount, o.final_amount, o.paid_amount, o.points_awarded
+      ${lock ? ', o.order_date, o.payment_method, o.payment_channel, o.payment_status, o.checkout_result, o.points_config_snapshot' : ''}
       FROM sales_orders o ${sourceJoin} LEFT JOIN stores st ON st.id = o.store_id
       LEFT JOIN users seller ON seller.id = o.operator_id
-      WHERE ${conditions.join(' AND ')}`, params)
+      WHERE ${conditions.join(' AND ')}${suffix}`, params)
     if (!headers.length) return null
     if (headers.length !== 1) throw Object.assign(new Error('共同原单关联不唯一'), { statusCode: 409, code: 'CHECKOUT_FACTS_CONFLICT' })
     const [items] = await connection.query(`SELECT i.*, ps.phone_id AS sale_phone_id, ps.sale_price AS phone_sale_price,
-      ps.invoice_number AS phone_sale_no, gs.sale_no AS goods_sale_no, gs.quantity AS goods_quantity,
+      ps.invoice_number AS phone_sale_no, ps.sale_type AS phone_sale_type,
+      ${lock ? 'ps.points_awarded AS sale_points, ps.purchase_cost AS sale_cost, ps.status AS phone_transaction_status, ps.sale_time AS phone_sale_time,' : ''} gs.sale_no AS goods_sale_no, gs.quantity AS goods_quantity,
       gs.unit_price AS goods_unit_price, gs.total_price AS goods_total_price, gs.sale_type AS goods_sale_type,
       gs.accessory_id AS goods_accessory_id,
       CASE WHEN i.item_type = 'phone' THEN ps.customer_id ELSE gs.customer_id END AS sale_customer_id,
@@ -83,7 +86,7 @@ class QueryGoodsRepository {
       FROM sales_order_items i LEFT JOIN sales ps ON ps.id = i.sale_id AND i.item_type = 'phone'
       LEFT JOIN accessory_sales gs ON gs.id = i.accessory_sale_id AND i.item_type = 'accessory'
       LEFT JOIN sales linked ON linked.id = i.linked_phone_sale_id
-      WHERE i.order_id = ? ORDER BY i.id`, [headers[0].id])
+      WHERE i.order_id = ? ORDER BY i.id${suffix}`, [headers[0].id])
     return { header: headers[0], items }
   }
 

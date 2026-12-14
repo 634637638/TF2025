@@ -472,7 +472,11 @@ test('repairs supports remote customer lookup/create and multi-item fault record
   const repairsView = fs.readFileSync(path.join(root, 'frontend/src/views/repairs/RepairsView.vue'), 'utf8')
 
   assert.match(repairsRoute, /router\.get\('\/customers\/search'/)
-  assert.match(repairsRoute, /router\.post\('\/customers'/)
+  assert.match(repairsView, /searchCustomerOptions\(.*'repairs'\)/)
+  assert.match(repairsView, /v-permission="'customers:create'"/)
+  assert.match(repairsView, /await createCustomerProfile\(/)
+  const customerOptions = fs.readFileSync(path.join(root, 'frontend/src/services/customer-options.ts'), 'utf8')
+  assert.match(customerOptions, /post.*['"]\/customers['"]/i)
   assert.match(repairsRoute, /requirePermission\('repairs:create'\)/)
   assert.match(repairsView, /multiple\s+filterable\s+allow-create/)
   for (const fault of ['换屏幕', '换电池', '维修主板', '换框', '更换相机', '维修尾插', '换听筒', '换扬声器']) {

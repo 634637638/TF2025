@@ -57,6 +57,12 @@ export const canViewRentalField = (fieldName: RentalFieldName) => fieldPermissio
   RENTAL_FIELD_IDS[fieldName]
 )
 
+export const canEditRentalField = (fieldName: RentalFieldName) => fieldPermissions.isFieldEditable(
+  RENTAL_FIELD_MODULE_KEY,
+  RENTAL_FIELD_IDS[fieldName],
+  { allowUnconfigured: true }
+)
+
 export const pickVisibleRentalFields = <T extends object>(
   source: T,
   fieldMap: Partial<Record<keyof T, RentalFieldName>>

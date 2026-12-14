@@ -84,7 +84,7 @@ test('国补和维修媒体不再把登录 JWT 放进 URL', () => {
   assert.match(subsidyPhotoSubmission, /validateSubmittedSubsidyPhotos/)
   assert.match(subsidyPhotoSubmission, /国补照片已被其他记录使用/)
   assert.match(subsidyPhotosService, /for \(const photoPath of removedPaths\)/)
-  assert.match(subsidy, /router\.post\([\s\S]*'\/apply',[\s\S]*requirePermission\('subsidy:create'\),[\s\S]*requireSubsidyUploadWhenPhotosPresent,[\s\S]*subsidyApplyController\.create\.bind\(subsidyApplyController\)/)
+  assert.match(subsidy, /router\.post\([\s\S]*'\/apply',[\s\S]*requirePermission\('subsidy:create'\),[\s\S]*requireSubsidyPhotoUploadWhenPhotosPresent,[\s\S]*subsidyApplyController\.create\.bind\(subsidyApplyController\)/)
   assert.match(subsidyApplyRepository, /SELECT id, apply_status FROM national_subsidies WHERE phone_id = \? FOR UPDATE/)
   assert.match(subsidyPhotosService, /!previousPaths\.has\(relativePath\) \|\| nextPaths\.has\(relativePath\)/)
   assert.doesNotMatch(subsidy, /for \(const photoUrl of deletedPhotos \|\| \[\]\)/)

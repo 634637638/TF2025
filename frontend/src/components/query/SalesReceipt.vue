@@ -46,7 +46,10 @@
           >
             <span class="item-info">{{ result.brand_name }} {{ result.model_name }} - {{ result.color_name }} {{ result.memory_size }}</span>
             <span class="item-imei">IMEI: {{ result.imei }}</span>
-            <span class="item-price">¥{{ formatPrice(Number(result.sale_price) || 0) }}</span>
+            <span
+              v-if="priceVisible"
+              class="item-price"
+            >¥{{ formatPrice(Number(result.sale_price) || 0) }}</span>
           </div>
         </div>
 
@@ -80,7 +83,7 @@
               </div>
               <div class="receipt-meta-item">
                 <span>销售时间</span>
-                <strong class="receipt-date-value">{{ receiptDate }}</strong>
+                <strong class="receipt-date-value">{{ phoneVisible('time_info.sale_time') ? receiptDate : '-' }}</strong>
               </div>
             </div>
           </header>
@@ -100,7 +103,7 @@
                 </div>
               </div>
               <div
-                v-if="hasCustomerInfo && customerPhone"
+                v-if="hasCustomerInfo && phoneVisible('customer_info.customer_phone') && customerPhone"
                 class="party-item"
               >
                 <div class="party-field">
@@ -127,7 +130,7 @@
                 </div>
               </div>
               <div
-                v-if="showSupplierReceiverInfo && customerPhone"
+                v-if="showSupplierReceiverInfo && phoneVisible('customer_info.customer_phone') && customerPhone"
                 class="party-item"
               >
                 <div class="party-field">
@@ -139,7 +142,7 @@
             <div class="party-column">
               <div class="party-field">
                 <span class="party-label">销售门店</span>
-                <strong class="party-value party-value--store">{{ storeName || '-' }}</strong>
+                <strong class="party-value party-value--store">{{ phoneVisible('store_info.store_name') ? storeName || '-' : '-' }}</strong>
               </div>
               <div
                 v-if="props.status !== 'supplier_proxy'"
@@ -237,7 +240,10 @@
                         class="receipt-phone-spec__separator"
                         aria-hidden="true"
                       >/</span>
-                      <span :class="['condition-badge', row.item.isNew === 1 ? 'condition-new' : 'condition-used']">
+                      <span
+                        v-if="phoneVisible('basic_info.is_new')"
+                        :class="['condition-badge', row.item.isNew === 1 ? 'condition-new' : 'condition-used']"
+                      >
                         {{ row.item.isNew === 1 ? '全新' : '二手' }}
                       </span>
                     </div>
@@ -295,7 +301,10 @@
               >
                 <template #default="{ row }">
                   <template v-if="row.kind === 'phone'">
-                    <strong class="receipt-product-amount">{{ `¥${formatPrice(row.item.salePrice)}` }}</strong>
+                    <strong
+                      v-if="priceVisible"
+                      class="receipt-product-amount"
+                    >{{ `¥${formatPrice(row.item.salePrice)}` }}</strong>
                   </template>
                   <div
                     v-else-if="row.kind === 'accessory'"
@@ -340,7 +349,7 @@
             <div class="receipt-signature-meta">
               <div class="receipt-signature-item">
                 <strong>销售员：</strong>
-                <span>{{ salesOperator || '-' }}</span>
+                <span>{{ phoneVisible('operator_info.sale_operator') ? salesOperator || '-' : '-' }}</span>
               </div>
             </div>
           </footer>
@@ -395,6 +404,7 @@ import { isGiftReturnAgreement } from '@/utils/query-goods'
 import type { ReceiptItem, SearchPhoneResult, PhoneReceiptAccessory } from '@/types/sales-receipt'
 import { useLatestRequest } from '@/composables/useLatestRequest'
 import { usePagePermissions } from '@/composables/usePagePermissions'
+import { fieldPermissions } from '@/composables/useFieldPermissions'
 import { canViewQueryGoodsField as canViewAccessoryField } from '@/components/accessory-field-permissions'
 import { getTextColumnMinWidth } from '@/utils/table-layout'
 
@@ -483,16 +493,18 @@ const receiptNotes = computed(() => {
 })
 const receiptNotesTitle = '【售后说明】'
 const receiptStatusText = computed(() => props.status === 'supplier_proxy' ? '已完成划拨' : '已完成')
+const phoneVisible = (field: string) => fieldPermissions.isFieldVisible('query_queryview', field)
+const priceVisible = computed(() => phoneVisible('basic_info.sale_price'))
 const modalTitle = computed(() => receiptConfig.value.title)
 const receiptNumber = computed(() => props.receiptNumber || '待生成')
 const receiptDate = computed(() => props.saleDate
   ? TimeUtil.format(props.saleDate, TIME_FORMATS.DISPLAY_DATE)
   : TimeUtil.nowFormatted(TIME_FORMATS.DISPLAY_DATE))
 
-const hasCustomerInfo = computed(() => Boolean((props.status === 'sold' || props.status === 'peer_transfer') && props.customerName))
+const hasCustomerInfo = computed(() => Boolean((props.status === 'sold' || props.status === 'peer_transfer') && phoneVisible('customer_info.customer_name') && props.customerName))
 const customerRoleLabel = '客户姓名'
-const showSupplierInfo = computed(() => Boolean(props.status === 'supplier_proxy' && props.supplierName))
-const showSupplierReceiverInfo = computed(() => Boolean(props.status === 'supplier_proxy' && props.customerName))
+const showSupplierInfo = computed(() => Boolean(props.status === 'supplier_proxy' && phoneVisible('supplier_info.supplier_name') && props.supplierName))
+const showSupplierReceiverInfo = computed(() => Boolean(props.status === 'supplier_proxy' && phoneVisible('customer_info.customer_name') && props.customerName))
 
 const queryPermissions = usePagePermissions('query')
 const canViewAccessories = computed(() => queryPermissions.canView.value && queryPermissions.hasPermission('goods-view'))
@@ -597,7 +609,7 @@ const receiptSpanMethod = ({ row, columnIndex }: { row: ReceiptTableRow; columnI
   return columnIndex === 0 ? [1, 6] : [0, 0]
 }
 const canExport = computed(() => !accessoryLoading.value && !accessoryError.value)
-const canTotal = computed(() => canExport.value && accessoryRows.value.every(row => row.goods.total_price !== null) &&
+const canTotal = computed(() => priceVisible.value && canExport.value && accessoryRows.value.every(row => row.goods.total_price !== null) &&
   (!accessoryRows.value.length || canViewAccessoryField('total_price') && canViewAccessoryField('unit_price') && canViewAccessoryField('total_quantity') && canViewAccessoryField('usage_type')))
 const receiptMoney = (amount: string | number | null | undefined) => amount === null || amount === undefined ? '-' : `¥${formatAmount(amount)}`
 // 金额按分相加；配件使用成交净额，赠品为零，不按参考价或积分抵扣前金额计入。

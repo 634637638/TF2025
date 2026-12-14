@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os'
 import { resolve, join } from 'node:path'
 import { createServer } from 'vite'
 import vue from '@vitejs/plugin-vue'
+import { checkSelectLayout } from './lib/overlay-browser-fixture.mjs'
 
 const root = resolve(import.meta.dirname, '..')
 const requireBackend = createRequire(resolve(root, '../backend/package.json'))
@@ -111,6 +112,7 @@ try {
       let target
       for (const option of options) if ((await option.evaluate(element => element.textContent.trim())) === '西城区') { target = option; break }
       assert.ok(target, '县区下拉缺少实际版本数据')
+      await checkSelectLayout(page, selects[2], '县区')
       await target.click()
       await page.waitForFunction(() => window.fixtureState.location.district === '西城区' && window.fixtureState.location.town === '' && window.fixtureState.location.village === '')
       assert.equal(await page.$eval('textarea', input => input.value), '历史门牌 1号')

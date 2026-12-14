@@ -154,6 +154,20 @@
             <span class="summary-value">{{ currentDetail.salesman_name || '-' }}</span>
           </div>
           <div
+            v-if="fieldVisibility.id"
+            class="summary-item"
+          >
+            <span class="summary-label">记录ID</span>
+            <span class="summary-value">{{ currentDetail.id }}</span>
+          </div>
+          <div
+            v-if="fieldVisibility.created_at"
+            class="summary-item"
+          >
+            <span class="summary-label">新增时间</span>
+            <span class="summary-value">{{ formatDateTime(currentDetail.created_at) }}</span>
+          </div>
+          <div
             v-if="fieldVisibility.sale_time"
             class="summary-item"
           >
@@ -257,7 +271,7 @@
 import { computed, ref, watch } from 'vue'
 import MobileDialog from '@/components/MobileDialog.vue'
 import SectionLoading from '@/components/SectionLoading.vue'
-import { formatAmount, formatImageUrl, formatDate } from '@/utils/format'
+import { formatAmount, formatImageUrl, formatDate, formatDateTime } from '@/utils/format'
 import { unifiedApi } from '@/utils/unified-api'
 import { normalizeIdCard, normalizePersonName, normalizePhoneDigits } from '@/utils/security'
 import { logger } from '@/utils/logger'
@@ -303,7 +317,7 @@ const showDeviceSection = computed(() => [
 ].some(field => fieldVisibility.value[field]))
 const showSalesSection = computed(() => [
   'sale_price', 'store_name', 'salesman_name', 'sale_time', 'subsidy_rate',
-  'subsidy_amount', 'apply_time', 'arrival_time'
+  'subsidy_amount', 'apply_time', 'arrival_time', 'created_at', 'id'
 ].some(field => fieldVisibility.value[field]))
 const photoGridColumns = computed(() => {
   const photoCount = currentDetail.value?.subsidy_photos?.length ?? 0

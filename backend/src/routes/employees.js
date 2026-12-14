@@ -1,4 +1,5 @@
 const express = require('express')
+const fieldGuard = require('../middleware/field-access').forModule('employees')
 const router = express.Router()
 const { unifiedAuth, requirePermission } = require('../middleware/unified-auth')
 const EmployeeRoleController = require('../controllers/employee-role.controller')
@@ -57,16 +58,16 @@ router.delete('/:employeeId/roles/:roleId', unifiedAuth, requirePermission('perm
 router.get('/:id(\\d+)', unifiedAuth, requirePermission('employee:view'), employeeDirectoryController.detail.bind(employeeDirectoryController))
 
 // 创建员工
-router.post('/', unifiedAuth, requirePermission('employee:create'), employeeMutationController.create.bind(employeeMutationController))
+router.post('/', unifiedAuth, requirePermission('employee:create'), fieldGuard.write, employeeMutationController.create.bind(employeeMutationController))
 
 // 更新员工
-router.put('/:id', unifiedAuth, requirePermission('employee:edit'), employeeMutationController.update.bind(employeeMutationController))
+router.put('/:id', unifiedAuth, requirePermission('employee:edit'), fieldGuard.write, employeeMutationController.update.bind(employeeMutationController))
 
 // 删除员工
 router.delete('/:id', unifiedAuth, requirePermission('employee:delete'), employeeMutationController.delete.bind(employeeMutationController))
 
 // 更新员工状态
-router.patch('/:id/status', unifiedAuth, requirePermission('employee:edit'), employeeMutationController.updateStatus.bind(employeeMutationController))
+router.patch('/:id/status', unifiedAuth, requirePermission('employee:edit'), fieldGuard.write, employeeMutationController.updateStatus.bind(employeeMutationController))
 
 // 获取员工统计信息
 router.get('/stats/overview', unifiedAuth, requirePermission('employee:view'), employeeStatisticsController.overview.bind(employeeStatisticsController))

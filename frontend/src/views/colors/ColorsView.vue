@@ -202,7 +202,7 @@
                 <template #default>
                   <div
                     class="drag-handle"
-                    :class="{ disabled: !canEdit }"
+                    :class="{ disabled: !canSort }"
                   >
                     <i class="fas fa-grip-vertical" />
                   </div>
@@ -219,7 +219,7 @@
                     :key="`${row.id}:${savingOrder}`"
                     :model-value="row.sort_order"
                     class="sort-order-control"
-                    :disabled="!canEdit || savingOrder || tableLoading"
+                    :disabled="!canSort || savingOrder || tableLoading"
                     :min="0"
                     :max="9999"
                     :controls="false"
@@ -537,6 +537,7 @@ const colorFieldMap: Record<string, string> = {
   status: 'color.status',
   sort_order: 'color.sort_order',
   created_at: 'color.created_at',
+  updated_at: 'color.updated_at',
   actions: 'system_info.operations'
 }
 
@@ -554,7 +555,8 @@ const canEditField = (fieldName: string) => {
   return (canCreate.value || canEdit.value) && fieldPermissions.isFieldEditable('colors_colorsview', getFieldKey(fieldName), { allowUnconfigured: true })
 }
 
-const showSortField = computed(() => canViewField('sort_order') && !isMobile.value)
+const canSort = computed(() => canEdit.value && canEditField('sort_order'))
+const showSortField = computed(() => canSort.value && !isMobile.value)
 const showSortOrderField = computed(() => canViewField('sort_order') && !isMobile.value)
 const showActionField = computed(() => (
   shouldShowActionColumn(canViewField('actions'), [canEdit.value, canDelete.value]) && !isMobile.value
@@ -908,7 +910,7 @@ const submitForm = async () => {
     }
 
     if (showCreateModal.value) {
-      response = await unifiedApi.post('/colors', submitData, { showError: false })
+      response = await unifiedApi.post('/colors', fieldPermissions.pickEditableFields('colors', submitData), { showError: false })
       if (response.success) {
         success(response.message || '颜色创建成功', { title: '操作成功' })
         closeModal()
@@ -921,7 +923,7 @@ const submitForm = async () => {
         error('操作失败：无法获取颜色ID')
         return
       }
-      response = await unifiedApi.put(`/colors/${currentEditingId.value}`, submitData, { showError: false })
+      response = await unifiedApi.put(`/colors/${currentEditingId.value}`, fieldPermissions.pickEditableFields('colors', submitData), { showError: false })
       if (response.success) {
         success(response.message || '颜色更新成功', { title: '操作成功' })
         closeModal()
@@ -1013,7 +1015,7 @@ const { savingOrder, handleSortOrderChange, handleRowMove: handleColorRowMove } 
   rows: colors,
   endpoint: '/colors',
   moduleName: '颜色管理',
-  canEdit,
+  canEdit: canSort,
   reload: () => loadColors(true, false, false)
 })
 
@@ -1072,7 +1074,8 @@ const mobileDetailFields = computed<RecordDetailField[]>(() => {
     { key: 'code', label: '颜色代码', value: getColorCode(row.name), visible: canViewField('code') },
     { key: 'status', label: '状态', value: row.status === 1 ? '启用' : '禁用', visible: canViewField('status') },
     { key: 'sort_order', label: '排序', value: row.sort_order, visible: canViewField('sort_order') },
-    { key: 'created_at', label: '创建时间', value: formatDate(row.created_at || ''), visible: canViewField('created_at'), wide: true }
+    { key: 'created_at', label: '创建时间', value: formatDate(row.created_at || ''), visible: canViewField('created_at'), wide: true },
+    { key: 'updated_at', label: '更新时间', value: formatDate(row.updated_at || ''), visible: canViewField('updated_at'), wide: true }
   ]
 })
 

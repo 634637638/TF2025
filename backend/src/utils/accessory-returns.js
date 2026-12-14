@@ -14,7 +14,7 @@ const validateReturnFacts = ({ sale, events }) => {
   const byId = new Map()
   for (const row of originals) {
     if (!validId(row.id) || byId.has(Number(row.id)) || Number(row.accessory_id) !== Number(sale.accessory_id) ||
-      Number(row.store_id) !== Number(sale.store_id) || Number(row.sale_id) !== Number(sale.id) || row.event_type !== sale.sale_type ||
+      Number(row.store_id) !== Number(sale.stock_store_id ?? sale.store_id) || Number(row.sale_id) !== Number(sale.id) || row.event_type !== sale.sale_type ||
       !Number.isSafeInteger(Number(row.quantity_delta)) || Number(row.quantity_delta) >= 0 ||
       ![0, 1].includes(Number(row.serial_tracking)) || !['sale', 'gift', 'unclassified'].includes(row.usage_type) ||
       row.stock_in_id !== null && !validId(row.stock_in_id) || row.purchase_cost !== null && moneyCents(row.purchase_cost) === null) fail('原出库批次凭据异常')

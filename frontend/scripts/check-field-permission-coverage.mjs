@@ -8,7 +8,8 @@ const registryPath = resolve(projectRoot, 'backend/scripts/config/field-contract
 const moduleFieldsPath = resolve(frontendRoot, 'src/config/moduleFields.js')
 
 const sourcesByModule = {
-  query: ['src/views/query/QueryView.vue'],
+  query: ['src/views/query/QueryView.vue', 'src/components/query/QueryEditModal.vue',
+    'src/components/query/QueryDetailContent.vue', 'src/components/query/QueryDetailDialog.vue'],
   query_goods: ['src/views/query/page', 'src/components/accessory-field-permissions.ts', 'src/components/query/CheckoutOrderDialog.vue'],
   inventory: ['src/views/inventory'],
   sales: ['src/views/sales', 'src/views/sales/sales-field-permissions.ts', 'src/components/query/QuickSaleModal.vue'],
@@ -94,6 +95,17 @@ const collectModuleSourceFiles = (relativePaths) => {
   return files.filter(({ path }) => /\.(vue|ts|js)$/.test(path))
 }
 
+const mappings = JSON.parse(readFileSync(resolve(projectRoot, 'backend/src/config/field-write-mappings.json'), 'utf8'))
+for (const [key, config] of Object.entries(mappings)) {
+  const name = config.module || key
+  const registered = MODULE_FIELDS[name]?.fields || []
+  for (const [parameter, id] of Object.entries(config.fields)) {
+    if (!registered.some(field => field.id === id && field.editable)) {
+      findings.push(key + '.' + parameter + ' 未登记可编辑字段 ' + id)
+    }
+  }
+}
+
 for (const [moduleName, definition] of Object.entries(MODULE_FIELDS)) {
   const fieldIds = definition.fields.map(field => field.id)
   const sourceFiles = collectModuleSourceFiles(sourcesByModule[moduleName] || [])
@@ -108,9 +120,9 @@ for (const [moduleName, definition] of Object.entries(MODULE_FIELDS)) {
     findings.push(`${moduleName}: 页面未调用字段权限判断`)
   }
 
+  if (fieldIds.length !== new Set(fieldIds).size) findings.push(moduleName + ': 存在重复字段 ID')
   for (const fieldId of fieldIds) {
-    const candidates = [fieldId, fieldId.replace(/\./g, '_'), fieldId.split('.').pop()]
-    if (!candidates.some(candidate => source.includes(candidate))) {
+    if (!source.includes("'" + fieldId + "'") && !source.includes('"' + fieldId + '"')) {
       findings.push(`${moduleName}: 字段未在页面或字段权限适配器中使用 ${fieldId}`)
     }
     if (MODULE_FIELDS[moduleName].fields.find(field => field.id === fieldId)?.editable &&

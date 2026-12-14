@@ -400,6 +400,7 @@
         >
           <el-input-number
             v-model="keepCount"
+            :disabled="!canEditField('backup.keep_count')"
             :min="1"
             :max="20"
             :controls="false"
@@ -413,6 +414,7 @@
             取消
           </el-button>
           <el-button
+            v-if="canEditField('backup.keep_count')"
             type="warning"
             :loading="isCleaningUp"
             @click="cleanupBackups"
@@ -451,6 +453,7 @@ const { success, error, loading } = useNotification()
 // 权限
 const { canView, canCreate, canDelete, requirePermission } = usePagePermissions('backup')
 const canViewField = (fieldKey: string) => fieldPermissions.isFieldVisible('backup_backupview', fieldKey)
+const canEditField = (key: string) => fieldPermissions.isFieldEditable('backup_backupview', key, { allowUnconfigured: true })
 const showActionColumn = computed(() => shouldShowActionColumn(
   fieldPermissions.isFieldVisible('backup_backupview', 'system_info.operations'),
   [canCreate.value, canDelete.value]
@@ -714,7 +717,7 @@ const showCleanupDialog = () => {
 
 // 清理旧备份
 const cleanupBackups = async () => {
-  if (isCleaningUp.value) return
+  if (isCleaningUp.value || !canEditField('backup.keep_count')) return
   if (!requirePermission('delete')) {
     return
   }

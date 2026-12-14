@@ -1,4 +1,5 @@
 const express = require('express')
+const fieldGuard = require('../middleware/field-access').forModule('brands')
 const router = express.Router()
 const BrandController = require('../controllers/brand.controller')
 const { cacheMiddleware, clearCache } = require('../middleware/cache')
@@ -29,13 +30,13 @@ router.post('/', unifiedAuth, requirePermission('brands:create'), validateBody({
   status: { type: 'number', required: false, integer: true, min: 0, max: 1 },
   sort_order: { type: 'number', required: false, integer: true, min: 0 },
   business_scope: { type: ['phone', 'accessory', 'both'], required: false }
-}), brandController.rejectHiddenWrites({ business_scope: 'brand.business_scope' }), brandController.create.bind(brandController))
+}), fieldGuard.write, brandController.create.bind(brandController))
 
 // 更新品牌
-router.put('/:id', unifiedAuth, requirePermission('brands:edit'), brandController.rejectHiddenWrites({ business_scope: 'brand.business_scope' }), brandController.update.bind(brandController))
+router.put('/:id', unifiedAuth, requirePermission('brands:edit'), fieldGuard.write, brandController.update.bind(brandController))
 
 // 批量更新排序
-router.put('/batch/reorder', unifiedAuth, requirePermission('brands:edit'), brandController.reorder.bind(brandController))
+router.put('/batch/reorder', unifiedAuth, requirePermission('brands:edit'), fieldGuard.reorder, brandController.reorder.bind(brandController))
 
 // 删除品牌
 router.delete('/:id', unifiedAuth, requirePermission('brands:delete'), brandController.remove.bind(brandController))

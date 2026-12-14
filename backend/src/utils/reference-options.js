@@ -56,4 +56,14 @@ const buildPagination = (page, pageSize, total) => {
   }
 }
 
-module.exports = { normalizeReferencePagination, buildReferenceOrder, buildPagination, parseReferenceInput, parseReferenceId, parseReferenceOrder }
+// columns 仅由仓储传入固定列名。未提交的列不参与更新，保留显式清空与数值 0。
+const prepareReferenceUpdate = (columns, values) => {
+  const changes = columns.flatMap((column, index) => values[index] === undefined ? [] : [[column, values[index]]])
+  if (!changes.length) throw Object.assign(new Error('没有要更新的字段'), { statusCode: 400 })
+  return {
+    assignments: changes.map(([column]) => column + ' = ?').join(', '),
+    params: changes.map(([, value]) => value)
+  }
+}
+
+module.exports = { prepareReferenceUpdate, normalizeReferencePagination, buildReferenceOrder, buildPagination, parseReferenceInput, parseReferenceId, parseReferenceOrder }

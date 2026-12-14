@@ -1,3 +1,4 @@
+import writeFields from '../../../backend/src/config/field-write-mappings.json'
 import { PHONE_STATUS_OPTIONS } from '@/constants/phoneStatuses'
 
 // 字段类型定义
@@ -214,6 +215,23 @@ export const MODULE_FIELDS = {
         sensitivity: SENSITIVITY_LEVELS.INTERNAL,
         description: '手机销售价格',
         currency: 'CNY'
+      },
+
+      {
+        id: 'sale_info.payment_method',
+        name: '支付方式',
+        group: '销售信息',
+        type: FIELD_TYPES.SELECT,
+        sensitivity: SENSITIVITY_LEVELS.INTERNAL,
+        description: '销售收款方式'
+      },
+      {
+        id: 'sale_info.payment_channel',
+        name: '支付渠道',
+        group: '销售信息',
+        type: FIELD_TYPES.SELECT,
+        sensitivity: SENSITIVITY_LEVELS.INTERNAL,
+        description: '销售收款渠道'
       },
 
       // 客户信息字段
@@ -1577,6 +1595,14 @@ export const MODULE_FIELDS = {
         type: FIELD_TYPES.DATETIME,
         sensitivity: SENSITIVITY_LEVELS.INTERNAL,
         description: '店铺记录创建时间'
+      },
+      {
+        id: 'store.updated_at',
+        name: '更新时间',
+        group: '时间信息',
+        type: FIELD_TYPES.DATETIME,
+        sensitivity: SENSITIVITY_LEVELS.INTERNAL,
+        description: '店铺记录更新时间'
       },
       {
         id: 'system_info.operations',
@@ -5013,18 +5039,21 @@ MODULE_FIELDS.query_goods = {
 
 // 只有页面已有字段级编辑入口的字段才开放“编辑”状态，动作权限仍由页面与服务端单独校验。
 const EDITABLE_FIELD_IDS = {
-  brands: ['brand.name', 'brand.status', 'brand.business_scope', 'brand.sort_order'],
-  models: ['model.name', 'model.brand_name', 'model.status', 'model.sort_order'],
-  colors: ['color.name', 'color.code', 'color.status', 'color.sort_order'],
-  memories: ['memory.capacity', 'memory.type', 'memory.status', 'memory.sort_order'],
-  employees: ['employee.name', 'employee.username', 'employee.phone', 'employee.email', 'employee.status', 'employee.role_ids', 'employee.hire_date'],
-  suppliers: ['supplier.name', 'supplier.contact_person', 'supplier.phone', 'supplier.address', 'supplier.status', 'supplier.business_scope', 'supplier.sort_order', 'supplier.bank_info', 'supplier.tax_number', 'supplier.remarks'],
-  stores: ['store.name', 'store.address', 'store.phone', 'store.manager', 'store.status', 'store.sort_order'],
-  customers: ['customer.name', 'customer.phone', 'customer.id_card', 'customer.email', 'customer.wechat', 'customer.qq', 'customer.apple_id', 'customer.address', 'customer.district', 'customer.town', 'customer.village', 'customer.customer_type', 'customer.vip_level', 'customer.gender', 'customer.birthday', 'customer.balance', 'customer.points', 'customer.blacklist', 'customer.city', 'customer.province', 'customer.remarks', 'customer.member_number', 'customer.status'],
+  query: [
+    'basic_info.brand', 'basic_info.model', 'basic_info.color', 'basic_info.memory',
+    'basic_info.imei', 'basic_info.serial_number', 'basic_info.is_new', 'basic_info.status',
+    'basic_info.purchase_cost', 'basic_info.sale_price', 'supplier_info.supplier_name', 'store_info.store_name',
+    'time_info.inventory_time', 'time_info.sale_time', 'operator_info.sale_operator',
+    'customer_info.customer_name', 'customer_info.customer_phone', 'customer_info.apple_id',
+    'sale_info.payment_method', 'sale_info.payment_channel', 'other_info.remarks'
+  ],
   sales: ['sale.supplier_id', 'sale.store_id', 'sale.brand', 'sale.model', 'sale.color', 'sale.memory', 'sale.serial_number', 'sale.imei', 'sale.purchase_cost', 'sale.sale_price', 'sale.sale_time', 'sale.payment_method', 'sale.transaction_no', 'sale.operator_id', 'sale.inventory_time', 'sale.condition', 'sale.remarks'],
-  attendance: ['attendance.record_type', 'attendance.leave_type', 'attendance.reason', 'attendance.overtime_hours', 'attendance.status', 'attendance.approval_note'],
-  subsidy: ['customer_info.customer_name', 'customer_info.customer_phone', 'customer_info.customer_idcard', 'device_info.imei1', 'device_info.imei2', 'device_info.serial_number', 'device_info.brand', 'device_info.model', 'device_info.color', 'device_info.memory', 'price_info.sale_price', 'store_info.store_name', 'time_info.sale_time', 'handler_info.has_different_handler', 'handler_info.handler_name', 'handler_info.handler_phone', 'handler_info.handler_idcard', 'other_info.remarks'],
   salary: ['template.name', 'template.description', 'template.base_salary', 'template.commission_type', 'template.commission_new_fixed', 'template.commission_used_fixed', 'template.commission_percentage', 'template.goods_commission_rule', 'template.overtime_hourly_rate', 'template.rest_days', 'template.auto_raise_enabled', 'template.auto_raise_months', 'template.auto_raise_amount', 'template.auto_raise_max_salary', 'template.is_active', 'salary.salary_template_name', 'salary.base_salary', 'salary.leave_deduction', 'salary.overtime_pay', 'salary.status', 'salary.paid_at', 'salary.payment_method', 'attendance.record_date', 'attendance.record_type', 'attendance.leave_type', 'attendance.reason', 'attendance.status']
+}
+
+for (const [key, config] of Object.entries(writeFields)) {
+  const moduleName = config.module || key
+  EDITABLE_FIELD_IDS[moduleName] = [...(EDITABLE_FIELD_IDS[moduleName] || []), ...Object.values(config.fields)]
 }
 
 for (const [moduleKey, fieldIds] of Object.entries(EDITABLE_FIELD_IDS)) {

@@ -44,7 +44,6 @@ const validateRequestedStoreScope = (req, res) => {
 class QueryController {
   constructor({ service = new QueryService(), masking = dataMaskingService } = {}) {
     this.queryService = service
-    this.masking = masking
     this.queryFields = new FieldAccessService({ moduleKey: 'query_queryview', masking, responseKeys: {
       'stats.total_phones': ['total_phones'],
       'stats.in_stock_count': ['in_stock_count', 'in_stock_new_count', 'in_stock_used_count'],
@@ -52,8 +51,18 @@ class QueryController {
       'stats.transfer_counts': ['peer_transfer_count', 'supplier_proxy_count'],
       'stats.new_count': ['new_count'],
       'stats.used_count': ['used_count'],
-      'basic_info.purchase_cost': ['total_purchase_cost'],
-      'basic_info.sale_price': ['total_sales_revenue']
+      'basic_info.purchase_cost': ['total_purchase_cost', 'total_profit', 'avg_profit', 'profit_margin'],
+      'basic_info.sale_price': ['total_sales_revenue', 'total_profit', 'avg_profit', 'profit_margin', 'wholesale_price', 'retail_price', 'sales_record_price'],
+      'basic_info.status': ['status_code', 'is_preordered', 'sale_type', 'statuses'],
+      'basic_info.is_new': ['conditions'],
+      'basic_info.brand': ['brands'], 'basic_info.model': ['models'],
+      'basic_info.color': ['colors'], 'basic_info.memory': ['memories'],
+      'supplier_info.supplier_name': ['supplier_contact', 'supplier_phone', 'suppliers'],
+      'store_info.store_name': ['store_address', 'stores'],
+      'operator_info.sale_operator': ['operator_id', 'sale_operator_id', 'sale_operator_name'],
+      'operator_info.inventory_operator': ['inventory_operator_id', 'purchase_operator_name', 'inventory_operator_name'],
+      'customer_info.customer_name': ['customer_id'],
+      'other_info.remarks': ['sale_remarks']
     } })
     this.returnGoodsAccess = new FieldAccessService({
       moduleKey: 'system_returngoods', responseKeys: RETURN_GOODS_RESPONSE_KEYS, masking
@@ -63,6 +72,11 @@ class QueryController {
 
   rejectHiddenReturnGoodsWrites() {
     return this.returnGoodsFieldMiddleware.rejectHiddenWrites(RETURN_GOODS_WRITE_FIELDS)
+  }
+
+  async maskPhones(data, user) {
+    const permissions = await this.queryFields.getPermissions(user.id || user.userId)
+    return this.queryFields.maskPayload(data, permissions)
   }
 
   /**
@@ -87,13 +101,7 @@ class QueryController {
         storeScope.allStores
       )
 
-      // 根据用户权限过滤敏感数据
-      if (result.data && result.data.length > 0) {
-        const userId = req.user?.id || req.user?.userId
-        if (userId) {
-          result.data = await this.masking.maskDataList(result.data, userId, 'query_queryview')
-        }
-      }
+      result.data = await this.maskPhones(result.data, req.user)
 
       return ApiResponse.paginated(
         res,
@@ -270,13 +278,7 @@ class QueryController {
         storeScope.allStores
       )
 
-      let exportData = result.data || []
-      const userId = req.user?.id || req.user?.userId
-
-      if (exportData.length > 0 && userId) {
-        exportData = await this.masking.maskDataList(exportData, userId, 'query_queryview')
-      }
-
+      const exportData = await this.maskPhones(result.data || [], req.user)
       const exportFile = this.queryService.buildExcelExport(exportData)
 
       res.setHeader('Content-Type', exportFile.mimeType)
@@ -339,7 +341,8 @@ class QueryController {
         ]
       }
 
-      return ApiResponse.success(res, '获取查询选项成功', options)
+      const visibleOptions = await this.maskPhones(options, req.user)
+      return ApiResponse.success(res, '获取查询选项成功', visibleOptions)
     } catch (error) {
       log.error('QueryController: 获取查询选项失败:', error)
       return ApiResponse.serverError(res, '获取查询选项失败', error)
@@ -421,7 +424,7 @@ class QueryController {
         return ApiResponse.error(res, '手机记录不存在', 404)
       }
 
-      const data = await this.masking.maskDataItem(result.data[0], req.user.id, 'query_queryview')
+      const data = await this.maskPhones(result.data[0], req.user)
       return ApiResponse.success(res, '获取手机详情成功', data)
     } catch (error) {
       log.error('QueryController: 获取手机详情失败:', error)

@@ -192,7 +192,8 @@ export function createSalesCheckoutMocks(root) {
       export const getModels=async()=>({success:true,data:[{id:1,name:'手机甲',brand_id:1},{id:2,name:'手机乙',brand_id:1}]});
       export const getCachedColors=async()=>({success:true,data:[{id:1,name:'黑色'}]});
       export const getCachedMemories=async()=>({success:true,data:[{id:1,name:'128G',size:'128G'}]});
-      export const getCachedSuppliers=async()=>({success:true,data:[{id:1,name:'手机供应商'}]});
+      export const getCachedSuppliers=async()=>({success:true,data:[{id:1,name:'手机供应商'},
+        {id:2,name:'跨区域手机供应商ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789售后服务中心'}]});
       export const getCachedQueryOptions=async()=>({success:true,data:{stores:[{id:1,name:'一店'}],brands:[],suppliers:[],users:[],statuses:[]}});
       export const searchEmployees=async()=>({success:true,data:[{id:7,name:'样本销售员'}]});
       export const searchBrands=getCachedBrands,searchColors=getCachedColors,searchMemories=getCachedMemories`]

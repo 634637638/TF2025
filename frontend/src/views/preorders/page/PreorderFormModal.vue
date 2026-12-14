@@ -31,6 +31,7 @@
             <div class="customer-search-container">
               <el-input
                 v-model="formData.customer_phone"
+                :disabled="!canEditPreorderField('customer_phone')"
                 type="tel"
                 placeholder="请输入手机号"
                 :readonly="selectedCustomer !== null"
@@ -66,6 +67,7 @@
             <CustomerNameLockInput
               ref="customerNameInputRef"
               v-model="formData.customer_name"
+              :disabled="!canEditPreorderField('customer_name')"
               name="preorder-customer-name"
               placeholder="请输入客户姓名"
               maxlength="20"
@@ -98,6 +100,7 @@
           >
             <el-select
               v-model="formData.store_id"
+              :disabled="!canEditPreorderField('store_name')"
               placeholder="请选择店铺"
               class="w-full"
               filterable
@@ -125,6 +128,7 @@
           >
             <el-select
               v-model="formData.created_by"
+              :disabled="!canEditPreorderField('operator_name')"
               placeholder="请选择预定人"
               class="w-full"
               filterable
@@ -158,6 +162,7 @@
           >
             <el-select
               v-model="formData.brand_id"
+              :disabled="!canEditPreorderField('brand_name')"
               placeholder="请选择品牌"
               class="w-full"
               filterable
@@ -186,10 +191,10 @@
             <el-select
               ref="modelSelectRef"
               v-model="formData.model_id"
+              :disabled="!formData.brand_id || !canEditPreorderField('model_name')"
               placeholder="请选择型号"
               class="w-full"
               filterable
-              :disabled="!formData.brand_id"
               clearable
               @change="handleModelChange"
             >
@@ -217,6 +222,7 @@
           >
             <el-select
               v-model="formData.color_id"
+              :disabled="!canEditPreorderField('color_name')"
               placeholder="请选择颜色"
               class="w-full"
               filterable
@@ -243,6 +249,7 @@
           >
             <el-select
               v-model="formData.memory_id"
+              :disabled="!canEditPreorderField('memory_size')"
               placeholder="请选择内存"
               class="w-full"
               filterable
@@ -272,6 +279,7 @@
           >
             <el-select
               v-model="formData.is_new"
+              :disabled="!canEditPreorderField('is_new')"
               placeholder="请选择成色"
               class="w-full"
             >
@@ -295,6 +303,7 @@
           <el-form-item label="预计到货">
             <el-date-picker
               v-model="formData.expected_arrival"
+              :disabled="!canEditPreorderField('expected_arrival')"
               type="date"
               placeholder="选择预计到货日期"
               class="w-full"
@@ -317,6 +326,7 @@
           >
             <AmountInput
               v-model="formData.total_price"
+              :disabled="!canEditPreorderField('total_price')"
               :min="0"
               placeholder="销售价格"
               class="w-full"
@@ -335,6 +345,7 @@
           >
             <AmountInput
               v-model="formData.deposit_amount"
+              :disabled="!canEditPreorderField('deposit_amount')"
               :min="0"
               placeholder="定金金额"
               class="w-full"
@@ -368,6 +379,7 @@
           >
             <el-input
               v-model="formData.remarks"
+              :disabled="!canEditPreorderField('remarks')"
               class="tf-textarea"
               placeholder="请输入备注信息"
               :type="isEditMode ? 'textarea' : 'text'"
@@ -409,6 +421,7 @@ import { isMoneyInput, isEmptyInput, isValidPersonName, isValidMobilePhone, norm
 import { preorderApi, Preorder } from '@/api/preorder'
 import type { CreatePreorderParams } from '@/api/preorder'
 import {
+  canEditPreorderField,
   canViewPreorderField,
   pickVisiblePreorderFields,
   type PreorderFieldName
@@ -523,6 +536,21 @@ const formData = reactive<PreorderFormDraft>({
 
 const normalizeCustomerPhone = (phone: unknown) => normalizePhoneDigits(phone)
 
+const preorderFormFields = {
+  customer_id: 'customer_name',
+  store_id: 'store_name',
+  brand_id: 'brand_name',
+  model_id: 'model_name',
+  color_id: 'color_name',
+  memory_id: 'memory_size',
+  is_new: 'is_new',
+  total_price: 'total_price',
+  deposit_amount: 'deposit_amount',
+  expected_arrival: 'expected_arrival',
+  remarks: 'remarks',
+  created_by: 'operator_name'
+} as const
+
 const requiredCreateFields: PreorderFieldName[] = [
   'customer_name',
   'customer_phone',
@@ -535,7 +563,7 @@ const requiredCreateFields: PreorderFieldName[] = [
 ]
 
 const canSubmitVisibleFields = computed(() => (
-  isEditMode.value || requiredCreateFields.every(canViewPreorderField)
+  isEditMode.value || requiredCreateFields.every(canEditPreorderField)
 ))
 
 const canShowRemainingAmount = computed(() => (
@@ -1006,20 +1034,7 @@ const handleCreateSubmit = async () => {
     deposit_amount: formData.deposit_amount,
     expected_arrival: formatDateOnly(formData.expected_arrival),
     remarks: formData.remarks
-  }, {
-    customer_id: 'customer_name',
-    store_id: 'store_name',
-    brand_id: 'brand_name',
-    model_id: 'model_name',
-    color_id: 'color_name',
-    memory_id: 'memory_size',
-    is_new: 'is_new',
-    total_price: 'total_price',
-    deposit_amount: 'deposit_amount',
-    expected_arrival: 'expected_arrival',
-    remarks: 'remarks',
-    created_by: 'operator_name'
-  })
+  }, preorderFormFields, canEditPreorderField)
 
   await preorderApi.createPreorder(payload as CreatePreorderParams)
 }
@@ -1034,7 +1049,7 @@ const handleEditSubmit = async () => {
 
   formData.customer_name = normalizedCustomerName
 
-  if (canViewPreorderField('customer_name') && canViewPreorderField('customer_phone') &&
+  if (canEditPreorderField('customer_name') &&
       ((normalizedCustomerName && normalizedCustomerName !== normalizePersonName(props.preorder?.customer_name || '', 20)) ||
       (normalizedCustomerPhone && normalizedCustomerPhone !== normalizeCustomerPhone(props.preorder?.customer_phone)))) {
     if (normalizedCustomerPhone) {
@@ -1062,12 +1077,12 @@ const handleEditSubmit = async () => {
     }
   }
 
-  if (!customerId) {
+  if (canEditPreorderField('customer_name') && !customerId) {
     throw new Error('客户信息保存失败')
   }
 
   const editableValues = {
-    customer_id: customerId,
+    customer_id: customerId ?? undefined,
     store_id: formData.store_id ?? undefined,
     created_by: formData.created_by ?? undefined,
     brand_id: formData.brand_id ?? undefined,
@@ -1081,20 +1096,7 @@ const handleEditSubmit = async () => {
     remarks: formData.remarks
   }
 
-  const payload = pickVisiblePreorderFields(editableValues, {
-    customer_id: 'customer_name',
-    store_id: 'store_name',
-    brand_id: 'brand_name',
-    model_id: 'model_name',
-    color_id: 'color_name',
-    memory_id: 'memory_size',
-    is_new: 'is_new',
-    total_price: 'total_price',
-    deposit_amount: 'deposit_amount',
-    expected_arrival: 'expected_arrival',
-    remarks: 'remarks',
-    created_by: 'operator_name'
-  })
+  const payload = pickVisiblePreorderFields(editableValues, preorderFormFields, canEditPreorderField)
 
   await preorderApi.updatePreorder(props.preorder.id, payload)
 }

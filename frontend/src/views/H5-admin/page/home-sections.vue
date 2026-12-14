@@ -69,7 +69,7 @@
                 <el-switch
                   v-if="canViewField('section.is_enabled')"
                   v-model="section.is_enabled"
-                  :disabled="!canEdit"
+                  :disabled="!canEdit || !canEditField('section.is_enabled')"
                   active-text="启用"
                   inactive-text="禁用"
                   @change="() => toggleSection(section)"
@@ -177,7 +177,7 @@
               v-model="selectedTemplate"
               placeholder="选择模板快速创建（可选）"
               clearable
-              :disabled="!!editingSection"
+              :disabled="!!editingSection || !canEditField('section.section_key')"
               class="w-full"
               @change="applyTemplate"
             >
@@ -254,11 +254,11 @@
             <el-input
               v-model="sectionForm.section_key"
               placeholder="如：hot_recommend"
-              :disabled="!!editingSection"
+              :disabled="!!editingSection || !canEditField('section.section_key')"
             >
               <template #append>
                 <el-button
-                  :disabled="!!editingSection"
+                  :disabled="!!editingSection || !canEditField('section.section_key')"
                   title="根据区域名称自动生成"
                   @click="generateSectionKey"
                 >
@@ -280,6 +280,7 @@
           >
             <el-input
               v-model="sectionForm.section_name"
+              :disabled="!canEditField('section.section_name')"
               placeholder="如：热门推荐"
               @blur="editingSection ? null : generateSectionKey()"
             />
@@ -293,6 +294,7 @@
           >
             <el-input
               v-model="sectionForm.icon"
+              :disabled="!canEditField('section.icon')"
               placeholder="如：fas fa-fire"
             >
               <template #prepend>
@@ -306,6 +308,7 @@
           >
             <el-input-number
               v-model="sectionForm.product_limit"
+              :disabled="!canEditField('section.product_limit')"
               :min="1"
               :max="50"
               :controls="false"
@@ -320,6 +323,7 @@
           >
             <el-input-number
               v-model="sectionForm.sort_order"
+              :disabled="!canEditField('section.sort_order')"
               :min="0"
               :controls="false"
             />
@@ -333,6 +337,7 @@
           >
             <el-switch
               v-model="sectionForm.is_enabled"
+              :disabled="!canEditField('section.is_enabled')"
               active-text="启用"
               inactive-text="禁用"
             />
@@ -714,6 +719,7 @@ const canEdit = computed(() => homeSectionPermissions.canEdit.value)
 const canDelete = computed(() => homeSectionPermissions.canDelete.value)
 const HOME_SECTIONS_MODULE_KEY = 'h5_admin_home_sectionsview'
 const canViewField = (fieldKey: string) => fieldPermissions.isFieldVisible(HOME_SECTIONS_MODULE_KEY, fieldKey)
+const canEditField = (key: string) => fieldPermissions.isFieldEditable(HOME_SECTIONS_MODULE_KEY, key, { allowUnconfigured: true })
 const showActionColumn = computed(() => shouldShowActionColumn(
   canViewField('system_info.operations'),
   [canEdit.value, canDelete.value]
@@ -852,7 +858,7 @@ const toggleSection = async (section: HomeSection) => {
     if (!section || !section.id) {
       throw new Error('无效的区域对象')
     }
-    if (!canViewField('section.is_enabled')) {
+    if (!canEditField('section.is_enabled')) {
       section.is_enabled = !section.is_enabled
       return
     }
@@ -926,25 +932,19 @@ const saveSection = async () => {
     return
   }
 
-  if (!sectionForm.value.section_key || !sectionForm.value.section_name) {
+  if ((!editingSection.value && (!canEditField('section.section_key') || !sectionForm.value.section_key)) ||
+    (canEditField('section.section_name') && !sectionForm.value.section_name)) {
     globalNotifications.warning('请填写完整信息')
     return
   }
 
   saving.value = true
   try {
-    const fieldMap: Record<string, string> = {
-      section_key: 'section.section_key',
-      section_name: 'section.section_name',
-      section_type: 'section.section_key',
-      icon: 'section.icon',
-      product_limit: 'section.product_limit',
-      sort_order: 'section.sort_order',
-      is_enabled: 'section.is_enabled'
+    const payload = fieldPermissions.pickEditableFields('h5_admin_home_sectionsview', sectionForm.value)
+    if (editingSection.value) {
+      delete payload.section_key
+      delete payload.section_type
     }
-    const payload = Object.fromEntries(Object.entries(sectionForm.value).filter(([key]) => (
-      canViewField(fieldMap[key] || key)
-    )))
     if (editingSection.value) {
       await updateHomeSection(editingSection.value.id, payload)
       globalNotifications.success('更新成功')
@@ -1264,13 +1264,13 @@ const applyTemplate = () => {
     return
   }
 
-  if (!selectedTemplate.value) return
+  if (!selectedTemplate.value || !canEditField('section.section_key')) return
 
   const template = sectionTemplates[selectedTemplate.value]
   if (template) {
     sectionForm.value.section_key = template.key
-    sectionForm.value.section_name = template.name
-    sectionForm.value.icon = template.icon
+    if (canEditField('section.section_name')) sectionForm.value.section_name = template.name
+    if (canEditField('section.icon')) sectionForm.value.icon = template.icon
     globalNotifications.success(`已应用模板：${template.name}`)
   }
 }

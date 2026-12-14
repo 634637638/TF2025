@@ -215,7 +215,7 @@
                 <template #default>
                   <div
                     class="drag-handle"
-                    :class="{ disabled: !canEdit }"
+                    :class="{ disabled: !canSort }"
                   >
                     <i class="fas fa-grip-vertical" />
                   </div>
@@ -227,15 +227,15 @@
                 width="70"
                 align="center"
               >
-                <template #default="{ row, $index }">
+                <template #default="{ row }">
                   <el-input-number
-                    v-model="row.sort_order"
+                    :model-value="row.sort_order"
                     class="sort-order-control"
-                    :disabled="!canEdit"
+                    :disabled="!canSort"
                     :min="0"
                     :max="9999"
                     :controls="false"
-                    @change="handleSortOrderChange($index, row.sort_order || 0)"
+                    @change="handleSortOrderChange(row.id, $event)"
                   />
                 </template>
               </el-table-column>
@@ -812,7 +812,7 @@ import { PageHeader, PermissionGate } from '@/components/base'
 import UnifiedSearchPanel from '@/components/search/UnifiedSearchPanel.vue'
 import ImportExportActions from '@/components/business/ImportExportActions.vue'
 import { usePermissionToast } from '@/utils/permissionToastSimple'
-import { handleApiErrorWithPermission } from '@/utils/apiPermissionError'
+import { useReferenceOrdering } from '@/composables/useReferenceOrdering'
 import { useMobile } from '@/composables/mobile'
 import { useMobileTableDetail } from '@/composables/useMobileTableDetail'
 import { useLatestRequest } from '@/composables/useLatestRequest'
@@ -870,7 +870,8 @@ const canEditField = (fieldName: string) => {
   return (canCreate.value || canEdit.value) && fieldPermissions.isFieldEditable('suppliers_suppliersview', getFieldKey(fieldName), { allowUnconfigured: true })
 }
 
-const showSortField = computed(() => canViewField('sort_order') && !isMobile.value)
+const canSort = computed(() => canEdit.value && canEditField('sort_order'))
+const showSortField = computed(() => canSort.value && !isMobile.value)
 const showSortOrderField = computed(() => canViewField('sort_order') && !isMobile.value)
 const showContactField = computed(() => canViewField('contact'))
 const showPhoneField = computed(() => canViewField('phone') && !isMobile.value)
@@ -953,7 +954,6 @@ const { loading } = useLoadingState(true)
 const searchExpanded = ref(false)
 const submitting = ref(false)
 const detailLoading = ref(false)
-const savingOrder = ref(false)
 const exportingSuppliers = ref(false)
 const suppliers = ref<Supplier[]>([])
 const supplierDetail = ref<SupplierDetail | null>(null)
@@ -1315,7 +1315,7 @@ const submitForm = async () => {
     let response
 
     if (showCreateModal.value) {
-      response = await unifiedApi.post('/suppliers', formData.value, { showError: false })
+      response = await unifiedApi.post('/suppliers', fieldPermissions.pickEditableFields('suppliers', formData.value), { showError: false })
       if (response.success) {
         success('供应商创建成功')
         closeModal()
@@ -1330,7 +1330,7 @@ const submitForm = async () => {
         submitting.value = false
         return
       }
-      response = await unifiedApi.put(`/suppliers/${currentEditingId.value}`, formData.value, { showError: false })
+      response = await unifiedApi.put(`/suppliers/${currentEditingId.value}`, fieldPermissions.pickEditableFields('suppliers', formData.value), { showError: false })
       if (response.success) {
         success('供应商更新成功')
         closeModal()
@@ -1374,53 +1374,15 @@ const closeDetailModal = () => {
   supplierDetail.value = null
 }
 
-// 保存排序到服务器
-const saveSortOrder = async () => {
-  if (savingOrder.value) return
-  if (!canEdit.value) {
-    showEditDenied('供应商管理', 'suppliers:edit')
-    return
-  }
-
-  savingOrder.value = true
-  try {
-    const items = suppliers.value.map((item, index) => ({
-      id: item.id,
-      sort_order: index
-    }))
-
-    const response = await unifiedApi.put('/suppliers/batch/reorder', { items })
-    if (response.success) {
-      success('排序已保存')
-    }
-  } catch (err) {
-    handleApiErrorWithPermission(err, '保存排序失败', '供应商管理', 'edit')
-  } finally {
-    savingOrder.value = false
-  }
-}
-
-// 手动修改排序值
-const handleSortOrderChange = async (index: number, value: number) => {
-  suppliers.value[index].sort_order = value
-  // 按新的 sort_order 重新排序
-  suppliers.value.sort((a, b) => (a.sort_order || 0) - (b.sort_order || 0))
-  await saveSortOrder()
-}
-
 const isSupplierActive = (status: Supplier['status']) => status === 1 || status === 'active'
 
-const handleSupplierRowMove = async (oldIndex: number, newIndex: number) => {
-  if (!canEdit.value || oldIndex === newIndex) return false
-  const reordered = [...suppliers.value]
-  const [movedItem] = reordered.splice(oldIndex, 1)
-  reordered.splice(newIndex, 0, movedItem)
-  reordered.forEach((item, index) => { item.sort_order = index })
-  suppliers.value = reordered
-  await saveSortOrder()
-  await loadSuppliers(true, false, false)
-  return true
-}
+const { handleSortOrderChange, handleRowMove: handleSupplierRowMove } = useReferenceOrdering({
+  rows: suppliers,
+  endpoint: '/suppliers',
+  moduleName: '供应商管理',
+  canEdit: canSort,
+  reload: async () => { await loadSuppliers(true, false, false) }
+})
 
 useElementTableSortable({
   tableRef: suppliersTableRef,
@@ -1444,90 +1406,6 @@ const handleExport = async () => {
     successMessage: '供应商数据导出成功',
     errorMessage: '导出供应商数据失败'
   })
-}
-
-// 增强的操作函数 - 带权限验证
-const _deleteSupplierWithPermission = async (supplier: Supplier) => {
-  if (!canDelete.value) {
-    error('权限不足：您没有删除供应商的权限')
-    return
-  }
-
-  try {
-    await confirmAction(
-      `确定要删除供应商"${supplier.name}"吗？此操作不可恢复。`,
-      '删除确认',
-      {
-        confirmButtonText: '确定',
-        cancelButtonText: '取消',
-        type: 'warning',
-        customClass: 'message-box-unified'
-      }
-    )
-  } catch {
-    return
-  }
-
-  try {
-    const response = await unifiedApi.delete(`/suppliers/${supplier.id}`, { showError: false })
-
-    if (response.success) {
-      success('供应商删除成功')
-      await loadSuppliers()
-    } else {
-      error(response.message || '删除供应商失败')
-    }
-  } catch (err: unknown) {
-    logger.error('删除供应商失败:', err)
-    handleApiError(err, '删除供应商失败')
-  }
-}
-
-// 增强的提交函数 - 带权限验证
-const _submitFormWithPermission = async () => {
-  const action = showCreateModal.value ? 'create' : 'edit'
-
-  const hasPermission = action === 'create' ? canCreate.value : canEdit.value
-  if (!hasPermission) {
-    error(`权限不足：您没有${action === 'create' ? '创建' : '编辑'}供应商的权限`)
-    return
-  }
-
-  submitting.value = true
-
-  try {
-    let response
-
-    if (showCreateModal.value) {
-      response = await unifiedApi.post('/suppliers', formData.value, { showError: false })
-      if (response.success) {
-        success('供应商创建成功')
-        closeModal()
-        await loadSuppliers()
-      } else {
-        error(response.message || '创建供应商失败')
-      }
-    } else {
-      if (!currentEditingId.value) {
-        error('无法获取供应商ID')
-        submitting.value = false
-        return
-      }
-      response = await unifiedApi.put(`/suppliers/${currentEditingId.value}`, formData.value, { showError: false })
-      if (response.success) {
-        success('供应商更新成功')
-        closeModal()
-        await loadSuppliers()
-      } else {
-        error(response.message || '更新供应商失败')
-      }
-    }
-  } catch (err: unknown) {
-    logger.error('提交表单失败:', err)
-    handleApiError(err, `${action === 'create' ? '创建' : '更新'}供应商失败`)
-  } finally {
-    submitting.value = false
-  }
 }
 
 const handlePermissionsUpdated = async () => {

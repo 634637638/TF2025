@@ -3,6 +3,7 @@ const salesFieldMap: Record<string, string> = {
   stats_today_sales: 'stats.today_sales',
   stats_inventory_value: 'stats.inventory_value',
   stats_avg_profit_margin: 'stats.avg_profit_margin',
+  invoice_number: 'sale.id',
   supplier_id: 'sale.supplier_id',
   supplier_name: 'sale.supplier_id',
   store_id: 'sale.store_id',

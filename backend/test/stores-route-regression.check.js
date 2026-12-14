@@ -5,7 +5,21 @@ const StoreRepository = require('../src/repositories/store.repository')
 
 const loadStoresRouter = () => {
   const routes = []
+  let sortTransactions = 0
   const repository = {
+    async withConnection(work) {
+      return work({
+        async beginTransaction() {},
+        async commit() { sortTransactions++ },
+        async rollback() {},
+        async execute(sql, params) {
+          if (sql.includes('FROM stores ORDER BY') && sql.includes('FOR UPDATE')) {
+            return [[{ id: 11, name: '测试门店', sort_order: 0 }]]
+          }
+          return repository.executePrepared(sql, params)
+        }
+      })
+    },
     async executePrepared(sql) {
       if (sql.includes('SELECT id FROM stores WHERE name = ? AND id != ?')) {
         return [[], []]
@@ -40,9 +54,6 @@ const loadStoresRouter = () => {
         }], []]
       }
       throw new Error(`未覆盖的门店测试 SQL: ${sql}`)
-    },
-    async withConnection() {
-      throw new Error('本测试不应进入批量排序事务')
     }
   }
 
@@ -132,7 +143,7 @@ const loadStoresRouter = () => {
     delete require.cache[routePath]
   }
 
-  return routes
+  return { routes, committedSorts: () => sortTransactions }
 }
 
 const invokeRoute = async (routes, method, path, req) => {
@@ -144,7 +155,7 @@ const invokeRoute = async (routes, method, path, req) => {
 }
 
 test('门店增删改查统一走 StoreRepository，不再引用未定义 pool', async () => {
-  const routes = loadStoresRouter()
+  const { routes, committedSorts } = loadStoresRouter()
 
   const created = await invokeRoute(routes, 'POST', '/', {
     body: { name: '测试门店', address: '测试地址', phone: '13800000000' }
@@ -156,6 +167,7 @@ test('门店增删改查统一走 StoreRepository，不再引用未定义 pool',
     body: { name: '测试门店', address: '测试地址', phone: '13800000000', status: 1, sort_order: 0 }
   })
   assert.equal(updated.statusCode, 200)
+  assert.equal(committedSorts(), 1)
 
   const detail = await invokeRoute(routes, 'GET', '/:id', { params: { id: '11' } })
   assert.equal(detail.statusCode, 200)

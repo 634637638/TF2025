@@ -62,40 +62,8 @@ const getRepairHiddenFields = async (req) => {
   return new Set(permissions.hiddenFields || [])
 }
 
-const REPAIR_WRITE_FIELD_IDS = {
-  customer_id: 'customer_info.customer_name',
-  brand_id: 'device_info.brand_name',
-  phone_id: 'device_info.phone_id',
-  phone_model: 'device_info.phone_model',
-  imei: 'device_info.imei',
-  serial_number: 'device_info.serial_number',
-  color_id: 'device_info.color_name',
-  memory_id: 'device_info.memory_size',
-  problem_description: 'repair_info.problem_description',
-  technician_id: 'repair_info.technician_name',
-  actual_cost: 'price_info.actual_cost',
-  remarks: 'other_info.remarks',
-  repair_time: 'time_info.created_at',
-  photos: 'repair_info.photos'
-}
-
-const rejectHiddenRepairWriteFields = async (req, res, next) => {
-  try {
-    const hiddenFields = await getRepairHiddenFields(req)
-    const deniedEntry = Object.entries(REPAIR_WRITE_FIELD_IDS).find(([bodyField, fieldId]) => (
-      req.body?.[bodyField] !== undefined && hiddenFields.has(fieldId)
-    ))
-    if (!deniedEntry) return next()
-    return res.status(403).json({
-      success: false,
-      message: '不能修改已隐藏的字段',
-      code: 'FIELD_PERMISSION_DENIED',
-      field: deniedEntry[1]
-    })
-  } catch (error) {
-    return next(error)
-  }
-}
+const repairFields = require('../middleware/field-access').forModule('repairs')
+const rejectHiddenRepairWriteFields = repairFields.write
 
 const VALID_STATUSES = new Set(['pending', 'processing', 'completed', 'cancelled'])
 const REQUIRED_REPAIR_COLUMNS = [
@@ -397,6 +365,7 @@ router.post(
   '/upload/media',
   unifiedAuth,
   requireAnyPermission(['repairs:create', 'repairs:edit']),
+  repairFields.action('photos'),
   repairMediaUploadController.parseUpload.bind(repairMediaUploadController),
   repairMediaUploadController.upload.bind(repairMediaUploadController)
 )

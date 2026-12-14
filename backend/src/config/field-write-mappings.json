@@ -1,0 +1,341 @@
+{
+  "brands": {
+    "moduleKey": "brands_brandsview",
+    "fields": {
+      "name": "brand.name",
+      "status": "brand.status",
+      "business_scope": "brand.business_scope",
+      "sort_order": "brand.sort_order"
+    }
+  },
+  "models": {
+    "moduleKey": "models_modelsview",
+    "fields": {
+      "name": "model.name",
+      "status": "model.status",
+      "sort_order": "model.sort_order",
+      "brand_id": "model.brand_name"
+    }
+  },
+  "colors": {
+    "moduleKey": "colors_colorsview",
+    "fields": {
+      "name": "color.name",
+      "code": "color.code",
+      "status": "color.status",
+      "sort_order": "color.sort_order"
+    }
+  },
+  "memories": {
+    "moduleKey": "memories_memoriesview",
+    "fields": {
+      "type": "memory.type",
+      "status": "memory.status",
+      "sort_order": "memory.sort_order",
+      "size": "memory.capacity"
+    }
+  },
+  "employees": {
+    "moduleKey": "employees_employeesview",
+    "fields": {
+      "name": "employee.name",
+      "username": "employee.username",
+      "phone": "employee.phone",
+      "email": "employee.email",
+      "status": "employee.status",
+      "role_ids": "employee.role_ids",
+      "hire_date": "employee.hire_date"
+    }
+  },
+  "suppliers": {
+    "moduleKey": "suppliers_suppliersview",
+    "fields": {
+      "name": "supplier.name",
+      "contact": "supplier.contact_person",
+      "phone": "supplier.phone",
+      "address": "supplier.address",
+      "status": "supplier.status",
+      "business_scope": "supplier.business_scope",
+      "sort_order": "supplier.sort_order",
+      "bank_info": "supplier.bank_info",
+      "tax_number": "supplier.tax_number",
+      "remarks": "supplier.remarks"
+    }
+  },
+  "stores": {
+    "moduleKey": "stores_storesview",
+    "fields": {
+      "name": "store.name",
+      "address": "store.address",
+      "phone": "store.phone",
+      "status": "store.status",
+      "sort_order": "store.sort_order",
+      "manager_id": "store.manager"
+    }
+  },
+  "customers": {
+    "moduleKey": "customers_customersview",
+    "fields": {
+      "name": "customer.name",
+      "phone": "customer.phone",
+      "id_card": "customer.id_card",
+      "email": "customer.email",
+      "wechat": "customer.wechat",
+      "qq": "customer.qq",
+      "apple_id": "customer.apple_id",
+      "address": "customer.address",
+      "district": "customer.district",
+      "town": "customer.town",
+      "village": "customer.village",
+      "customer_type": "customer.customer_type",
+      "vip_level": "customer.vip_level",
+      "gender": "customer.gender",
+      "birthday": "customer.birthday",
+      "balance": "customer.balance",
+      "points": "customer.points",
+      "blacklist": "customer.blacklist",
+      "city": "customer.city",
+      "province": "customer.province",
+      "remarks": "customer.remarks",
+      "member_number": "customer.member_number",
+      "status": "customer.status"
+    }
+  },
+  "attendance": {
+    "moduleKey": "attendance_attendanceview",
+    "fields": {
+      "record_type": "attendance.record_type",
+      "leave_type": "attendance.leave_type",
+      "reason": "attendance.reason",
+      "overtime_hours": "attendance.overtime_hours",
+      "status": "attendance.status",
+      "approval_note": "attendance.approval_note",
+      "leave_reason": "attendance.reason",
+      "overtime_reason": "attendance.reason",
+      "record_date": "attendance.record_date"
+    }
+  },
+  "subsidy": {
+    "moduleKey": "subsidy_subsidyview",
+    "fields": {
+      "customer_name": "customer_info.customer_name",
+      "customer_phone": "customer_info.customer_phone",
+      "customer_idcard": "customer_info.customer_idcard",
+      "imei1": "device_info.imei1",
+      "imei2": "device_info.imei2",
+      "serial_number": "device_info.serial_number",
+      "sale_price": "price_info.sale_price",
+      "sale_time": "time_info.sale_time",
+      "has_different_handler": "handler_info.has_different_handler",
+      "handler_name": "handler_info.handler_name",
+      "handler_phone": "handler_info.handler_phone",
+      "handler_idcard": "handler_info.handler_idcard",
+      "remarks": "other_info.remarks",
+      "phone_brand": "device_info.brand",
+      "phone_model": "device_info.model",
+      "phone_color": "device_info.color",
+      "phone_memory": "device_info.memory",
+      "store_id": "store_info.store_name"
+    }
+  },
+  "reminders": {
+    "moduleKey": "reminders_reminderview",
+    "fields": {
+      "type_id": "type_info.type_name",
+      "title": "basic_info.title",
+      "content": "basic_info.content",
+      "priority": "basic_info.priority",
+      "target_mode": "target_info.target_mode",
+      "target_user_ids": "target_info.target_users",
+      "repeat_type": "repeat_info.repeat_type",
+      "interval_value": "repeat_info.interval_value",
+      "weekdays": "repeat_info.weekdays",
+      "year_month": "repeat_info.repeat_type",
+      "month_day": "repeat_info.repeat_type",
+      "missing_day_policy": "repeat_info.repeat_type",
+      "start_at": "schedule_info.start_at",
+      "remind_before_days": "schedule_info.remind_before_days",
+      "end_type": "repeat_info.end_type",
+      "end_at": "repeat_info.end_at",
+      "occurrence_limit": "repeat_info.occurrence_limit"
+    }
+  },
+  "remindersType": {
+    "moduleKey": "reminders_reminderview",
+    "fields": {
+      "name": "type_info.type_name",
+      "default_remind_days": "type_info.default_remind_days",
+      "color": "type_info.type_color",
+      "sort_order": "type_info.sort_order",
+      "is_active": "type_info.is_active"
+    },
+    "module": "reminders"
+  },
+  "shared": {
+    "moduleKey": "shared_sharedview",
+    "fields": {
+      "title": "post_info.title",
+      "content": "post_info.content",
+      "category": "post_info.category",
+      "visibility": "post_info.visibility",
+      "attachments": "post_info.attachments",
+      "pinned": "post_info.is_pinned"
+    }
+  },
+  "sharedCategory": {
+    "moduleKey": "shared_sharedview",
+    "fields": {
+      "name": "category_info.name"
+    },
+    "module": "shared"
+  },
+  "repairs": {
+    "moduleKey": "repairs_repairsview",
+    "fields": {
+      "customer_id": "customer_info.customer_name",
+      "brand_id": "device_info.brand_name",
+      "phone_id": "device_info.phone_id",
+      "phone_model": "device_info.phone_model",
+      "imei": "device_info.imei",
+      "serial_number": "device_info.serial_number",
+      "color_id": "device_info.color_name",
+      "memory_id": "device_info.memory_size",
+      "problem_description": "repair_info.problem_description",
+      "technician_id": "repair_info.technician_name",
+      "actual_cost": "price_info.actual_cost",
+      "remarks": "other_info.remarks",
+      "repair_time": "time_info.created_at",
+      "photos": "repair_info.photos"
+    }
+  },
+  "preorders": {
+    "moduleKey": "preorders_preordersview",
+    "fields": {
+      "created_by": "operator_info.operator_name",
+      "customer_id": "customer_info.customer_name",
+      "store_id": "store_info.store_name",
+      "brand_id": "product_info.brand_name",
+      "model_id": "product_info.model_name",
+      "color_id": "product_info.color_name",
+      "memory_id": "product_info.memory_size",
+      "is_new": "product_info.is_new",
+      "total_price": "price_info.total_price",
+      "deposit_amount": "price_info.deposit_amount",
+      "expected_arrival": "time_info.expected_arrival",
+      "remarks": "other_info.remarks",
+      "customer_phone": "customer_info.customer_phone"
+    }
+  },
+  "rentals": {
+    "moduleKey": "rentals_rentalsview",
+    "fields": {
+      "billing_mode": "contract_info.billing_mode",
+      "unit_price": "price_info.unit_price",
+      "term_months": "schedule_info.term_months",
+      "sale_price": "price_info.sale_price",
+      "purchase_cost": "price_info.purchase_cost",
+      "down_payment": "price_info.down_payment",
+      "monthly_rent": "price_info.monthly_rent",
+      "sale_store_id": "sales_info.sale_store_name",
+      "sale_operator_id": "sales_info.sale_operator_name",
+      "sale_payment_method": "sales_info.sale_payment_method",
+      "sale_payment_channel": "sales_info.sale_payment_channel",
+      "sale_remarks": "sales_info.sale_remarks",
+      "monitoring_lock": "status_info.monitoring_lock",
+      "start_date": "time_info.start_date",
+      "deposit": "price_info.deposit",
+      "remarks": "other_info.remarks"
+    }
+  },
+  "payments": {
+    "moduleKey": "payments_supplierphonepaymentsview",
+    "fields": {
+      "payment_method": "payment.payment_method",
+      "payment_time": "payment.payment_time",
+      "payment_remarks": "payment.remarks",
+      "remarks": "payment.remarks",
+      "external_reference": "payment.remarks"
+    }
+  },
+  "h5_admin_configview": {
+    "moduleKey": "h5_admin_configview",
+    "fields": {
+      "shop_name": "shop.shop_name",
+      "shop_subtitle": "shop.shop_subtitle",
+      "shop_logo": "shop.shop_logo",
+      "shop_phone": "contact.shop_phone",
+      "wechat_id": "contact.wechat_id",
+      "shop_address": "contact.shop_address",
+      "map_latitude": "integration.map_location",
+      "map_longitude": "integration.map_location",
+      "map_provider": "integration.map_provider",
+      "tencent_map_key": "integration.tencent_map_key",
+      "amap_map_key": "integration.amap_map_key",
+      "baidu_map_key": "integration.baidu_map_key",
+      "payment_default_method": "payment.default_method",
+      "payment_qr_wechat_enabled": "payment.qr_wechat_enabled",
+      "payment_qr_alipay_enabled": "payment.qr_alipay_enabled",
+      "payment_qr_other_enabled": "payment.qr_other_enabled",
+      "payment_qr_other_name": "payment.qr_other_name",
+      "payment_bank_enabled": "payment.bank_enabled",
+      "payment_merchant_other_enabled": "integration.other_payment_enabled",
+      "payment_provider_name": "integration.payment_provider_name",
+      "other_payment_api_url": "integration.other_payment_api_url",
+      "other_payment_merchant_id": "integration.other_payment_merchant_id",
+      "other_payment_secret": "integration.other_payment_secret",
+      "wechat_pay_enabled": "integration.wechat_pay_enabled",
+      "alipay_pay_enabled": "integration.alipay_pay_enabled",
+      "wechat_pay_app_id": "integration.wechat_pay_app_id",
+      "wechat_pay_mch_id": "integration.wechat_pay_mch_id",
+      "wechat_pay_api_v3_key": "integration.wechat_pay_api_v3_key",
+      "wechat_pay_private_key": "integration.wechat_pay_private_key",
+      "wechat_pay_serial_no": "integration.wechat_pay_serial_no",
+      "wechat_pay_notify_url": "integration.wechat_pay_notify_url",
+      "alipay_app_id": "integration.alipay_app_id",
+      "alipay_private_key": "integration.alipay_private_key",
+      "alipay_public_key": "integration.alipay_public_key",
+      "alipay_notify_url": "integration.alipay_notify_url",
+      "shop_hours": "contact.shop_hours",
+      "wechat_qrcode": "payment.wechat_qrcode",
+      "alipay_qrcode": "payment.alipay_qrcode",
+      "other_qrcode": "payment.other_qrcode",
+      "bank_info": "payment.bank_info",
+      "banner_enabled": "features.banner_enabled",
+      "cart_enabled": "features.cart_enabled",
+      "direct_buy_enabled": "features.direct_buy_enabled"
+    }
+  },
+  "h5_admin_bannersview": {
+    "moduleKey": "h5_admin_bannersview",
+    "fields": {
+      "title": "banner.title",
+      "image_url": "banner.image",
+      "images": "banner.image",
+      "link_type": "banner.link_type",
+      "link_url": "banner.link_url",
+      "sort_order": "banner.sort_order",
+      "interval": "banner.interval",
+      "status": "banner.status",
+      "start_time": "banner.display_time",
+      "end_time": "banner.display_time"
+    }
+  },
+  "h5_admin_home_sectionsview": {
+    "moduleKey": "h5_admin_home_sectionsview",
+    "fields": {
+      "section_key": "section.section_key",
+      "section_name": "section.section_name",
+      "section_type": "section.section_key",
+      "icon": "section.icon",
+      "product_limit": "section.product_limit",
+      "sort_order": "section.sort_order",
+      "is_enabled": "section.is_enabled"
+    }
+  },
+  "backup": {
+    "moduleKey": "backup_backupview",
+    "fields": {
+      "keep_count": "backup.keep_count"
+    }
+  }
+}

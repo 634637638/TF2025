@@ -401,6 +401,7 @@
           >
             <el-select
               v-model="form.type_id"
+              :disabled="!canEditReminderField('type_name')"
               placeholder="请选择类型"
               @change="handleTypeChange"
             >
@@ -416,7 +417,10 @@
             v-if="canViewReminderField('priority')"
             label="优先级"
           >
-            <el-select v-model="form.priority">
+            <el-select
+              v-model="form.priority"
+              :disabled="!canEditReminderField('priority')"
+            >
               <el-option
                 label="普通"
                 value="normal"
@@ -440,6 +444,7 @@
           >
             <el-input
               v-model="form.title"
+              :disabled="!canEditReminderField('title')"
               maxlength="200"
               show-word-limit
               placeholder="例如：清洗玻璃门"
@@ -452,6 +457,7 @@
           >
             <el-input
               v-model="form.content"
+              :disabled="!canEditReminderField('content')"
               class="tf-textarea"
               type="textarea"
               :rows="3"
@@ -467,6 +473,7 @@
           >
             <el-radio-group
               v-model="form.target_mode"
+              :disabled="!canEditReminderField('target_mode')"
               class="tf-state-selector"
             >
               <el-radio-button
@@ -485,6 +492,7 @@
           >
             <el-select
               v-model="form.target_user_ids"
+              :disabled="!canEditReminderField('target_users')"
               multiple
               filterable
               remote
@@ -512,6 +520,7 @@
           >
             <el-select
               v-model="form.repeat_type"
+              :disabled="!canEditReminderField('repeat_type')"
               @change="normalizeRepeatFields"
             >
               <el-option
@@ -539,6 +548,7 @@
           >
             <el-date-picker
               v-model="form.start_at"
+              :disabled="!canEditReminderField('start_at')"
               type="datetime"
               :value-format="TIME_FORMATS.DATETIME"
               :format="TIME_FORMATS.DATETIME_MINUTE"
@@ -552,6 +562,7 @@
           >
             <el-input-number
               v-model="form.interval_value"
+              :disabled="!canEditReminderField('interval_value')"
               :min="1"
               :max="365"
               :controls="false"
@@ -563,6 +574,7 @@
           >
             <el-input-number
               v-model="form.remind_before_days"
+              :disabled="!canEditReminderField('remind_before_days')"
               :min="0"
               :max="365"
               :controls="false"
@@ -576,6 +588,7 @@
           >
             <el-checkbox-group
               v-model="form.weekdays"
+              :disabled="!canEditReminderField('weekdays')"
               class="weekday-options"
             >
               <el-checkbox-button
@@ -591,7 +604,10 @@
             v-if="canViewReminderField('repeat_type') && canViewReminderField('end_type') && form.repeat_type !== 'once'"
             label="结束方式"
           >
-            <el-select v-model="form.end_type">
+            <el-select
+              v-model="form.end_type"
+              :disabled="!canEditReminderField('end_type')"
+            >
               <el-option
                 label="永不结束"
                 value="never"
@@ -610,6 +626,7 @@
           >
             <el-date-picker
               v-model="form.end_at"
+              :disabled="!canEditReminderField('end_at')"
               type="date"
               :value-format="TIME_FORMATS.DATE"
               :format="TIME_FORMATS.DATE"
@@ -621,6 +638,7 @@
           >
             <el-input-number
               v-model="form.occurrence_limit"
+              :disabled="!canEditReminderField('occurrence_limit')"
               :min="1"
               :max="10000"
               :controls="false"
@@ -850,6 +868,7 @@
             <template #default="{ row }">
               <span v-if="isMobile">{{ row.is_active ? '启用' : '停用' }}</span><el-switch
                 v-else
+                :disabled="!canEditReminderField('type_is_active')"
                 :model-value="Boolean(row.is_active)"
                 @change="toggleType(row, $event)"
               />
@@ -890,6 +909,7 @@
         >
           <template #actions="{ row }">
             <el-button
+              v-if="canEditReminderField('type_is_active')"
               v-permission="'reminders:manage'"
               @click.stop="typeDetailRunAction(() => toggleType(row, !row.is_active))"
             >
@@ -935,6 +955,7 @@
         >
           <el-input
             v-model="typeForm.name"
+            :disabled="!canEditReminderField('type_name')"
             maxlength="100"
           />
         </el-form-item>
@@ -944,6 +965,7 @@
         >
           <el-input-number
             v-model="typeForm.default_remind_days"
+            :disabled="!canEditReminderField('type_default_remind_days')"
             :min="0"
             :max="365"
             :controls="false"
@@ -956,6 +978,7 @@
           <div class="type-color-control">
             <el-color-picker
               v-model="typeForm.color"
+              :disabled="!canEditReminderField('type_color')"
               popper-class="reminder-color-picker-popper"
               teleported
               append-to="body"
@@ -973,6 +996,7 @@
         >
           <el-input-number
             v-model="typeForm.sort_order"
+            :disabled="!canEditReminderField('type_sort_order')"
             :min="0"
             :controls="false"
           />
@@ -1018,7 +1042,7 @@ import { TIME_FORMATS, TimeUtil } from '@/utils/time'
 import { unifiedApi as api } from '@/utils/unified-api'
 import {
   canViewReminderField,
-  pickVisibleReminderFields,
+  canEditReminderField, pickVisibleReminderFields,
   type ReminderFieldName
 } from './reminder-field-permissions'
 import type {
@@ -1175,14 +1199,14 @@ const showTypeActionColumn = computed(() => shouldShowActionColumn(
   [canManage.value]
 ))
 const canSaveReminder = computed(() => {
-  if (editingId.value) return Object.values(reminderPayloadFieldMap).some(canViewReminderField)
+  if (editingId.value) return Object.values(reminderPayloadFieldMap).some(canEditReminderField)
   const required: ReminderFieldName[] = ['type_name', 'title', 'target_mode', 'repeat_type', 'start_at']
-  if (!required.every(canViewReminderField)) return false
-  return form.target_mode !== 'specific' || canViewReminderField('target_users')
+  if (!required.every(canEditReminderField)) return false
+  return form.target_mode !== 'specific' || canEditReminderField('target_users')
 })
 const canSaveType = computed(() => {
-  if (!Object.values(typePayloadFieldMap).some(canViewReminderField)) return false
-  return typeForm.id > 0 || (canViewReminderField('type_name') && Boolean(typeForm.name.trim()))
+  if (!Object.values(typePayloadFieldMap).some(canEditReminderField)) return false
+  return typeForm.id > 0 || (canEditReminderField('type_name') && Boolean(typeForm.name.trim()))
 })
 const intervalUnit = computed(() => ({
   once: '',
@@ -1419,7 +1443,7 @@ const openEditDialog = async (row: ReminderRow) => {
 const handleTypeChange = (id: string | number) => {
   if (editingId.value) return
   const type = types.value.find(item => item.id === Number(id))
-  if (type) form.remind_before_days = Number(type.default_remind_days || 0)
+  if (type && canEditReminderField('remind_before_days')) form.remind_before_days = Number(type.default_remind_days || 0)
 }
 const syncRepeatRuleFromStart = () => {
   if (!['monthly', 'yearly'].includes(form.repeat_type)) return
@@ -1447,7 +1471,7 @@ const saveReminder = async () => {
       end_at: form.end_type === 'date' ? form.end_at : null,
       occurrence_limit: form.end_type === 'count' ? form.occurrence_limit : null
     }
-    const payload = pickVisibleReminderFields(source, reminderPayloadFieldMap)
+    const payload = fieldPermissions.pickEditableFields('reminders', source)
     const response = editingId.value
       ? await api.put<ReminderDetail>(`/reminders/${editingId.value}`, payload)
       : await api.post<ReminderDetail>('/reminders', payload)
@@ -1489,7 +1513,7 @@ const openTypeManager = async () => {
   typeManagerVisible.value = true
 }
 const handleTypeColorPreview = (color: string | null) => {
-  if (color && /^#[0-9a-f]{6}$/i.test(color)) typeForm.color = color
+  if (canEditReminderField('type_color') && color && /^#[0-9a-f]{6}$/i.test(color)) typeForm.color = color
 }
 const openTypeForm = (row?: ReminderType) => {
   const base: ReminderTypeFormState = {
@@ -1513,13 +1537,13 @@ const openTypeForm = (row?: ReminderType) => {
   typeFormVisible.value = true
 }
 const saveType = async () => {
-  if (canViewReminderField('type_name') && !typeForm.name.trim()) {
+  if (!canSaveType.value || (canEditReminderField('type_name') && !typeForm.name.trim())) {
     globalNotifications.warning('请输入类型名称')
     return
   }
   typeSaving.value = true
   try {
-    const payload = pickVisibleReminderFields(typeForm, typePayloadFieldMap)
+    const payload = fieldPermissions.pickEditableFields('remindersType', typeForm)
     const response = typeForm.id
       ? await api.put<ReminderType>(`/reminders/types/${typeForm.id}`, payload)
       : await api.post<ReminderType>('/reminders/types', payload)
@@ -1535,6 +1559,7 @@ const saveType = async () => {
   }
 }
 const toggleType = async (row: ReminderType, value: string | number | boolean) => {
+  if (!canEditReminderField('type_is_active')) return
   try {
     const response = await api.patch<null>(`/reminders/types/${row.id}/toggle`, {
       is_active: Boolean(value)

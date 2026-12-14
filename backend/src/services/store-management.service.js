@@ -10,8 +10,8 @@ const XLSX = require('xlsx')
 const { parseReferenceInput, parseReferenceId } = require('../utils/reference-options')
 const { parseInput } = require('../middleware/validation')
 
-const parseStoreInput = body => {
-  const reference = parseReferenceInput(body, { required: true, message: '店铺名称不能为空或格式不正确' })
+const parseStoreInput = (body, required = true) => {
+  const reference = parseReferenceInput(body, { required, message: '店铺名称不能为空或格式不正确' })
   return parseInput(reference, {
     address: { type: 'string', maxLength: 255, multiline: true, label: '地址' },
     phone: { type: 'string', maxLength: 50, label: '电话' },
@@ -105,18 +105,20 @@ class StoreManagementService extends BaseService {
   }
 
   async update(id, body) {
-    body = parseStoreInput(body)
+    body = parseStoreInput(body, false)
     const { name, address, phone, manager_id, status, sort_order } = body
     this.validateId(id)
-    if (!name || !name.trim()) throw this.createError('店铺名称不能为空', 400, 'INVALID_NAME')
     this.ensureConnected()
-    const manager = await this.resolveManagerAssignment(manager_id, phone)
     const parsedId = parseInt(id)
-    const currentName = await this.repository.currentManagementName(parsedId)
-    if (name && name !== currentName && await this.repository.hasManagementDuplicate(name.trim(), parsedId)) {
-      throw this.createError(`店铺名称"${name}"已存在，请使用其他名称`, 409, 'DUPLICATE')
+    if (name !== undefined && name !== await this.repository.currentManagementName(parsedId) &&
+      await this.repository.hasManagementDuplicate(name.trim(), parsedId)) {
+      throw this.createError('店铺名称已存在', 409, 'DUPLICATE')
     }
-    const affected = await this.repository.updateManagementStore([name.trim(), address || '', manager.phone, manager.manager_id, status ?? 1, sort_order ?? 0, parsedId])
+    const manager = await this.resolveManagerAssignment(manager_id, phone)
+    const values = [name?.trim(), address, phone === undefined ? undefined : manager.phone,
+      manager_id === undefined ? undefined : manager.manager_id, status, sort_order]
+    if (values.every(value => value === undefined)) throw this.createError('没有要更新的字段', 400, 'EMPTY_UPDATE')
+    const affected = await this.repository.updateManagementStore([...values, parsedId])
     if (!affected) throw this.createError('店铺不存在', 404, 'NOT_FOUND')
     if (sort_order !== undefined) await this.ordering.reorder([{ id: parsedId, sort_order }])
     return this.selectStoreById(parsedId)

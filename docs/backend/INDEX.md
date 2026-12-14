@@ -2,6 +2,8 @@
 
 ## 📚 核心文档
 
+- [跨页面字段写入与校验](../frontend/field-permission-guide.md#跨页面的字段写入)与[共用请求字段映射](../../backend/src/config/field-write-mappings.json)由 `middleware/field-access.js` 和 `services/field-access.service.js` 执行。新增接口需同步写入映射、页面控件和部分更新测试。
+
 - [手机与商品单据编号规则](../guides/sales-transfer-transaction-standards.md#商品与共同单号) - 手机采购按北京时间分钟和四位序号生成 `PO`；商品销售/赠送、商品入库批次及共同订单分别使用日序号 `PS`、`RK`、`SO`；手机销售、批发和供应商划拨沿用原规则
 
 - [首页快捷方式配置](dashboard-shortcuts.md) - 站点信息管理、全站页面目录/功能分组、既有settings JSON、权限过滤及非交易跳转
@@ -37,7 +39,7 @@
 - [退库与交易撤销](../business/inventory/transaction-reversal.md) - 积分冲回、退库明细、退款记录及数据库升级
 - [全局支付方式与渠道](../frontend/payment-method-standard.md) - 前后端唯一配置 `backend/src/config/payment-methods.json`，退库复用方式、渠道及组合校验
 - [手机逐台销售与收款](../guides/sales-transfer-transaction-standards.md#批量销售落账与收款) - 批量公共备注、零售类型、真实销售ID关联、手机共同订单/自动赠膜关联、同事务回滚及收款方式字段迁移
-- [手机与商品共同结算](../guides/sales-transfer-transaction-standards.md#手机与商品共同结算) - 复用订单头及逐行快照、搭售关联手机销售ID、同事务SN/库存/收款/积分、持久幂等、单卖/手机搭售/快速出库配件页面、只读会员摘要、SN精确候选、一键商品积分试算及旧售后保护；商品积分抵扣、商品/共同手机退货及商品换货办理已接入，商品工资代码及结构已接入，真实业务待验收
+- [手机与商品共同结算](../guides/sales-transfer-transaction-standards.md#手机与商品共同结算) - 复用订单头及逐行快照、搭售关联手机销售ID、同事务SN/库存/收款/积分、持久幂等、单卖/手机搭售/快速出库配件页面、只读会员摘要、SN精确候选、一键商品积分试算及已结算手机更正、积分与收款联动及旧售后保护。商品积分抵扣、商品/共同手机退货及商品换货办理已接入，商品工资代码及结构已接入，真实业务待验收
 - [积分来源与消费分配账](../guides/customer-points-standard.md#积分来源与消费分配账) - 复用手机/商品公共积分入口、追加来源/分配账、历史余额隔离、已消费保护及迁移；共同结算商品明细消费、先扣后发及历史余额隔离
 - [积分售后记账](../guides/customer-points-standard.md#积分售后追加账) - 原奖励冲回、已用优惠追回、原来源返分及已追回金额补退；商品/共同手机退货及商品换货已接同事务，售后结构已迁移回读，真实业务未验收
 - [商品原单退货](../guides/sales-transfer-transaction-standards.md#商品原单退货) - 分次/SN退回、原积分及退款/补款确认、持久幂等和双门店范围；新增售后头/明细受控结构已迁移回读，真实业务未验收
