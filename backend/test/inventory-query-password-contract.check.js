@@ -22,7 +22,13 @@ test('报价页在库密码接口不使用应用层限流，前端只阻止并�
 test('在库查询密码错误是预期业务拒绝，不触发员工登录态恢复或 API 故障日志', () => {
   const api = read('frontend/src/utils/unified-api.ts')
 
-  assert.match(api, /error\.response\?\.status === 401[\s\S]*?normalizeApiPath\(requestConfig\?\.url \|\| ''\) === '\/screen-lock\/verify-inventory-query'/)
-  assert.match(api, /if \(isInvalidInventoryQueryPassword\)[\s\S]*?recordPerformance[\s\S]*?throw error/)
-  assert.ok(api.indexOf('if (isInvalidInventoryQueryPassword)') < api.indexOf('// 错误日志'))
+  const handler = api.slice(api.indexOf('private async handleResponseError('))
+  const rejection = handler.indexOf("'/screen-lock/verify-inventory-query'")
+  const exit = handler.indexOf('throw error', rejection)
+  assert.ok(rejection > 0 && exit > rejection)
+  assert.match(handler.slice(0, rejection), /normalizeApiPath\([\s\S]*?status === 401/)
+  assert.match(handler.slice(rejection, exit), /recordPerformance\(/)
+  for (const operation of ['this.tryRecoverAuthError(', 'this.logApiError(']) {
+    assert.ok(handler.indexOf(operation) > exit)
+  }
 })

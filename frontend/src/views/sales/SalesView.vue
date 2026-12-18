@@ -421,7 +421,7 @@ import { usePermissionPreload } from '@/composables/usePermissionPreload'
 import { useMobile, useMobileForm } from '@/composables/mobile'
 import { usePagination } from '@/composables/index'
 import { unifiedApi as api } from '@/utils/unified-api'
-import { extractResponseData } from '@/utils/api-response'
+import { getRequestErrorMessage, extractResponseData } from '@/utils/api-response'
 import Pagination from '../../components/Pagination.vue'
 import { useNotification } from '@/composables/useNotification'
 import { useImportExport } from '@/composables/useImportExport'
@@ -450,7 +450,7 @@ import { storage } from '@/services/storage'
 import { createTableImage } from '@/utils/table-image'
 import { toCanonicalPhoneUpdatePayload } from '@/utils/phone-update-payload'
 import { resolvePhoneReferenceIds } from '@/utils/phone-reference-ids'
-import { isPhoneSaleActionAvailable, isPhoneSellable, PHONE_EDIT_STATUS_OPTIONS } from '@/constants/phoneStatuses'
+import { isPhoneSaleActionAvailable, isPhoneSellable, PHONE_EDIT_STATUS_OPTIONS, getPhoneRemovalMessage } from '@/constants/phoneStatuses'
 import { sortAvailableSalesPhones } from './sales-sort'
 import { isCurrentMobileViewport } from '@/utils/device-detection'
 import { useSalesBaseOptions } from './useSalesBaseOptions'
@@ -1870,7 +1870,7 @@ const deletePhone = async (phone: Phone) => {
 
   try {
     await confirmAction(
-      `确定删除设备“${phone.brand} ${phone.model}”（IMEI：${phone.imei || '无'}）吗？此操作不可恢复！`,
+      getPhoneRemovalMessage(`${phone.brand} ${phone.model}（IMEI：${phone.imei || '无'}）`),
       '删除确认',
       {
         confirmButtonText: '确定删除',
@@ -1894,7 +1894,7 @@ const deletePhone = async (phone: Phone) => {
     }
   } catch (error) {
     logger.error('删除失败:', error)
-    showError('删除失败')
+    showError(getRequestErrorMessage(error, '删除失败'))
   }
 }
 

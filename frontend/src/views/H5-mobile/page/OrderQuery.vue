@@ -144,18 +144,14 @@
 
             <div class="order-items-preview">
               <div
-                v-for="(item, index) in getFirstItems(order.items)"
-                :key="index"
+                v-for="(item, index) in order.items?.slice(0, 2)"
+                :key="item.id ?? index"
                 class="item-preview"
               >
-                <img
-                  v-if="item.image_url"
-                  :src="formatImageUrl(item.image_url)"
-                  :alt="item.product_name"
-                >
+                <OrderThumbnail :item="item" />
                 <span>{{ item.product_name || '商品' }}</span>
                 <span
-                  v-if="order.items.length > 1"
+                  v-if="index === 1 && order.items.length > 2"
                   class="more-count"
                 >等{{ order.items.length }}件</span>
               </div>
@@ -208,11 +204,12 @@ import { useForm, ValidationRules, useLoadingState } from '@/composables'
 import { getOrdersByPhone } from '@/api/shop-public'
 import { getUserOrders, userManager, tokenManager, type AuthUser } from '@/api/auth'
 import SectionLoading from '@/components/SectionLoading.vue'
-import { formatAmount, formatDateTime as formatGlobalDateTime, formatImageUrl } from '@/utils/format'
+import { formatAmount, formatDateTime as formatGlobalDateTime } from '@/utils/format'
 import { TIME_FORMATS } from '@/utils/time'
 import { normalizePhoneDigits } from '@/utils/security'
 import { logger } from '@/utils/logger'
 import { getRequestErrorMessage, getRequestErrorStatus } from '@/utils/api-response'
+import OrderThumbnail from '../components/OrderThumbnail.vue'
 import type { PublicOrder } from '@/api/shop-public'
 import { getPaymentMethodLabel } from '@/utils/shop-payment'
 import { storage } from '@/services/storage'
@@ -471,12 +468,6 @@ const getPaymentText = (method?: string) => {
 // 格式化时间
 const formatTime = (time?: string) => formatGlobalDateTime(time, TIME_FORMATS.DATETIME_MINUTE, '')
 
-// 获取订单商品预览（最多显示2个）
-const getFirstItems = (items: PublicOrder['items'] = []) => {
-  if (!items || items.length === 0) return []
-  return items.slice(0, 2)
-}
-
 // 跳转到订单详情
 const goToDetail = (order: PublicOrder) => {
   storage.set(H5_STORAGE_KEYS.ORDER_SUCCESS, {
@@ -702,13 +693,6 @@ const goHome = () => {
           border-radius: 6px;
           font-size: var(--tf-type-scale-12);
           color: var(--text-secondary);
-
-          img {
-            width: 24px;
-            height: 24px;
-            border-radius: 4px;
-            object-fit: cover;
-          }
 
           .more-count {
             color: var(--text-muted);

@@ -189,9 +189,13 @@ function createCheckoutDatabase(t, { beforeCommit } = {}) {
   t.after(() => sqlite.close())
   let now = '2026-12-03 12:00:00'
   sqlite.function('NOW', () => now)
+  sqlite.function('JSON_UNQUOTE', value => value)
   sqlite.exec(`
     CREATE TABLE phones (id INTEGER PRIMARY KEY, status, is_preordered, brand_id, model_id, color_id, memory_id, is_new);
     CREATE TABLE H5_product (phone_id, is_published, sale_price);
+    CREATE TABLE H5_images (id INTEGER PRIMARY KEY, phone_id, image_url, is_primary, image_type DEFAULT 'other');
+    CREATE TABLE H5_newimages (id INTEGER PRIMARY KEY, template_id, image_url, is_primary, sort_order, image_type);
+    CREATE TABLE H5_newtemplates (id INTEGER PRIMARY KEY, brand_id, model_id, color_id);
     CREATE TABLE brands (id, name);
     CREATE TABLE models (id, name);
     CREATE TABLE colors (id, name);
@@ -215,7 +219,7 @@ function createCheckoutDatabase(t, { beforeCommit } = {}) {
       .replace('AS UNSIGNED', 'AS INTEGER')
       .replace('DATE_ADD(NOW(), INTERVAL 24 HOUR)', "datetime(NOW(), '+1 day')")
       .replace(/"(pending|paid|cancelled)"/g, "'$1'"))
-    if (/^SELECT/i.test(sql.trim())) return [statement.all(...params.map(value => value ?? null))]
+    if (/^SELECT/i.test(sql.trim())) return [statement.all(...params.flat().map(value => value ?? null))]
     const result = statement.run(...params)
     return [{ affectedRows: result.changes, insertId: result.lastInsertRowid }]
   }
@@ -270,6 +274,57 @@ function createCheckoutDatabase(t, { beforeCommit } = {}) {
   })
   return { sqlite, service, routes, place, setNow: value => { now = value }, waiting: () => waiting }
 }
+
+test('二手机卖给其他买家后原订单仍显示原主图，删除设备后列表与详情显示已下架', async t => {
+  const previousKey = process.env.ORDER_ACCESS_SIGNING_KEY
+  process.env.ORDER_ACCESS_SIGNING_KEY = require('node:crypto').randomBytes(32).toString('hex')
+  t.after(() => {
+    if (previousKey === undefined) delete process.env.ORDER_ACCESS_SIGNING_KEY
+    else process.env.ORDER_ACCESS_SIGNING_KEY = previousKey
+  })
+  const { sqlite, service, place } = createCheckoutDatabase(t)
+  sqlite.exec("INSERT INTO H5_images VALUES (1, 7, '/uploads/phones/test.jpg', 1, 'other')")
+  assert.equal((await place([7])).statusCode, 201)
+  const order = sqlite.prepare('SELECT order_number, customer_phone FROM H5_orders').get()
+  const read = () => service.getOrderByNumber(order.order_number)
+  assert.equal((await read()).items[0].phone_info.image_url, '/uploads/phones/test.jpg')
+  sqlite.exec(`UPDATE H5_orders SET status='cancelled';
+    UPDATE H5_images SET is_primary=0;
+    INSERT INTO H5_images VALUES (2, 7, '/uploads/phones/later.jpg', 1, 'other')`)
+  assert.equal((await place([7], 'B')).statusCode, 201)
+  sqlite.exec("UPDATE phones SET status='sold' WHERE id=7")
+  assert.equal((await read()).items[0].image_url, '/uploads/phones/test.jpg')
+  sqlite.exec('DELETE FROM H5_images WHERE id=1')
+  assert.equal((await read()).items[0].image_url, '/uploads/phones/later.jpg')
+  sqlite.exec("UPDATE H5_images SET image_type='video'")
+  assert.equal((await read()).items[0].thumbnail_status, 'missing')
+  sqlite.exec('DELETE FROM H5_images; DELETE FROM phones')
+  const item = (await read()).items[0]
+  assert.equal(item.image_url, null)
+  assert.equal(item.thumbnail_status, 'removed')
+  assert.equal(item.phone_info.image_url, undefined)
+  const list = await service.getOrdersByPhone(order.customer_phone, { page: 1, page_size: 10 })
+  assert.deepEqual(list.data[0].items[0], item)
+  sqlite.exec("UPDATE H5_order_items SET phone_info = '{}'; INSERT INTO H5_images VALUES (3, 7, '/uploads/phones/legacy.jpg', 1, 'other')")
+  assert.equal((await read()).items[0].thumbnail_status, 'removed')
+})
+
+test('新机无库存记录后按下单规格找模板，不取不同颜色或视频', async t => {
+  const { sqlite, service, place } = createCheckoutDatabase(t)
+  sqlite.exec(`UPDATE phones SET is_new=1 WHERE id=7;
+    INSERT INTO H5_newtemplates VALUES (1,1,1,1), (2,1,1,2);
+    INSERT INTO H5_newimages VALUES (1,1,'/main.jpg',1,1,'main'), (2,2,'/other.jpg',1,1,'main'),
+      (3,1,'/video.mp4',1,0,'video')`)
+  service.applyH5TemplatePricing = async ([product]) => { product.min_price = 1200 }
+  assert.equal((await place([7])).statusCode, 201)
+  const { order_number } = sqlite.prepare('SELECT order_number FROM H5_orders').get()
+  const read = async () => (await service.getOrderByNumber(order_number)).items[0]
+  assert.equal((await read()).image_url, '/main.jpg')
+  sqlite.exec("DELETE FROM phones; UPDATE H5_newimages SET image_url='/replacement.jpg' WHERE id=1")
+  assert.equal((await read()).image_url, '/replacement.jpg')
+  sqlite.exec('DELETE FROM H5_newimages WHERE id=1')
+  assert.equal((await read()).thumbnail_status, 'missing')
+})
 
 test('两位买家结算同一台设备只创建一张订单，后提交方保留购物车', async t => {
   const commitStarted = Promise.withResolvers()

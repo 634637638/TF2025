@@ -179,9 +179,9 @@ const loadCurrentAuthUser = async (userId) => {
   const userQuery = `
     SELECT u.id, u.username, u.name, u.email, u.phone, u.status,
            COALESCE((SELECT GROUP_CONCAT(us.store_id ORDER BY us.is_primary DESC, us.store_id)
-                     FROM user_stores us JOIN stores s ON s.id = us.store_id
+                     FROM user_stores us JOIN stores s ON s.id = us.store_id AND s.status = 1
                      WHERE us.user_id = u.id), '') AS current_store_ids,
-           (SELECT us.store_id FROM user_stores us JOIN stores s ON s.id = us.store_id
+           (SELECT us.store_id FROM user_stores us JOIN stores s ON s.id = us.store_id AND s.status = 1
             WHERE us.user_id = u.id ORDER BY us.is_primary DESC, us.store_id LIMIT 1) AS current_primary_store_id,
            COALESCE(
              (SELECT GROUP_CONCAT(DISTINCT r.name SEPARATOR ',')
@@ -231,6 +231,7 @@ const loadCurrentAuthUser = async (userId) => {
     JOIN roles r ON r.id = rp.role_id AND r.is_active = 1
     JOIN user_roles ur ON rp.role_id = ur.role_id
     WHERE ur.user_id = ?
+      AND rp.permission_type != 'menu_view'
       AND ur.status = 'active'
       AND (ur.expires_at IS NULL OR ur.expires_at > NOW())
   `, [userId])
@@ -513,6 +514,7 @@ const getUserPermissions = async (userId) => {
       JOIN roles r ON rp.role_id = r.id
       JOIN user_roles ur ON r.id = ur.role_id
       WHERE ur.user_id = ?
+        AND rp.permission_type != 'menu_view'
         AND ur.status = 'active'
         AND r.is_active = 1
         AND (ur.expires_at IS NULL OR ur.expires_at > NOW())

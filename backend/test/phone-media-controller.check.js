@@ -44,7 +44,7 @@ test('手机媒体上传 controller 校验文件、透传上传者并返回既�
   assert.deepEqual(saveArgs, {
     phoneId: '7',
     file,
-    mediaType: 'inventory',
+    mediaType: 'other',
     uploadedBy: 19
   })
   assert.deepEqual(removedFiles, [])

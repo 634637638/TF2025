@@ -319,6 +319,7 @@
 </template>
 
 <script setup lang="ts">
+import { getRequestErrorMessage } from '@/utils/api-response'
 import { useMobile } from '@/composables/mobile'
 import { useMobileTableDetail } from '@/composables/useMobileTableDetail'
 import type { RecordDetailField } from '@/types/component'
@@ -489,7 +490,7 @@ const deleteProductImages = async (product: SoldProduct) => {
   } catch (error: unknown) {
     if (error !== 'cancel') {
       logger.error('删除图片失败:', error)
-      globalNotifications.error('删除图片失败')
+      globalNotifications.error(getRequestErrorMessage(error, '删除图片失败'))
     }
   }
 }
@@ -522,7 +523,7 @@ const deleteSingleImage = async (image: SoldProductImage) => {
   } catch (error: unknown) {
     if (error !== 'cancel') {
       logger.error('删除图片失败:', error)
-      globalNotifications.error('删除图片失败')
+      globalNotifications.error(getRequestErrorMessage(error, '删除图片失败'))
     }
   }
 }
@@ -563,7 +564,7 @@ const deleteCurrentMedia = async (mediaItem: MediaPreviewItem) => {
     }
   } catch (error: unknown) {
     if (error !== 'cancel') {
-      globalNotifications.error('删除图片失败')
+      globalNotifications.error(getRequestErrorMessage(error, '删除图片失败'))
     }
   }
 }
@@ -599,7 +600,7 @@ const deleteAllImages = async () => {
   } catch (error: unknown) {
     if (error !== 'cancel') {
       logger.error('删除图片失败:', error)
-      globalNotifications.error('删除图片失败')
+      globalNotifications.error(getRequestErrorMessage(error, '删除图片失败'))
     }
   }
 }

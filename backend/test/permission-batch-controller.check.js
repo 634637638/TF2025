@@ -8,6 +8,11 @@ const PermissionBatchController = require('../src/controllers/permission-batch.c
 const PermissionBatchService = require('../src/services/permission-batch.service')
 const PermissionBatchRepository = require('../src/repositories/permission-batch.repository')
 
+const trackCache = calls => ({
+  async usersForRoles(_connection, ids) { calls.push(['roles', ...ids]); return [{ user_id: 8 }] },
+  async invalidateUsers(users) { calls.push(['invalidate', ...users.map(user => user.user_id)]) }
+})
+
 const response = () => ({
   statusCode: 200,
   body: null,
@@ -95,6 +100,7 @@ test('batch permission revoke service commits once and releases its connection',
     { module_key: 'sales', permission_type: 'edit' }
   ]
   const service = new PermissionBatchService({
+    roles: trackCache(calls),
     repository: { async revokePermission(conn, roleId, permission) { calls.push(['revoke', conn === connection, roleId, permission]) } },
     databaseProvider: () => ({ async getConnection() { return connection } })
   })
@@ -103,8 +109,8 @@ test('batch permission revoke service commits once and releases its connection',
     ['begin'],
     ['revoke', true, 9, permissions[0]],
     ['revoke', true, 9, permissions[1]],
-    ['commit'],
-    ['release']
+    ['roles', 9], ['commit'],
+    ['release'], ['invalidate', 8]
   ])
 })
 
@@ -117,6 +123,7 @@ test('batch permission revoke service rolls back failed writes and releases its 
     release() { calls.push('release') }
   }
   const service = new PermissionBatchService({
+    roles: trackCache(calls),
     repository: { async revokePermission() { throw new Error('write failed') } },
     databaseProvider: () => ({ async getConnection() { return connection } })
   })
@@ -132,6 +139,7 @@ test('batch permission revoke service rolls back and releases when transaction s
     release() { calls.push('release') }
   }
   const service = new PermissionBatchService({
+    roles: trackCache(calls),
     repository: { async revokePermission() { assert.fail('repository must not run') } },
     databaseProvider: () => ({ async getConnection() { return connection } })
   })
@@ -187,6 +195,7 @@ test('batch permission assignment service normalizes values and replaces permiss
     release() { calls.push('release') }
   }
   const service = new PermissionBatchService({
+    roles: trackCache(calls),
     repository: {
       async deleteRolePermissions(conn, roleId) { calls.push(['delete', conn === connection, roleId]) },
       async insertRolePermissions(conn, values, supportsCreatedAt) { calls.push(['insert', conn === connection, values, supportsCreatedAt]) }
@@ -207,7 +216,7 @@ test('batch permission assignment service normalizes values and replaces permiss
     [9, 'inventory_inventoryview', 'view'],
     [9, 'sales', 'edit']
   ], true])
-  assert.deepEqual(calls.slice(5), ['commit', 'release'])
+  assert.deepEqual(calls.slice(5), [['roles', 9], 'commit', 'release', ['invalidate', 8]])
 })
 
 test('batch permission assignment service rolls back and releases on failure', async () => {
@@ -219,6 +228,7 @@ test('batch permission assignment service rolls back and releases on failure', a
     release() { calls.push('release') }
   }
   const service = new PermissionBatchService({
+    roles: trackCache(calls),
     repository: {
       async deleteRolePermissions() { calls.push('delete'); throw new Error('write failed') },
       async insertRolePermissions() { assert.fail('insert must not run') }
@@ -240,6 +250,7 @@ test('copy permission service replaces target permissions transactionally and re
     release() { calls.push('release') }
   }
   const service = new PermissionBatchService({
+    roles: trackCache(calls),
     repository: {
       async listRolePermissions(conn, roleId) { calls.push(['list', conn === connection, roleId]); return [{ module_key: 'sales', permission_type: 'view' }] },
       async deleteRolePermissions(conn, roleId) { calls.push(['delete', conn === connection, roleId]) },
@@ -255,8 +266,8 @@ test('copy permission service replaces target permissions transactionally and re
     ['delete', true, '2'],
     ['column', 'role_permissions', 'created_at'],
     ['copy', true, '2', [{ module_key: 'sales', permission_type: 'view' }], true],
-    'commit',
-    'release'
+    ['roles', '2'], 'commit',
+    'release', ['invalidate', 8]
   ])
 })
 
@@ -269,6 +280,7 @@ test('copy permission service rolls back on empty source and write failure', asy
     release() { calls.push('release') }
   }
   const emptyService = new PermissionBatchService({
+    roles: trackCache(calls),
     repository: { async listRolePermissions() { return [] } },
     databaseProvider: () => ({ async getConnection() { return connection } })
   })
@@ -277,6 +289,7 @@ test('copy permission service rolls back on empty source and write failure', asy
 
   calls.length = 0
   const failingService = new PermissionBatchService({
+    roles: trackCache(calls),
     repository: { async listRolePermissions() { return [{ module_key: 'sales', permission_type: 'view' }] }, async deleteRolePermissions() { throw new Error('write failed') } },
     databaseProvider: () => ({ async getConnection() { return connection } })
   })

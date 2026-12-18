@@ -7,6 +7,7 @@ const { withConnection } = require('../core/db/connection')
 
 const db = require('../config/database')
 const ShopPublicService = require('./shop-public.service')
+const { removeDetachedPhoneMedia } = require('../utils/phone-media-storage')
 const PhoneProductRepository = require('../repositories/phone-product.repository')
 const fs = require('fs').promises
 const path = require('path')
@@ -61,7 +62,7 @@ class ShopService {
     const [primaryImages] = await connection.query(
       `SELECT id
        FROM H5_images
-       WHERE phone_id = ? AND is_primary = TRUE
+       WHERE phone_id = ? AND image_type <> 'video' AND is_primary = TRUE
        ORDER BY sort_order ASC, id ASC
        LIMIT 1`,
       [phoneId]
@@ -74,7 +75,7 @@ class ShopService {
     const [candidateImages] = await connection.query(
       `SELECT id
        FROM H5_images
-       WHERE phone_id = ?
+       WHERE phone_id = ? AND image_type <> 'video'
        ORDER BY sort_order ASC, id ASC
        LIMIT 1`,
       [phoneId]
@@ -492,58 +493,6 @@ class ShopService {
   }
 
   /**
-   * 保存商品图片（入库时调用）
-   */
-  async savePhoneImages(phoneId, images, uploadedBy) {
-    const pool = db.getDatabase()
-    await withConnection(pool, async connection => {
-      try {
-        await connection.beginTransaction()
-
-        // 查询该商品的旧图片
-        const [oldImages] = await connection.query('SELECT image_url FROM H5_images WHERE phone_id = ?', [phoneId])
-
-        // 删除旧图片的物理文件
-        for (const oldImage of oldImages) {
-          if (oldImage.image_url) {
-            try {
-              const filePath = path.join(__dirname, '../../..', oldImage.image_url)
-              await fs.unlink(filePath)
-              log.debug('✅ 已删除旧图片文件:', filePath)
-            } catch (error) {
-              log.warn('⚠️ 删除旧图片文件失败:', error.message)
-            }
-          }
-        }
-
-        // 删除该商品的旧图片数据库记录
-        await connection.query('DELETE FROM H5_images WHERE phone_id = ?', [phoneId])
-
-        // 插入新图片
-        for (let i = 0; i < images.length; i++) {
-          await connection.query(
-            `INSERT INTO H5_images (phone_id, image_url, image_type, is_primary, sort_order, uploaded_by)
-             VALUES (?, ?, ?, ?, ?, ?)`,
-            [
-              phoneId,
-              images[i].url,
-              images[i].type || 'other',
-              i === 0, // 第一张设为主图
-              i,
-              uploadedBy
-            ]
-          )
-        }
-
-        await connection.commit()
-      } catch (error) {
-        await connection.rollback()
-        throw error
-      }
-    })
-  }
-
-  /**
    * 设置主图
    */
   async setPrimaryImage(imageId) {
@@ -578,77 +527,64 @@ class ShopService {
    * 添加单张商品图片（不删除旧图片）
    */
   async addPhoneImage(phoneId, imageUrl, imageType, uploadedBy) {
-    // 查询该商品是否已有图片
-    const [existingImages] = await db.getDatabase().query(
-      'SELECT COUNT(*) as count FROM H5_images WHERE phone_id = ?',
-      [phoneId]
-    )
+    return withConnection(db.getDatabase, async connection => {
+      try {
+        await connection.beginTransaction()
+        // 与删除共用设备锁。归档后若设备已被删除，上传入口会清理本次文件。
+        const [phones] = await connection.execute('SELECT id FROM phones WHERE id = ? FOR UPDATE', [phoneId])
+        if (!phones.length) throw new Error('手机记录不存在')
 
-    const isFirstImage = existingImages[0].count === 0
+        // 查询该商品是否已有图片
+        const [existingImages] = await connection.query(
+          'SELECT COUNT(*) as count FROM H5_images WHERE phone_id = ?',
+          [phoneId]
+        )
 
-    // 视频排在最前面（sort_order = 0），其他图片按顺序排列
-    let sortOrder = existingImages[0].count
-    if (imageType === 'video') {
-      sortOrder = 0
-      // 如果添加视频，将所有其他图片的sort_order加1
-      await db.getDatabase().query(`
-        UPDATE H5_images SET sort_order = sort_order + 1 WHERE phone_id = ?
-      `, [phoneId])
-    }
+        const isFirstImage = existingImages[0].count === 0
 
-    // 插入新图片
-    const [result] = await db.getDatabase().query(`
-      INSERT INTO H5_images (phone_id, image_url, image_type, is_primary, sort_order, uploaded_by)
-      VALUES (?, ?, ?, ?, ?, ?)
-    `, [phoneId, imageUrl, imageType || 'other', isFirstImage, sortOrder, uploadedBy])
+        // 视频排在最前面（sort_order = 0），其他图片按顺序排列
+        let sortOrder = existingImages[0].count
+        if (imageType === 'video') {
+          sortOrder = 0
+          // 如果添加视频，将所有其他图片的sort_order加1
+          await connection.query(`
+            UPDATE H5_images SET sort_order = sort_order + 1 WHERE phone_id = ?
+          `, [phoneId])
+        }
 
-    await this.ensurePrimaryPhoneImage(phoneId)
-    return result.insertId
+        // 插入新图片
+        const [result] = await connection.query(`
+          INSERT INTO H5_images (phone_id, image_url, image_type, is_primary, sort_order, uploaded_by)
+          VALUES (?, ?, ?, ?, ?, ?)
+        `, [phoneId, imageUrl, imageType || 'other', isFirstImage, sortOrder, uploadedBy])
+
+        await this.ensurePrimaryPhoneImage(phoneId, connection)
+        await connection.commit()
+        return result.insertId
+      } catch (error) {
+        await connection.rollback()
+        throw error
+      }
+    })
   }
 
-  /**
-   * 删除商品图片（同时删除物理文件）
-   */
-  async deleteImage(imageId) {
-    // 先查询图片信息，获取文件路径
-    const [images] = await db.getDatabase().query(
-      'SELECT phone_id, image_url, is_primary FROM H5_images WHERE id = ?',
-      [imageId]
-    )
-
-    if (images.length > 0) {
-      const phoneId = images[0].phone_id
-      const imageUrl = images[0].image_url
-      const wasPrimary = Boolean(images[0].is_primary)
-
-      // 删除数据库记录
-      await db.getDatabase().query('DELETE FROM H5_images WHERE id = ?', [imageId])
-
-      if (wasPrimary) {
-        await this.ensurePrimaryPhoneImage(phoneId)
+  async deletePhoneImages(phoneId, imageId = null) {
+    const media = await withConnection(this.phoneProducts.database, async connection => {
+      try {
+        await connection.beginTransaction()
+        const [phones] = await connection.execute('SELECT id FROM phones WHERE id = ? FOR UPDATE', [phoneId])
+        if (!phones.length) throw Object.assign(new Error('设备不存在'), { statusCode: 404 })
+        await PhoneProductRepository.assertRemovable(connection, phoneId)
+        const detached = await PhoneProductRepository.detachMedia(connection, phoneId, imageId)
+        if (imageId !== null) await this.ensurePrimaryPhoneImage(phoneId, connection)
+        await connection.commit()
+        return detached
+      } catch (error) {
+        await connection.rollback()
+        throw error
       }
-
-      // 删除物理文件
-      if (imageUrl) {
-        await this.deletePhysicalFile(imageUrl)
-      }
-    }
-  }
-
-  /**
-   * 删除商品的全部媒体记录，并复用单条删除的文件清理和主图维护逻辑。
-   */
-  async deletePhoneImages(phoneId) {
-    const [images] = await db.getDatabase().query(
-      'SELECT id FROM H5_images WHERE phone_id = ? ORDER BY id',
-      [phoneId]
-    )
-
-    for (const image of images) {
-      await this.deleteImage(image.id)
-    }
-
-    return images.length
+    })
+    await removeDetachedPhoneMedia(media)
   }
 
   async getSoldProducts(database = db.getDatabase()) {
@@ -704,6 +640,8 @@ class ShopService {
     if (!imageUrl) return
 
     try {
+      const unshared = await PhoneProductRepository.unreferencedMedia(db.getDatabase(), [{ image_url: imageUrl }])
+      if (!unshared.length) return
       // 确定上传目录路径
       const uploadDir = getUploadsRoot()
 

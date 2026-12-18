@@ -8,6 +8,7 @@ import { useLoadingStore } from '@/stores/loading'
 import { storage } from '@/services/storage'
 import { SECURITY_STORAGE_KEYS } from '@/constants/storage'
 import { H5_SESSION_EXPIRED_EVENT } from '@/utils/auth-session'
+import { showElementError, showElementWarning } from '@/utils/element-feedback'
 import { globalErrorLogger } from '@/utils/error-logger'
 
 vi.mock('@/utils/element-feedback', () => ({
@@ -36,6 +37,7 @@ function succeed(url: string, data: unknown = [], headers = new AxiosHeaders()) 
 
 beforeEach(() => {
   setActivePinia(createPinia())
+  vi.clearAllMocks()
   pending.clear()
   unifiedApi.clearCache()
   storage.set(SECURITY_STORAGE_KEYS.CSRF_TOKEN, {
@@ -51,6 +53,63 @@ afterEach(() => {
   storage.remove(SECURITY_STORAGE_KEYS.CSRF_TOKEN, 'session')
   useLoadingStore().clearAllLoading()
   storage.clearH5Auth()
+})
+
+it.each([
+  ['/auth/login', 'ACCOUNT_DISABLED', true, 'business'],
+  ['/auth/login', 'INSUFFICIENT_PERMISSIONS', true, 'business'],
+  ['/sales', 'INSUFFICIENT_PERMISSIONS', true, 'permission'],
+  ['/sales', 'INSUFFICIENT_PERMISSIONS', false, 'silent'],
+  ['/auth/login', 'CSRF_TOKEN_INVALID', true, 'csrf'],
+  ['/sales', 'CSRF_TOKEN_MISSING', true, 'csrf'],
+  ['/sales', 'CSRF_TOKEN_INVALID', false, 'silent']
+] as const)('区分 403 提示 %s %s showError=%s', async (path, code, showError, expected) => {
+  const original = axios.defaults.adapter
+  axios.defaults.adapter = async () => { throw new AxiosError('模拟刷新失败') }
+  try {
+    const result = expect(unifiedApi.post(path, {}, { showError })).rejects.toMatchObject({ response: { status: 403 } })
+    await flushPromises()
+    const entry = pending.get(path)
+    if (!entry) throw new Error('未登记请求')
+    entry.reject(new AxiosError('Forbidden', 'ERR_BAD_REQUEST', entry.config, undefined, {
+      config: entry.config, status: 403, statusText: 'Forbidden', headers: new AxiosHeaders(),
+      data: { code, message: '业务拒绝' }
+    }))
+    await result
+    if (expected === 'permission') {
+      expect(showElementWarning).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ message: '您没有新增权限' }))
+    } else expect(showElementWarning).not.toHaveBeenCalled()
+    if (expected === 'business' || expected === 'csrf') {
+      expect(showElementError).toHaveBeenCalledExactlyOnceWith(expected === 'csrf' ? '安全校验失败，请刷新页面后重试' : '业务拒绝')
+    } else expect(showElementError).not.toHaveBeenCalled()
+    expect(useLoadingStore().isLoading).toBe(false)
+  } finally {
+    axios.defaults.adapter = original
+  }
+})
+
+it('库存密码错误透传原始拒绝，不触发认证恢复、错误日志或全局提示', async () => {
+  const path = '/screen-lock/verify-inventory-query'
+  const original = axios.defaults.adapter
+  const refresh = vi.fn(async () => { throw new AxiosError('不应刷新') })
+  axios.defaults.adapter = refresh
+  try {
+    const request = unifiedApi.post(path, {})
+    await flushPromises()
+    const entry = pending.get(path)
+    if (!entry) throw new Error('未登记库存查询')
+    const error = new AxiosError('Unauthorized', 'ERR_BAD_REQUEST', entry.config, undefined, {
+      config: entry.config, status: 401, statusText: 'Unauthorized', headers: new AxiosHeaders(), data: { success: false }
+    })
+    entry.reject(error)
+    await expect(request).rejects.toBe(error)
+    expect(refresh).not.toHaveBeenCalled()
+    expect(globalErrorLogger.logError).not.toHaveBeenCalled()
+    expect(showElementError).not.toHaveBeenCalled()
+    expect(useLoadingStore().isLoading).toBe(false)
+  } finally {
+    axios.defaults.adapter = original
+  }
 })
 
 describe('商城会话失效', () => {

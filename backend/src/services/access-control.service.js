@@ -275,27 +275,10 @@ async function getRoleMenuVisibility(roleId, executor = null) {
   const db = getExecutor(executor)
   const fallbackVisibility = await getRolePermissionModuleVisibility(roleId, db)
 
-  if (await hasTable('role_menu_visibility', db)) {
-    const [rows] = await db.execute(
-      `SELECT module_key, visible
-       FROM role_menu_visibility
-       WHERE role_id = ?`,
-      [roleId]
-    )
-
-    return mergeMenuVisibility(rowsToNormalizedVisibilityMap(rows), fallbackVisibility)
-  }
-
-  if (!(await hasColumn('role_permissions', 'menu_visible', db))) {
-    return fallbackVisibility
-  }
-
   const [rows] = await db.execute(
-    `SELECT module_key, MAX(COALESCE(menu_visible, 1)) AS visible
-     FROM role_permissions
-     WHERE role_id = ?
-       AND permission_type = 'menu_view'
-     GROUP BY module_key`,
+    `SELECT module_key, visible
+     FROM role_menu_visibility
+     WHERE role_id = ?`,
     [roleId]
   )
 
@@ -307,44 +290,16 @@ async function getUserMenuVisibility(userId, executor = null) {
   const { hasRoleIsActive, hasUserRoleStatus, hasUserRoleExpiresAt } = await getAccessControlSchemaSupport(db)
   const fallbackVisibility = await getUserPermissionModuleVisibility(userId, db)
 
-  // 并行检查表和列是否存在
-  const [hasMenuVisibilityTable, hasMenuVisibleColumn] = await Promise.all([
-    hasTable('role_menu_visibility', db),
-    hasColumn('role_permissions', 'menu_visible', db)
-  ])
-
-  if (hasMenuVisibilityTable) {
-    const [rows] = await db.execute(
-      `SELECT rmv.module_key, MAX(CASE WHEN rmv.visible = 1 THEN 1 ELSE 0 END) AS visible
-       FROM role_menu_visibility rmv
-       JOIN user_roles ur ON rmv.role_id = ur.role_id
-       JOIN roles r ON ur.role_id = r.id
-       WHERE ur.user_id = ?
-         ${hasUserRoleStatus ? "AND ur.status = 'active'" : ''}
-         ${hasRoleIsActive ? 'AND r.is_active = 1' : ''}
-         ${hasUserRoleExpiresAt ? 'AND (ur.expires_at IS NULL OR ur.expires_at > NOW())' : ''}
-       GROUP BY rmv.module_key`,
-      [userId]
-    )
-
-    return mergeMenuVisibility(rowsToNormalizedVisibilityMap(rows), fallbackVisibility)
-  }
-
-  if (!hasMenuVisibleColumn) {
-    return fallbackVisibility
-  }
-
   const [rows] = await db.execute(
-    `SELECT rp.module_key, MAX(COALESCE(rp.menu_visible, 1)) AS visible
-     FROM role_permissions rp
-     JOIN user_roles ur ON rp.role_id = ur.role_id
+    `SELECT rmv.module_key, MAX(CASE WHEN rmv.visible = 1 THEN 1 ELSE 0 END) AS visible
+     FROM role_menu_visibility rmv
+     JOIN user_roles ur ON rmv.role_id = ur.role_id
      JOIN roles r ON ur.role_id = r.id
      WHERE ur.user_id = ?
        ${hasUserRoleStatus ? "AND ur.status = 'active'" : ''}
        ${hasRoleIsActive ? 'AND r.is_active = 1' : ''}
        ${hasUserRoleExpiresAt ? 'AND (ur.expires_at IS NULL OR ur.expires_at > NOW())' : ''}
-       AND rp.permission_type = 'menu_view'
-     GROUP BY rp.module_key`,
+     GROUP BY rmv.module_key`,
     [userId]
   )
 

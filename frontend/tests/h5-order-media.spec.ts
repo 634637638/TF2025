@@ -78,3 +78,31 @@ describe('商城订单凭证公共预览', () => {
     expect(document.querySelector('.media-preview-overlay')).toBeNull()
   })
 })
+
+describe('商城订单商品缩略图', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('设备删除显示已下架，普通加载失败不误报下架，图片更新后重试', async () => {
+    vi.stubGlobal('IntersectionObserver', class {
+      constructor(private readonly visible: (entries: { isIntersecting: boolean }[]) => void) {}
+      observe() { this.visible([{ isIntersecting: true }]) }
+      disconnect() {}
+    })
+    const { default: OrderThumbnail } = await import('@/views/H5-mobile/components/OrderThumbnail.vue')
+    const thumbnail = mount(OrderThumbnail, { props: {
+      item: { thumbnail_status: 'available', image_url: '/uploads/phones/main.jpg' }
+    } })
+    await flushPromises()
+    await thumbnail.get('img').trigger('error')
+    expect(thumbnail.text()).toBe('暂无图')
+    await thumbnail.setProps({ item: { image_url: '/uploads/phones/next.jpg' } })
+    await flushPromises()
+    expect(thumbnail.get('img').attributes('src')).toContain('next.jpg')
+    await thumbnail.setProps({ item: { thumbnail_status: 'removed', image_url: '/obsolete.jpg' } })
+    expect(thumbnail.text()).toBe('已下架')
+    expect(thumbnail.find('img').exists()).toBe(false)
+    await thumbnail.setProps({ item: { image_url: null, thumbnail_status: 'missing' }, detail: true })
+    expect(thumbnail.text()).toBe('暂无图')
+    thumbnail.unmount()
+  })
+})

@@ -119,14 +119,28 @@ export interface OrderData {
   cartId?: string
 }
 
+export interface PublicOrderItem {
+  id?: number | string
+  image_url?: string | null
+  thumbnail_status?: 'available' | 'removed' | 'missing'
+  product_name?: string
+  specs?: string
+  sale_price?: number | string
+  quantity?: number
+}
+
 export interface PublicOrder {
+  expires_at?: string
+  customer_phone?: string
+  customer_address?: string
+  remarks?: string
   id?: number
   order_number?: string
   customer_name?: string
   status?: string
   payment_method?: string
   created_at?: string
-  items: Array<{ image_url?: string, product_name?: string, [key: string]: unknown }>
+  items: PublicOrderItem[]
   access_token?: string
   total_amount?: number | string
   [key: string]: unknown

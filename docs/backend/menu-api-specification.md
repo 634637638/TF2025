@@ -1,6 +1,6 @@
 # 统一菜单 API 规范
 
-本文规定后台 PC、手机和平板端的用户菜单入口、权限来源及模块关联规则。最后核实日期：2026-11-15（源码与隔离测试，不含云端数据复核）。
+本文规定后台 PC、手机和平板端的用户菜单入口、权限来源及模块关联规则。最后核实日期：2026-12-18（含角色菜单权限云端迁移回读）。
 
 ## 公共调用链
 
@@ -42,7 +42,7 @@
 菜单显示与页面查看独立：
 
 - `view` 决定是否可以访问页面，页面和接口仍执行各自公共权限检查。
-- 菜单可见性优先读取 `role_menu_visibility` 的显式配置。缺少该表时，使用 `role_permissions` 的 `menu_view` / `menu_visible` 配置。
+- 显式菜单开关只读写 `role_menu_visibility.visible`。专用表缺失时返回读取错误，避免丢失已隐藏的配置。
 - 没有显式菜单配置时，才允许根据已有业务权限推导可见性；显式隐藏不能被 `view` 自动覆盖。
 - 菜单以 `module_key` 识别权限模块；缺少 Key 时可按有效 `module_id` 解析，维护时应保证二者一致。
 - 当前实现中，无模块关联的菜单对已认证用户可见。
@@ -50,6 +50,17 @@
 一级改为二级只改变 `parent_id`，不得改变该菜单的权限模块和页面授权。过滤先处理子菜单；只要有可见子菜单，父菜单即保留，包括父菜单自身关联模块被隐藏的情况。纯导航父节点无需额外授予业务权限。
 
 工资管理主菜单应绑定 `salary_salaryview`，而不是同名的工资记录子模块 `salary_salaryrecordsview`。“我的工资” Tab 使用 `salary_mysalaryview` 授权；不能为了显示工资主菜单而授予全部工资记录或模板权限。营销文案后台绑定 `marketing_marketingmanagementview`，不能绑定公开营销页模块。
+
+## 角色菜单显示接口
+
+以下入口均要求 `permissions:admin`。角色菜单读取复用 `PermissionMenuService`，写入复用 `PermissionMenuUpdateService`。
+
+- `GET /api/permissions/menu/:role_id` 返回 `menu_permissions`。同路径 PUT 全量替换该角色的显式配置，每项包含 `module_key` 和布尔值或数字 0、1 的 `menu_visible`。空数组清除显式配置，未配置的模块继续按业务权限推导。
+- `GET /api/permissions/visibility/:role_id` 只返回菜单，沿用 `permissions` 数组，每项包含 `module_key`、`permission_type` 和布尔值 `visible`。
+- `PUT /api/permissions/toggle-visibility` 接收 `role_id`、`module_key`、`permission_type: "menu_view"` 和布尔值 `visible`。单项修改保留其他开关，提交业务动作类型返回 400。
+- 写入在事务中锁定目标角色，按变更前后有效菜单生成审计差异。提交后失效关联用户缓存。模块扫描只为管理员补齐缺失项，保留显式隐藏。
+
+菜单标识 `menu_view` 用于接口和审计，`menu_visible` 保留在接口数据中。库表清理及恢复见[角色菜单显示迁移](../database/DATABASE_MODULE_MAPPING.md#角色菜单显示迁移)。
 
 ## 角色页面权限的菜单排序
 

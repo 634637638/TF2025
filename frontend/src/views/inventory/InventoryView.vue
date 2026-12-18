@@ -181,7 +181,7 @@ import InventorySearchFilters from './page/InventorySearchFilters.vue'
 import InventoryEditDialog from './page/InventoryEditDialog.vue'
 import { useInventoryBaseOptions } from './useInventoryBaseOptions'
 import { useInventoryData } from './useInventoryData'
-import { PHONE_EDIT_STATUS_OPTIONS, getPhoneStatusClass, getPhoneStatusLabel, normalizePhoneStatus, getEffectivePhoneStatus } from '@/constants/phoneStatuses'
+import { PHONE_EDIT_STATUS_OPTIONS, getPhoneStatusClass, getPhoneStatusLabel, normalizePhoneStatus, getEffectivePhoneStatus, getPhoneRemovalMessage } from '@/constants/phoneStatuses'
 import type { InventoryItem } from '@/types'
 import type { ReferenceRecord } from '@/services/reference-options'
 const globalNotifications = useNotification()
@@ -1398,10 +1398,10 @@ const deleteItem = async (item: InventoryItem) => {
     }
 
     if (!await confirm(
-      `确定要删除商品“${identityParts.join('，')}”吗？`,
+      getPhoneRemovalMessage(identityParts.join('，')),
       '删除确认',
       {
-        confirmButtonText: '确定',
+        confirmButtonText: '确定删除',
         cancelButtonText: '取消',
         type: 'warning'
       }

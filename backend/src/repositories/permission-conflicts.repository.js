@@ -23,7 +23,7 @@ class PermissionConflictsRepository {
       pool.execute(`
         SELECT DISTINCT rp.module_key
         FROM role_permissions rp
-        LEFT JOIN modules m ON rp.module_key = m.\`key\`
+        LEFT JOIN modules m ON rp.module_key = m.\`key\` COLLATE utf8mb4_unicode_ci
         WHERE m.\`key\` IS NULL ${supportsModuleIsActive ? 'OR m.is_active = 0' : ''}
       `)
     ])
@@ -56,7 +56,7 @@ class PermissionConflictsRepository {
   async deleteOrphanedPermissions(connection, supportsModuleIsActive) {
     const [result] = await connection.execute(`
       DELETE rp FROM role_permissions rp
-      LEFT JOIN modules m ON rp.module_key = m.\`key\`
+      LEFT JOIN modules m ON rp.module_key = m.\`key\` COLLATE utf8mb4_unicode_ci
       WHERE m.\`key\` IS NULL ${supportsModuleIsActive ? 'OR m.is_active = 0' : ''}
     `)
     return result.affectedRows

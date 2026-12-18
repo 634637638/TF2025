@@ -32,7 +32,9 @@ npm --prefix frontend run dev:https
 
 后台布局和表格样式 `admin-layout.css` 随后台布局及两个公开报价路由加载。入口共享同一份样式，Vite 在路由组件渲染前加载相应的 CSS。
 
-按用户要求，标准打包只更新 `frontend/dist/`，不自动生成 `dist.zip`、TAR 或其他部署归档，也不增加自动压缩钩子或第二个构建脚本。用户自行压缩、上传该目录内容。Vite 的代码压缩和静态资源 `.gz` 预压缩继续沿用现有配置，它们属于站点资源优化；根目录 `本地备份/` 的项目源码压缩备份按独立特例保留，见[备份管理](../backend/backup-management.md#git-管理页项目压缩包)。
+标准打包只交付 `frontend/dist/`。Vite 通过 `emptyOutDir: true` 清空该目录，旧压缩包随旧产物一起删除。构建后不再额外压缩，交付前清理 `frontend/` 根目录遗留的前端部署归档（如 `dist.zip`、`dist-*.zip`）。不增加自动压缩钩子或第二个构建脚本。
+
+保留 Vite 现有的代码压缩和静态资源 `.gz` 预压缩配置。根目录 `本地备份/` 的项目源码压缩备份按独立特例保留，见[备份管理](../backend/backup-management.md#git-管理页项目压缩包)。
 
 ## 审计要求
 

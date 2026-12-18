@@ -1,36 +1,44 @@
 'use strict'
 
+const RolePermissionsService = require('./role-permissions.service')
+
 const PermissionBatchRepository = require('../repositories/permission-batch.repository')
 const { withConnection } = require('../core/db/connection')
 const { getDatabase } = require('../config/database')
 const { hasColumn } = require('./schema-inspector.service')
 const { normalizeManagedModuleKey } = require('../utils/managed-permission-modules')
-const { normalizePermissionType } = require('../config/module-permission-actions')
+const { assertActionPermissions, normalizePermissionType } = require('../config/module-permission-actions')
 
 class PermissionBatchService {
-  constructor({ repository = new PermissionBatchRepository(), databaseProvider = getDatabase, columnExists = hasColumn } = {}) {
+  constructor({ roles = new RolePermissionsService(), repository = new PermissionBatchRepository(), databaseProvider = getDatabase, columnExists = hasColumn } = {}) {
+    this.roles = roles
     this.repository = repository
     this.databaseProvider = databaseProvider
     this.columnExists = columnExists
   }
 
   async revoke(roleId, permissions) {
-    return withConnection(this.databaseProvider, async connection => {
+    assertActionPermissions(Array.isArray(permissions) ? permissions : [])
+    const users = await withConnection(this.databaseProvider, async connection => {
       try {
         await connection.beginTransaction()
         for (const permission of permissions) {
           await this.repository.revokePermission(connection, roleId, permission)
         }
+        const affected = await this.roles.usersForRoles(connection, [roleId])
         await connection.commit()
+        return affected
       } catch (error) {
         await connection.rollback()
         throw error
       }
     })
+    await this.roles.invalidateUsers(users)
   }
 
   async assign(roleId, permissions) {
-    return withConnection(this.databaseProvider, async connection => {
+    assertActionPermissions(Array.isArray(permissions) ? permissions : [])
+    const users = await withConnection(this.databaseProvider, async connection => {
       try {
         await connection.beginTransaction()
         const supportsCreatedAt = await this.columnExists('role_permissions', 'created_at', connection)
@@ -45,16 +53,19 @@ class PermissionBatchService {
           await this.repository.insertRolePermissions(connection, values, supportsCreatedAt)
         }
 
+        const affected = await this.roles.usersForRoles(connection, [roleId])
         await connection.commit()
+        return affected
       } catch (error) {
         await connection.rollback()
         throw error
       }
     })
+    await this.roles.invalidateUsers(users)
   }
 
   async copy(fromRoleId, toRoleId) {
-    return withConnection(this.databaseProvider, async connection => {
+    const result = await withConnection(this.databaseProvider, async connection => {
       let transactionStarted = false
       try {
         await connection.beginTransaction()
@@ -69,14 +80,17 @@ class PermissionBatchService {
         await this.repository.deleteRolePermissions(connection, toRoleId)
         const supportsCreatedAt = await this.columnExists('role_permissions', 'created_at', connection)
         await this.repository.copyRolePermissions(connection, toRoleId, sourcePermissions, supportsCreatedAt)
+        const users = await this.roles.usersForRoles(connection, [toRoleId])
         await connection.commit()
         transactionStarted = false
-        return { copiedCount: sourcePermissions.length, sourceEmpty: false }
+        return { copiedCount: sourcePermissions.length, sourceEmpty: false, users }
       } catch (error) {
         if (transactionStarted) await connection.rollback()
         throw error
       }
     })
+    if (!result.sourceEmpty) await this.roles.invalidateUsers(result.users)
+    return { copiedCount: result.copiedCount, sourceEmpty: result.sourceEmpty }
   }
 }
 

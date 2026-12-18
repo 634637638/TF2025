@@ -757,14 +757,21 @@ test('手机入库、手机编辑、快速出库和配件入库统一保存秒�
   const stockIn = read('src/services/stock-in.service.js')
   const inventory = read('src/services/inventory.service.js')
   const accessory = read('src/services/accessory.service.js')
-  const quickPhone = read('src/utils/quick-checkout-phone.js')
+  const { normalizeQuickCheckoutPhone } = require('../src/utils/quick-checkout-phone')
+  const { normalizeBusinessDateTime } = require('../src/utils/time')
   const phoneUpdate = read('src/services/phone-update.service.js')
 
   assert.match(stockIn, /this\.normalizeBusinessDateTime\(inventory_time\)/)
   assert.match(inventory, /this\.normalizeBusinessDateTime\(updateData\.inventory_time, [^\n]+\)/)
   assert.match(inventory, /const inventoryTime = this\.normalizeBusinessDateTime\(inventory_time\)/)
   assert.match(phoneUpdate, /normalizeBusinessDateTime\(inventory_time, [^\n]+\)/)
-  assert.match(quickPhone, /normalizeBusinessDateTime\(value\.inventory_time\)/)
+  const quickPhone = { brand_id: 1, model_id: 2, memory_id: 3, color_id: 4, supplier_id: 5, is_new: 0,
+    serial_number: 'NOIMEI', imei: 'NOIMEI', purchase_cost: null, sale_price: 100, inventory_time: '2026-11-18' }
+  const normalized = normalizeQuickCheckoutPhone(quickPhone,
+    value => normalizeBusinessDateTime(value, () => '2026-11-20 11:22:33'))
+  assert.equal(normalized.inventory_time, '2026-11-18 11:22:33')
+  assert.equal(normalizeQuickCheckoutPhone({ ...quickPhone, inventory_time: '2026-11-18 12:34:56' }).inventory_time,
+    '2026-11-18 12:34:56')
   assert.match(accessory, /isBeijingDateTime\(inventoryTime\)/)
 })
 
@@ -1100,7 +1107,7 @@ test('H5 sold products uses canonical fields without runtime aliases or fake val
   assert.doesNotMatch(route, /router\.get\('\/products\/:id\/images'/)
   assert.doesNotMatch(route, /router\.put\('\/products\/:id\/images\/reorder'/)
   assert.doesNotMatch(route, /router\.post\('\/upload-phone-image'/)
-  assert.match(service, /async deletePhoneImages\(phoneId\)/)
+  assert.equal(typeof require('../src/services/shop.service').prototype.deletePhoneImages, 'function')
   assert.doesNotMatch(route, /SELECT id, phone_id, image_url, image_type, is_primary, sort_order, uploaded_by FROM H5_images/)
   assert.doesNotMatch(route, /COALESCE\(b\.name, '未知品牌'\)|COALESCE\(m\.name, '未知型号'\)/)
   assert.match(service, /async reorderPhoneImages\(phoneId, image_ids\)/)

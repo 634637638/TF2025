@@ -154,6 +154,7 @@ class PhoneInventoryQueryController {
       const result = await this.deleteService.deletePhoneRecord(parseInt(req.params.id), resolveStoreScope(req.user, req.query?.store_id), req.user)
       return this.response.success(res, result.data, '手机删除成功')
     } catch (error) {
+      if (error.statusCode === 409) return this.response.error(res, error.message, 409, error.code)
       if (isStoreScopeError(error)) return this.response.error(res, error.message, error.statusCode, error.code)
       this.logger.error('删除手机失败:', error)
       if (error.statusCode === 403) return this.response.forbidden(res, error.message)

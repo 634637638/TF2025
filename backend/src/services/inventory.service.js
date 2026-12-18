@@ -2,6 +2,8 @@
 
 const crypto = require('node:crypto')
 const CustomerMutationAccessService = require('./customer-mutation-access.service')
+const PhoneProductRepository = require('../repositories/phone-product.repository')
+const { removeDetachedPhoneMedia } = require('../utils/phone-media-storage')
 const PhoneMutationAccessService = require('./phone-mutation-access.service')
 const FieldAccessService = require('./field-access.service')
 const SalesPhoneService = require('./sales-phone.service')
@@ -202,10 +204,12 @@ class InventoryService extends BaseService {
         if (labels.length) {
           throw new InventoryError(`无法删除商品：存在关联的${labels.join('、')}。请先处理这些关联记录后再删除商品。`, 400)
         }
+        const media = await PhoneProductRepository.detachForRemoval(connection, id)
         if (!await this.repository.deletePhone(connection, id)) {
           throw new InventoryError('删除失败，商品可能已被删除', 500)
         }
         await connection.commit()
+        await removeDetachedPhoneMedia(media)
         return { id: parseInt(id), deleted: true, item: { id: item.id, imei: item.imei } }
       } catch (error) {
         await connection.rollback()

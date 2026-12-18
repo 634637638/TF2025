@@ -46,7 +46,10 @@ test('permission import controller keeps invalid, success and error response con
 
 test('permission import service preserves schema branches and commits counted imports', async () => {
   const events = []
-  const service = new Service({
+  const service = new Service({ roles: {
+    async usersForRoles(_connection, ids) { events.push(['roles', ...ids]); return [{ user_id: 4 }] },
+    async invalidateUsers(users) { events.push(['invalidate', users[0].user_id]) }
+  },
     columnExists: async () => true,
     logger: { warn(message) { events.push(['warn', message]) } },
     repository: {
@@ -75,13 +78,13 @@ test('permission import service preserves schema branches and commits counted im
   assert.ok(events.some(event => Array.isArray(event) && event[0] === 'delete' && event[1] === 7))
   assert.ok(events.some(event => Array.isArray(event) && event[0] === 'insert' && event[3] === 'edit'))
   assert.ok(events.includes('commit'))
-  assert.ok(events.includes('release'))
+  assert.deepEqual(events.slice(-4), [['roles', 7], 'commit', 'release', ['invalidate', 4]])
   assert.ok(events.some(event => Array.isArray(event) && event[0] === 'warn' && event[1].includes('角色 missing')))
 })
 
 test('permission import service skips already assigned permissions when overwrite is disabled', async () => {
   const inserted = []
-  const service = new Service({
+  const service = new Service({ roles: { async usersForRoles() { return [] }, async invalidateUsers() {} },
     columnExists: async () => false,
     logger: { warn() {} },
     repository: {
@@ -102,7 +105,7 @@ test('permission import service skips already assigned permissions when overwrit
 
 test('permission import service rolls back and releases when a write fails', async () => {
   const events = []
-  const service = new Service({
+  const service = new Service({ roles: { async usersForRoles() { return [] }, async invalidateUsers() {} },
     columnExists: async () => false,
     repository: {
       async withConnection(operation) {
@@ -142,4 +145,44 @@ test('permission import repository binds values and selects schema-dependent col
   assert.deepEqual(calls[3].params, [7])
   assert.match(calls[4].sql, /permission_type, created_at/)
   assert.deepEqual(calls[4].params, [7, 'sales', 'edit'])
+})
+
+test('导入旧授权文件跳过菜单标记，业务动作照常导入', async () => {
+  const inserted = []
+  const service = new Service({ roles: { async usersForRoles() { return [] }, async invalidateUsers() {} }, columnExists: async () => true, repository: {
+    withConnection: operation => operation({ async beginTransaction() {}, async commit() {}, async rollback() {} }),
+    async findRoleId() { return 5 },
+    async moduleExists() { return true },
+    async permissionExists() { return false },
+    async insertPermission(_db, roleId, key, type) { inserted.push([roleId, key, type]) }
+  } })
+  const result = await service.import({ roles: { staff: { modules: {
+    sales: { permissions: ['menu_view', '菜单显示', 'view'] }
+  } } } })
+  assert.deepEqual(inserted, [[5, 'sales', 'view']])
+  assert.equal(result.importedCount, 1)
+})
+
+test('覆盖导入清空两个角色也在提交后按用户去重失效，提交失败不清缓存', async () => {
+  const RolePermissionsService = require('../src/services/role-permissions.service')
+  for (const fail of [true, false]) {
+    const events = []
+    const roles = new RolePermissionsService({
+      repository: { async listUsersWithRole(_db, id) { return [{ user_id: 7 }, { user_id: id }] } },
+      permissionCacheService: { async deleteUserPermissions(id) { events.push(id) } }
+    })
+    const service = new Service({ roles, columnExists: async () => true, repository: {
+      withConnection: operation => operation({
+        async beginTransaction() {},
+        async commit() { if (fail) throw new Error('提交失败'); events.push('commit') },
+        async rollback() { events.push('rollback') }
+      }),
+      async findRoleId(_db, name) { return Number(name) },
+      async deleteRolePermissions() {}
+    } })
+    const operation = service.import({ roles: { 1: { modules: {} }, 2: { modules: {} } } }, true)
+    if (fail) await assert.rejects(operation, /提交失败/)
+    else assert.equal((await operation).importedCount, 0)
+    assert.deepEqual(events, fail ? ['rollback'] : ['commit', 7, 1, 2])
+  }
 })

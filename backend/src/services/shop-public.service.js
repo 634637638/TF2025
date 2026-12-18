@@ -11,6 +11,7 @@ const { createCustomerToken, hashCustomerToken } = require('../utils/customer-to
 const { generateDailyDocumentNumber, prepareInvoiceNumberTransaction } = require('../utils/invoice-number')
 const { formatBeijingDate } = require('../utils/time')
 const { generateMemberNumber } = require('../utils/member-number')
+const { orderImageSql, heldOrderSql } = require('../repositories/phone-product.repository')
 const ShopPublicOrderRepository = require('../repositories/shop-public-order.repository')
 const CustomerRepository = require('../repositories/customer.repository')
 const CustomerAddressService = require('./customer-address.service')
@@ -43,11 +44,36 @@ const H5_ORDER_ITEM_FIELDS = [
   'id', 'order_id', 'phone_id', 'phone_info', 'sale_price', 'quantity',
   'subtotal', 'created_at'
 ]
+function formatOrderItem(item) {
+  let info = {}
+  try {
+    const value = typeof item.phone_info === 'string' ? JSON.parse(item.phone_info) : item.phone_info
+    if (value && typeof value === 'object' && !Array.isArray(value)) info = value
+  } catch {
+    log.warn('订单商品快照格式异常')
+  }
+  const { current_phone_id, current_is_new, ...detail } = item
+  const isNew = Number(info.is_new ?? current_is_new) === 1
+  const removed = current_phone_id == null && !isNew
+  const imageUrl = removed ? null : item.image_url || null
+  const phoneInfo = { ...info }
+  if (imageUrl) phoneInfo.image_url = imageUrl
+  else delete phoneInfo.image_url
+  return {
+    ...detail,
+    phone_info: phoneInfo,
+    image_url: imageUrl,
+    thumbnail_status: removed ? 'removed' : imageUrl ? 'available' : 'missing',
+    product_name: `${info.brand || ''} ${info.model || ''} ${info.color || ''} ${info.memory || ''}`.trim(),
+    specs: `${info.color || ''} ${info.memory || ''}`.trim()
+  }
+}
+
 const SHOP_AVAILABLE_PHONE_SQL = `p.status = 'in_stock' AND COALESCE(p.is_preordered, 0) = 0 AND NOT EXISTS (
   SELECT 1 FROM H5_order_items held_item
   JOIN H5_orders held_order ON held_order.id = held_item.order_id
   WHERE held_item.phone_id = p.id
-    AND (held_order.status = 'paid' OR (held_order.status = 'pending' AND (held_order.expires_at IS NULL OR held_order.expires_at > NOW())))
+    AND ${heldOrderSql}
 )`
 
 const unavailableOrderItem = () => Object.assign(new Error('部分商品已被其他订单占用或已下架，请重新选购'), {
@@ -1706,6 +1732,7 @@ class ShopPublicService {
           const [products] = await connection.query(
             `SELECT p.id,
                     p.brand_id, p.model_id, p.color_id, p.memory_id, p.is_new,
+                    ${orderImageSql()},
                     CASE
                       WHEN p.is_new = 1 THEN COALESCE(pl.wholesale_price, 0)
                       ELSE COALESCE(h5.sale_price, 0)
@@ -1751,7 +1778,11 @@ class ShopPublicService {
               brand: product.brand_name,
               model: product.model_name,
               color: product.color_name,
-              memory: product.memory_name
+              memory: product.memory_name,
+              is_new: Number(product.is_new),
+              ...(Number(product.is_new) === 1
+                ? { brand_id: product.brand_id, model_id: product.model_id, color_id: product.color_id }
+                : product.image_url ? { image_url: product.image_url } : {})
             },
             salePrice,
             quantity,
@@ -1810,7 +1841,7 @@ class ShopPublicService {
    * 根据订单号查询订单
    */
   async getOrderByNumber(orderNumber) {
-    const [orders] = await db.getDatabase().query('SELECT * FROM H5_orders WHERE order_number = ?', [orderNumber])
+    const [orders] = await this.database.getDatabase().query('SELECT * FROM H5_orders WHERE order_number = ?', [orderNumber])
 
     if (orders.length === 0) {
       return null
@@ -1819,49 +1850,18 @@ class ShopPublicService {
     const order = orders[0]
 
     // 获取订单商品，包含图片信息
-    const [items] = await db.getDatabase().query(`
+    const [items] = await this.database.getDatabase().query(`
       SELECT
         oi.*,
-        CASE
-          WHEN p.is_new = 1 THEN (
-            SELECT image_url FROM H5_newimages ni
-            INNER JOIN H5_newtemplates nt ON ni.template_id = nt.id
-            WHERE nt.brand_id = p.brand_id AND nt.model_id = p.model_id AND nt.color_id = p.color_id
-            ORDER BY ni.is_primary DESC, ni.sort_order ASC
-            LIMIT 1
-          )
-          ELSE (
-            SELECT image_url FROM H5_images WHERE phone_id = oi.phone_id AND is_primary = TRUE LIMIT 1
-          )
-        END as image_url
+        p.id AS current_phone_id, p.is_new AS current_is_new, ${orderImageSql(true)}
       FROM H5_order_items oi
       LEFT JOIN phones p ON oi.phone_id = p.id
       WHERE oi.order_id = ?
     `, [order.id])
 
-    // 解析 phone_info JSON 并添加到每个商品项
-    const processedItems = items.map(item => {
-      let phoneInfo = {}
-      try {
-        phoneInfo = typeof item.phone_info === 'string' ? JSON.parse(item.phone_info) : item.phone_info
-      } catch (e) {
-        log.error('解析 phone_info 失败:', e)
-      }
-
-      // 生成商品名称
-      const productName = `${phoneInfo.brand || ''} ${phoneInfo.model || ''} ${phoneInfo.color || ''} ${phoneInfo.memory || ''}`.trim()
-
-      return {
-        ...item,
-        phone_info: phoneInfo,
-        product_name: productName,
-        specs: `${phoneInfo.color || ''} ${phoneInfo.memory || ''}`.trim()
-      }
-    })
-
     return {
       ...order,
-      items: processedItems
+      items: items.map(formatOrderItem)
     }
   }
 
@@ -1877,14 +1877,14 @@ class ShopPublicService {
     const filterParams = normalizedName ? [customer_phone, normalizedName] : [customer_phone]
 
     // 查询总数
-    const [countResult] = await db.getDatabase().query(
+    const [countResult] = await this.database.getDatabase().query(
       `SELECT COUNT(*) as total FROM H5_orders WHERE ${whereClause}`,
       filterParams
     )
     const total = Number(countResult[0].total || 0)
 
     // 查询数据
-    const [orders] = await db.getDatabase().query(
+    const [orders] = await this.database.getDatabase().query(
       `SELECT ${selectFields(H5_ORDER_FIELDS)} FROM H5_orders
        WHERE ${whereClause}
        ORDER BY created_at DESC
@@ -1911,21 +1911,10 @@ class ShopPublicService {
     const orderIds = orders.map(o => o.id)
 
     // 批量获取所有订单的商品信息（一次查询，避免 N+1）
-    const [allItems] = await db.getDatabase().query(`
+    const [allItems] = await this.database.getDatabase().query(`
       SELECT
         ${selectFields(H5_ORDER_ITEM_FIELDS, 'oi')},
-        CASE
-          WHEN p.is_new = 1 THEN (
-            SELECT image_url FROM H5_newimages ni
-            INNER JOIN H5_newtemplates nt ON ni.template_id = nt.id
-            WHERE nt.brand_id = p.brand_id AND nt.model_id = p.model_id AND nt.color_id = p.color_id
-            ORDER BY ni.is_primary DESC, ni.sort_order ASC
-            LIMIT 1
-          )
-          ELSE (
-            SELECT image_url FROM H5_images WHERE phone_id = oi.phone_id AND is_primary = TRUE LIMIT 1
-          )
-        END as image_url
+        p.id AS current_phone_id, p.is_new AS current_is_new, ${orderImageSql(true)}
       FROM H5_order_items oi
       LEFT JOIN phones p ON oi.phone_id = p.id
       WHERE oi.order_id IN (?)
@@ -1944,30 +1933,10 @@ class ShopPublicService {
     const ordersWithItems = orders.map(order => {
       const items = itemsByOrder[order.id] || []
 
-      // 解析 phone_info JSON 并添加到每个商品项
-      const processedItems = items.map(item => {
-        let phoneInfo = {}
-        try {
-          phoneInfo = typeof item.phone_info === 'string' ? JSON.parse(item.phone_info) : item.phone_info
-        } catch (e) {
-          log.error('解析 phone_info 失败:', e)
-        }
-
-        // 生成商品名称
-        const productName = `${phoneInfo.brand || ''} ${phoneInfo.model || ''} ${phoneInfo.color || ''} ${phoneInfo.memory || ''}`.trim()
-
-        return {
-          ...item,
-          phone_info: phoneInfo,
-          product_name: productName,
-          specs: `${phoneInfo.color || ''} ${phoneInfo.memory || ''}`.trim()
-        }
-      })
-
       return {
         ...order,
         access_token: createOrderAccessToken(order),
-        items: processedItems
+        items: items.map(formatOrderItem)
       }
     })
 

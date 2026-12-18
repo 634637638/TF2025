@@ -82,19 +82,14 @@
 
           <div class="order-items-preview">
             <div
-              v-for="(item, index) in getFirstItems(order.items)"
-              :key="index"
+              v-for="(item, index) in order.items?.slice(0, 2)"
+              :key="item.id ?? index"
               class="item-preview"
             >
-              <Image
-                v-if="item.image_url"
-                :src="item.image_url"
-                :alt="item.product_name"
-                mode="lazy"
-              />
+              <OrderThumbnail :item="item" />
               <span>{{ item.product_name || '商品' }}</span>
               <span
-                v-if="order.items.length > 1"
+                v-if="index === 1 && order.items.length > 2"
                 class="more-count"
               >等{{ order.items.length }}件</span>
             </div>
@@ -160,7 +155,7 @@ import { useRouter } from 'vue-router'
 
 import { getOrdersByPhone } from '@/api/shop-public'
 import UnifiedSearchPanel from '@/components/search/UnifiedSearchPanel.vue'
-import Image from '@/components/Image.vue'
+import OrderThumbnail from '../components/OrderThumbnail.vue'
 import SectionLoading from '@/components/SectionLoading.vue'
 import { useLoadingState } from '@/composables'
 import { logger } from '@/utils/logger'
@@ -289,12 +284,6 @@ const getPaymentText = (method?: string) => {
 
 // 格式化时间
 const formatTime = (time?: string) => formatGlobalDateTime(time, TIME_FORMATS.DATETIME_MINUTE, '')
-
-// 获取前几个商品预览
-const getFirstItems = (items: PublicOrder['items'] = []) => {
-  if (!items || items.length === 0) return []
-  return items.slice(0, 2)
-}
 
 // 跳转到订单详情
 const goToDetail = (order: PublicOrder) => {
@@ -427,13 +416,6 @@ const goHome = () => {
           border-radius: 6px;
           font-size: var(--tf-type-scale-12);
           color: var(--text-secondary);
-
-          img {
-            width: 24px;
-            height: 24px;
-            border-radius: 4px;
-            object-fit: cover;
-          }
 
           .more-count {
             color: var(--text-muted);

@@ -11,7 +11,7 @@ const { normalizeCheckoutGoods } = require('../utils/checkout-goods-input')
 const { normalizeQuickCheckoutPhone } = require('../utils/quick-checkout-phone')
 const { validId, moneyCents } = require('../utils/sale-input')
 const { validateSalePayment } = require('../utils/sale-payment')
-const { normalizeDateTime, normalizeBusinessDateTime } = require('../utils/time')
+const { isDateOnly, normalizeDateTime, normalizeBusinessDateTime } = require('../utils/time')
 const { prepareInvoiceNumberTransaction, generateDailyDocumentNumber } = require('../utils/invoice-number')
 const { getCustomerPointsConfig, creditCheckoutPoints } = require('./customer-points.service')
 const { quoteCheckoutPoints } = require('../utils/checkout-points')
@@ -72,7 +72,7 @@ class SalesCheckoutService {
     const goodsOnly = !filmService && !body.quick_phone && (!body.phones || !body.phones.length) && Array.isArray(body.accessories) && body.accessories.length > 0
     const time = filmService ? this.films.now() : this.normalizeBusinessTime(body.sale_time)
     if (!filmService && (!body.sale_time || !time)) reject('销售时间格式无效')
-    const quickPhone = body.quick_phone === undefined ? null : normalizeQuickCheckoutPhone(body.quick_phone)
+    const quickPhone = body.quick_phone === undefined ? null : normalizeQuickCheckoutPhone(body.quick_phone, this.normalizeBusinessTime)
     if (quickPhone && body.phones !== undefined && (!Array.isArray(body.phones) || body.phones.length)) reject('快速出库不能同时选择已有库存手机')
     // 临时关联1仅在规范化载荷内标识本次新设备，落账前替换为真实设备ID。
     const phones = quickPhone ? [{ phone_id: 1, sale_price: quickPhone.sale_price }] : body.phones ?? [], accessories = body.accessories ?? []
@@ -232,11 +232,22 @@ class SalesCheckoutService {
     const input = this.normalize(body, actor)
     await this.authorize(input, actor)
     const goodsOnly = !input.film_service && !input.quick_phone && input.phones.length === 0 && input.accessories.length > 0
-    const requestIdentity = input.film_service
-      ? { ...input, time: undefined, payment: { ...input.payment, payment_time: undefined } }
-      : goodsOnly
-        ? { ...input, time: input.time.slice(0, 10), payment: { ...input.payment, payment_time: undefined } }
-        : input
+    // 日期输入在落账时补北京时间。幂等摘要只包含客户提交的时间精度。
+    const requestIdentity = { ...input }
+    if (input.film_service || goodsOnly) {
+      requestIdentity.time = goodsOnly ? input.time.slice(0, 10) : undefined
+      requestIdentity.payment = { ...input.payment, payment_time: undefined }
+    } else {
+      if (isDateOnly(body.sale_time)) {
+        requestIdentity.time = input.time.slice(0, 10)
+        if (!body.payment_info.payment_time) {
+          requestIdentity.payment = { ...input.payment, payment_time: undefined }
+        }
+      }
+      if (input.quick_phone && isDateOnly(body.quick_phone.inventory_time)) {
+        requestIdentity.quick_phone = { ...input.quick_phone, inventory_time: input.quick_phone.inventory_time.slice(0, 10) }
+      }
+    }
     const hash = crypto.createHash('sha256').update(JSON.stringify(requestIdentity)).digest('hex')
     return this.repository.withConnection(async connection => {
       for (let attempt = 0; attempt < 3; attempt++) {

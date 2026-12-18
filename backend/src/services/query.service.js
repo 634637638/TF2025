@@ -391,7 +391,7 @@ class QueryService {
         data: result
       }
     } catch (error) {
-      if (isStoreScopeError(error) || error.statusCode === 403) throw error
+      if (isStoreScopeError(error) || error.statusCode === 403 || error.statusCode === 409) throw error
       throw new Error('删除手机记录失败: ' + error.message)
     }
   }

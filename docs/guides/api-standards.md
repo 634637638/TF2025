@@ -64,7 +64,8 @@ export function invalidateStoreReads(): void {
 - 捕获值使用 `unknown`，通过 `getRequestErrorMessage` 等公共辅助函数提取信息。
 - 用户主动操作失败应有统一反馈；后台静默加载失败记录 logger。取消或被新请求替代不当作用户错误。
 - 一个失败只由一层负责弹出提示；业务设置 `showError: false` 后必须承担相应提示责任。
-- 401、403、503 分别核对认证、权限、服务可用性，不能把所有失败一律显示为密码错误。
+- 401、403、503 分别核对认证、请求拒绝原因和服务可用性。库存查询密码的 401 交由业务页处理，保留性能记录，跳过员工会话恢复与故障上报。
+- `unifiedApi` 仅对非认证接口明确返回 `INSUFFICIENT_PERMISSIONS` 的 403 推断动作权限。CSRF 缺失或无效时，符合重试条件的请求最多刷新一次，最终失败提示刷新页面。其余 403 沿用业务提示并尊重 `showError: false`。
 - 搜索、筛选和分页采用 [最新请求规范](../frontend/latest-request-standard.md)，防止旧响应覆盖新数据。
 - 所有实际发出的站内请求复用统一请求编号：由 `unifiedApi` 生成并发送 `X-Request-ID`，后端校验后在响应头返回最终编号；失败响应同时提供 `request_id`。页面日志、服务端日志和告警必须使用最终编号关联，禁止页面维护第二个请求追踪协议。完整状态、重试、降级和验收要求见[错误处理规范：端到端接口故障闭环](error-handling-standards.md#端到端接口故障闭环)。
 

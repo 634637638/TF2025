@@ -248,6 +248,7 @@ class QueryController {
 
       return ApiResponse.success(res, result.message, result.data)
     } catch (error) {
+      if (error.statusCode === 409) return ApiResponse.error(res, error.message, 409, error.code)
       if (isStoreScopeError(error)) {
         return ApiResponse.error(res, error.message, error.statusCode)
       }

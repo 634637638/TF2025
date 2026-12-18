@@ -24,8 +24,9 @@ class PermissionMenuUpdateController {
         data: { role_id: Number(roleId), received_count: result.receivedCount }
       })
     } catch (error) {
+      if ([400, 404].includes(error.status)) return res.status(error.status).json({ success: false, message: error.message })
       this.logger.error('更新菜单权限失败:', error)
-      return res.status(500).json({ success: false, message: '更新菜单权限失败: ' + error.message })
+      return res.status(500).json({ success: false, message: '更新菜单权限失败' })
     }
   }
 }

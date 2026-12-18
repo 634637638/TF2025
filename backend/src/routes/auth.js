@@ -1,3 +1,4 @@
+const UserStoreRepository = require('../repositories/user-store.repository')
 const express = require('express')
 const router = express.Router()
 const { verifyToken } = require('../middleware/jwt-blacklist')
@@ -36,18 +37,10 @@ const normalizeAccessProfile = (accessProfile = null) => {
 
 async function getUserStoreBindings(database, userId) {
   try {
-    const [stores] = await database.execute(`
-      SELECT
-        us.store_id,
-        us.is_primary,
-        s.name as store_name
-      FROM user_stores us
-      INNER JOIN stores s ON us.store_id = s.id
-      WHERE us.user_id = ?
-      ORDER BY us.is_primary DESC, us.assigned_at ASC
-    `, [userId])
-
-    const primaryStore = stores.find(store => store.is_primary === 1) || stores[0] || null
+    const repository = new UserStoreRepository({ database: () => database })
+    const stores = (await repository.getUserStores(userId)).map(({ store_id, is_primary, store_name }) =>
+      ({ store_id, is_primary, store_name }))
+    const primaryStore = stores[0]
 
     return {
       stores,

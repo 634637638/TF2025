@@ -128,7 +128,7 @@ TF2025 当前权限系统统一采用数据库驱动 RBAC，设计原则如下�
 
 ### 角色菜单显示表 `role_menu_visibility`
 
-用于维护角色是否可以看到菜单。
+每个角色和模块只在此表保存一份显式菜单开关。未配置时沿用业务动作推导，显式隐藏优先。详见[角色菜单显示接口](../backend/menu-api-specification.md#角色菜单显示接口)。
 
 关键字段：
 
@@ -187,9 +187,9 @@ stores_storesview:menu_view
 
 说明：
 
-- 菜单显示建议统一映射为 `module_key:menu_view`。
+- 菜单显示在接口及审计中映射为 `module_key:menu_view`，不写入 `role_permissions`。
 - 页面是否可进入，一般检查 `module_key:view`。
-- 同一个模块可同时存在 `menu_view`、`view`、`create`、`edit`、`delete` 等动作。
+- 同一个模块可以分别设置菜单显示和 `view`、`create`、`edit`、`delete` 等业务动作。动作保存及批量分配拒绝菜单标记。动作复制、导入、导出均独立于菜单，导入历史文件时跳过旧菜单标记，保留目标角色的显式开关。
 
 ### 命名要求
 

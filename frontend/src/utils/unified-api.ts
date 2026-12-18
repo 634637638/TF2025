@@ -23,6 +23,7 @@ import { resolveRequestLoadingText } from './loading-text'
 import { isPublicSitePath } from '@/constants/routePermissions'
 
 // API基础配置
+const csrfErrorCodes = new Set(['CSRF_TOKEN_MISSING', 'CSRF_TOKEN_INVALID'])
 const DEFAULT_READ_TIMEOUT = 30000
 const DEFAULT_WRITE_TIMEOUT = 120000
 const TRANSIENT_READ_RETRY_LIMIT = 2
@@ -475,7 +476,7 @@ class UnifiedApiManager {
     if (
       status !== 403 ||
       requestConfig._csrfRetry ||
-      !['CSRF_TOKEN_MISSING', 'CSRF_TOKEN_INVALID'].includes(String(tokenError)) ||
+      !csrfErrorCodes.has(String(tokenError)) ||
       !this.shouldAttachCSRF(requestConfig)
     ) {
       return null
@@ -1148,8 +1149,17 @@ class UnifiedApiManager {
         }, 1000)
       }
       return true
-    case 403:
+    case 403: {
+      const code = (error.response.data as Record<string, unknown> | undefined)?.code
+      if (csrfErrorCodes.has(String(code))) {
+        showElementError('安全校验失败，请刷新页面后重试')
+        return true
+      }
+      // 只有业务权限拒绝才根据请求推断动作，登录等请求沿用业务提示。
+      const path = this.normalizeApiPath(error.config?.url || '')
+      if (code !== 'INSUFFICIENT_PERMISSIONS' || /^\/(?:public\/)?auth\//.test(path)) return false
       return this.handlePermissionError(error)
+    }
     case 404:
       if (pathname !== '/login' && pathname !== '/m/login') {
         showElementError('请求的资源不存在')

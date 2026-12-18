@@ -6,6 +6,10 @@
 - schema baseline 和独立数据库验收分别见[后端索引](../backend/INDEX.md)及[后端数据库回归测试](../backend/database-testing.md)。
 
 - [数据库结构与模块资料入口](DATABASE_MODULE_MAPPING.md)
+- [商城与冗余结构清理](DATABASE_MODULE_MAPPING.md#商城与冗余结构清理) - 订单主图快照、重复索引、旧权限列和专项恢复
+- [门店绑定与模块键迁移](DATABASE_MODULE_MAPPING.md#门店绑定与模块键迁移) - 有效主店、停用绑定、模块键排序规则及恢复边界
+- [角色菜单显示迁移](DATABASE_MODULE_MAPPING.md#角色菜单显示迁移) - 2026-12-18 已移除重复菜单行与旧列，保留菜单和业务动作两张表，含专项备份、预览及恢复步骤
+- [未引用历史表退役与恢复](DATABASE_MODULE_MAPPING.md#未引用历史表退役与恢复) - 2026-12-18 已授权删除 `data_migration_history`、`system_settings`，云端表数由 106 减至 104，保留加密回滚表，提供专项预览、私有备份、执行与恢复入口
 - [T22 本批结构迁移顺序](../backend/accessory-entry.md#t22-本批结构迁移顺序) - 复用既有脚本的9项执行方案、共同结算前置、完整可恢复备份及失败/回退边界；方案不代表执行授权或迁移完成
 - [采购入库原资料字段](../backend/accessory-entry.md#采购入库原资料留存) - 原采购表追加可空 `product_snapshot JSON`，旧单不回填、有原资料禁止删列回退；已于2026-11-14授权迁移回读，真实业务未验收
 - [贴膜基础迁移](../backend/accessory-entry.md#原贴膜基础迁移与兼容) - 类型兼容列与服务事实表已迁移回读；当前模板开关、免费匹配及本次手机关联的[模板匹配扩展](../backend/accessory-entry.md#模板匹配扩展迁移)5列也已于2026-11-15授权迁移回读，真实业务未验收

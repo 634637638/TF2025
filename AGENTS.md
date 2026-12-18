@@ -34,6 +34,8 @@
 
 ## 完成前检查与交付
 
+前端打包遵循[生产构建与产物](docs/frontend/security-runtime-standards.md#生产构建与产物)，只交付 `frontend/dist/` 目录。构建时直接清空并覆盖目录中的旧文件和压缩包，交付前确认 `frontend/` 根目录也没有遗留的前端部署压缩包。
+
 按 [任务检查矩阵](docs/guides/CODE_REVIEW_STANDARDS.md#任务检查矩阵) 执行适用检查：
 
 - 前端：`npm --prefix frontend run type-check`、定向 ESLint、相关规范审计；公共 UI 变动按视觉回归清单检查。

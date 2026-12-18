@@ -77,6 +77,7 @@ class InventoryController {
       const result = await this.service.remove(req.params.id, req.user)
       return ApiResponse.success(res, result, '商品删除成功')
     } catch (error) {
+      if (error.statusCode === 409) return ApiResponse.error(res, error.message, 409, error.code)
       if (error.statusCode === 403) return ApiResponse.forbidden(res, error.message)
       if (error.statusCode === 400) return ApiResponse.badRequest(res, error.message)
       if (error.statusCode === 404) return ApiResponse.notFound(res, error.message)

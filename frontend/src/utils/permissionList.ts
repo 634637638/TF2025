@@ -46,7 +46,7 @@ export const normalizePermissionList = (rawPermissions: unknown): string[] => {
   }
 
   Object.entries(permissionObject).forEach(([moduleKey, moduleValue]) => {
-    if (moduleKey === 'summary' || moduleKey === 'userPermissions' || moduleKey === 'permissionVisibility') {
+    if (moduleKey === 'summary' || moduleKey === 'userPermissions' || moduleKey === 'permissionVisibility' || moduleKey === 'menuVisibility') {
       return
     }
 

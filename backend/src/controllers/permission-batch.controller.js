@@ -20,6 +20,7 @@ class PermissionBatchController {
       await this.service.revoke(roleId, permissions)
       return res.json({ success: true, message: `成功回收 ${permissions.length} 个权限` })
     } catch (error) {
+      if (error.code === 'MENU_IN_ACTIONS') return res.status(400).json({ success: false, message: error.message })
       this.logger.error('批量回收权限失败:', error)
       return res.status(500).json({ success: false, message: '批量回收权限失败: ' + error.message })
     }
@@ -36,6 +37,7 @@ class PermissionBatchController {
       await this.service.assign(roleId, permissions)
       return res.json({ success: true, message: `成功为角色分配 ${permissions.length} 个权限` })
     } catch (error) {
+      if (error.code === 'MENU_IN_ACTIONS') return res.status(400).json({ success: false, message: error.message })
       this.logger.error('批量分配权限失败:', error)
       return res.status(500).json({ success: false, message: '批量分配权限失败: ' + error.message })
     }

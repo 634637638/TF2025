@@ -20,11 +20,11 @@ class UserManagementRepository {
         whereParts.push('1 = 0')
       } else {
         const placeholders = scopedStoreIds.map(() => '?').join(',')
-        whereParts.push(`(u.store_id IN (${placeholders}) OR EXISTS (SELECT 1 FROM user_stores scope_us WHERE scope_us.user_id = u.id AND scope_us.store_id IN (${placeholders})))`)
+        whereParts.push(`(u.store_id IN (${placeholders}) OR EXISTS (SELECT 1 FROM user_stores scope_us JOIN stores active_store ON active_store.id = scope_us.store_id AND active_store.status = 1 WHERE scope_us.user_id = u.id AND scope_us.store_id IN (${placeholders})))`)
         whereParams.push(...scopedStoreIds, ...scopedStoreIds)
       }
     } else if (strictStoreScope && requestedStoreId !== null) {
-      whereParts.push('(u.store_id = ? OR EXISTS (SELECT 1 FROM user_stores scope_us WHERE scope_us.user_id = u.id AND scope_us.store_id = ?))')
+      whereParts.push('(u.store_id = ? OR EXISTS (SELECT 1 FROM user_stores scope_us JOIN stores active_store ON active_store.id = scope_us.store_id AND active_store.status = 1 WHERE scope_us.user_id = u.id AND scope_us.store_id = ?))')
       whereParams.push(requestedStoreId, requestedStoreId)
     }
 

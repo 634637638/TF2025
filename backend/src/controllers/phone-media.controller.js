@@ -33,11 +33,13 @@ async function setPrimary(req, res) {
 
 async function remove(req, res) {
   try {
-    await shopService.deleteImage(req.params.imageId || req.params.id)
+    if (!req.params.imageId) return ApiResponse.badRequest(res, '缺少图片编号')
+    await shopService.deletePhoneImages(getPhoneId(req), req.params.imageId)
     return ApiResponse.success(res, null, '删除图片成功')
   } catch (error) {
+    if (error.statusCode === 409) return ApiResponse.error(res, error.message, 409, error.code)
     log.error('删除商品图片失败:', error)
-    return ApiResponse.error(res, error.message || '删除图片失败', 500)
+    return ApiResponse.error(res, error.message || '删除图片失败', error.statusCode || 500)
   }
 }
 
@@ -89,7 +91,7 @@ function createUploadHandler({
       const media = await saveMedia({
         phoneId: req.params.id,
         file: req.file,
-        mediaType: mediaType === 'video' ? 'video' : 'inventory',
+        mediaType: mediaType === 'video' ? 'video' : 'other',
         uploadedBy: req.user ? req.user.id : 0
       })
 

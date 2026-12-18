@@ -14,7 +14,11 @@ test('撤销授权后清理身份缓存，下一次同令牌请求重新读取�
   let storeIds = [1, 2], primaryStoreId = 1
   const database = { async execute(sql) {
     if (sql.includes('SHOW COLUMNS')) return [[]]
-    if (sql.includes('FROM users u')) { reads++; return [enabled ? [{ id: 7, username: 'isolated', status: 1, current_store_ids: storeIds.join(','), current_primary_store_id: primaryStoreId }] : []] }
+    if (sql.includes('FROM users u')) {
+      assert.equal(sql.match(/JOIN stores s ON s\.id = us\.store_id AND s\.status = 1/g)?.length, 2)
+      reads++
+      return [enabled ? [{ id: 7, username: 'isolated', status: 1, current_store_ids: storeIds.join(','), current_primary_store_id: primaryStoreId }] : []]
+    }
     if (permissionReadFails) throw new Error('isolated-permission-read-failure')
     assert.match(sql, /JOIN roles r ON r.id = rp.role_id AND r.is_active = 1/)
     return [granted ? [{ module_key: 'query_queryview', permission_type: 'view' }] : []]

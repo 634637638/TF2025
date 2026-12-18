@@ -127,3 +127,6 @@ export const isPhoneSaleActionAvailable = (record: PhoneStatusRecord | null | un
   const status = getEffectivePhoneStatus(record)
   return status === 'in_stock' || status === 'reserved'
 }
+
+export const getPhoneRemovalMessage = (identity: string) =>
+  `确定删除设备“${identity}”吗？设备专属图片和视频将一并删除，模板和共享文件保留。已删除二手机的历史订单将显示“已下架”。此操作不可撤销。`

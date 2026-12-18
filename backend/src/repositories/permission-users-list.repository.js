@@ -20,13 +20,13 @@ class PermissionUsersListRepository {
       params.push(roleId)
     }
     if (storeId) {
-      whereParts.push('EXISTS (SELECT 1 FROM user_stores filter_us WHERE filter_us.user_id = u.id AND filter_us.store_id = ?)')
+      whereParts.push('EXISTS (SELECT 1 FROM user_stores filter_us JOIN stores active_store ON active_store.id = filter_us.store_id AND active_store.status = 1 WHERE filter_us.user_id = u.id AND filter_us.store_id = ?)')
       params.push(storeId)
     }
     if (hasStore === 'true') {
-      whereParts.push('EXISTS (SELECT 1 FROM user_stores filter_us WHERE filter_us.user_id = u.id)')
+      whereParts.push('EXISTS (SELECT 1 FROM user_stores filter_us JOIN stores active_store ON active_store.id = filter_us.store_id AND active_store.status = 1 WHERE filter_us.user_id = u.id)')
     } else if (hasStore === 'false') {
-      whereParts.push('NOT EXISTS (SELECT 1 FROM user_stores filter_us WHERE filter_us.user_id = u.id)')
+      whereParts.push('NOT EXISTS (SELECT 1 FROM user_stores filter_us JOIN stores active_store ON active_store.id = filter_us.store_id AND active_store.status = 1 WHERE filter_us.user_id = u.id)')
     }
     const whereClause = whereParts.length ? `WHERE ${whereParts.join(' AND ')}` : ''
     const database = this.database()
@@ -82,10 +82,10 @@ class PermissionUsersListRepository {
             s.manager_id,
             manager.name AS manager_name
           FROM user_stores us
-          INNER JOIN stores s ON us.store_id = s.id
+          INNER JOIN stores s ON us.store_id = s.id AND s.status = 1
           LEFT JOIN users manager ON s.manager_id = manager.id
           WHERE us.user_id IN (${placeholders})
-          ORDER BY us.is_primary DESC, us.assigned_at DESC
+          ORDER BY us.is_primary DESC, us.store_id ASC
         `, userIds)
         const storesByUserId = new Map()
         for (const store of storeRows) {

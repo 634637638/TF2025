@@ -57,7 +57,6 @@ export const useAuthStore = defineStore('auth', () => {
   const refreshToken = ref<string>('')
   const user = ref<User | null>(null)
   const permissions = ref<string[]>([])
-  const permissionVisibility = ref<Record<string, boolean>>({}) // 新增：权限可见性映射
   const roles = ref<string[]>([])
   const isLoading = ref(false)
   const exitLock = ref(false)
@@ -237,58 +236,6 @@ export const useAuthStore = defineStore('auth', () => {
   const hasAnyPermission = (requiredPermissions: string[]): boolean => (
     requiredPermissions.some(permission => hasPermission(permission))
   )
-
-  // 新增：检查权限是否可见（支持可见性控制）
-  const isPermissionVisible = (permission: string): boolean => {
-    // 如果没有可见性数据，默认为可见
-    if (!permissionVisibility.value || typeof permissionVisibility.value !== 'object') {
-      return true
-    }
-
-    // 检查权限是否在可见性映射中
-    const isVisible = permissionVisibility.value[permission]
-
-    // 如果没有设置可见性，默认为可见
-    return isVisible !== undefined ? isVisible : true
-  }
-
-  // 新增：更新权限可见性
-  const updatePermissionVisibility = async (roleId: number, moduleKey: string, permissionType: string, visible: boolean): Promise<boolean> => {
-    try {
-      const response = await api.put('/permissions/toggle-visibility', {
-        roleId,
-        moduleKey,
-        permissionType,
-        visible
-      })
-
-      if (response?.success) {
-        // 更新本地可见性缓存
-        const permissionKey = `${moduleKey}:${permissionType}`
-        permissionVisibility.value[permissionKey] = visible
-
-        return true
-      } else {
-        return false
-      }
-    } catch {
-      return false
-    }
-  }
-
-  // 新增：获取角色权限可见性配置
-  const fetchRolePermissionVisibility = async (roleId: number): Promise<Record<string, boolean> | null> => {
-    try {
-      const response = await api.get<{ visibility?: Record<string, boolean> }>(`/permissions/visibility/${roleId}`)
-
-      if (response?.success && response.data) {
-        return response.data.visibility || {}
-      }
-      return null
-    } catch {
-      return null
-    }
-  }
 
   const normalizeRolesPayload = (rawRoles: unknown): string[] => {
     const roleValues = Array.isArray(rawRoles) ? rawRoles : rawRoles ? [rawRoles] : []
@@ -483,7 +430,6 @@ export const useAuthStore = defineStore('auth', () => {
       isLoading.value = true
       authVerified.value = false
       permissions.value = []
-      permissionVisibility.value = {}
 
       const response = await api.post('/auth/refresh', undefined, {
         showLoading: false,
@@ -665,7 +611,6 @@ export const useAuthStore = defineStore('auth', () => {
     isAuthenticating.value = true
     authVerified.value = false
     permissions.value = []
-    permissionVisibility.value = {}
     try {
       const savedAuth = storage.getAuth<PersistedAuthState>()
       const savedToken = storage.getToken() || savedAuth?.token
@@ -841,7 +786,6 @@ export const useAuthStore = defineStore('auth', () => {
     isAuthenticating.value = true
     authVerified.value = false
     permissions.value = []
-    permissionVisibility.value = {}
     fetchUserInfoPromise = (async () => {
       try {
         if (!requestToken || requestToken.length <= 10) return
@@ -868,17 +812,12 @@ export const useAuthStore = defineStore('auth', () => {
           status: userResponse.data.status ?? 'inactive'
         }
         permissions.value = normalizePermissionsPayload(permissionPayload)
-        const visibility = asRecord(permissionPayload.permissionVisibility)
-        permissionVisibility.value = visibility ? Object.fromEntries(
-          Object.entries(visibility).filter((entry): entry is [string, boolean] => typeof entry[1] === 'boolean')
-        ) : {}
         authVerified.value = true
         persistAuthData()
       } catch (error: unknown) {
         if (token.value !== requestToken || generation !== sessionGeneration || logoutInProgress) return
         permissions.value = []
         roles.value = []
-        permissionVisibility.value = {}
         authVerified.value = false
         const code = getRequestErrorCode(error)
         if (getRequestErrorStatus(error) === 401 || code === 'TOKEN_EXPIRED' || code === 'TOKEN_REVOKED') {
@@ -1009,7 +948,6 @@ export const useAuthStore = defineStore('auth', () => {
     refreshToken,
     user,
     permissions,
-    permissionVisibility,
     roles,
     isLoading,
     exitLock,
@@ -1036,9 +974,6 @@ export const useAuthStore = defineStore('auth', () => {
     hasRole,
     hasAnyRole,
     hasAnyPermission,
-    isPermissionVisible,
-    updatePermissionVisibility,
-    fetchRolePermissionVisibility,
 
     // 认证方法
     login,

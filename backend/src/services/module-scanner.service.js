@@ -697,9 +697,8 @@ class ModuleScanner {
   /**
    * 为模块创建基础权限 (智能增量更新版本)
    */
-  async createModulePermissions(moduleKey) {
+  async createModulePermissions(moduleKey, pool = getDatabase()) {
     try {
-      const pool = getDatabase()
 
       // 获取所有角色
       const [roles] = await pool.execute(
@@ -715,21 +714,19 @@ class ModuleScanner {
         existingPermissions.map(permission => `${permission.role_id}:${permission.permission_type}`)
       )
 
-      const basePermissions = [
-        'menu_view',
-        ...getModulePermissionTypes(moduleKey)
-      ].map(type => ({ type }))
-
+      const basePermissions = getModulePermissionTypes(moduleKey)
       let totalCreated = 0
 
       // 管理员自动获得真实能力；普通角色必须在权限管理中明确授权。
       for (const role of roles) {
         const isAdministrator = role.role_type === 'admin' || ['super_admin', 'webadmin', 'admin'].includes(role.code)
-        const rolePermissions = isAdministrator
-          ? basePermissions.map(permission => permission.type)
-          : []
-
-        for (const permissionType of rolePermissions) {
+        if (!isAdministrator) continue
+        // 重扫模块时保留管理员手动隐藏的菜单。
+        await pool.execute(
+          'INSERT IGNORE INTO role_menu_visibility (role_id, module_key, visible) VALUES (?, ?, 1)',
+          [role.id, moduleKey]
+        )
+        for (const permissionType of basePermissions) {
           const permissionKey = `${role.id}:${permissionType}`
           if (!existingPermissionKeys.has(permissionKey)) {
             await pool.execute(

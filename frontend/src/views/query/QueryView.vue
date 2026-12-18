@@ -773,7 +773,7 @@ import { usePagePermissions } from '@/composables/usePagePermissions'
 import { useRefreshData } from '@/composables/useRefreshData'
 import { useLoadingState } from '@/composables'
 import unifiedApi from '@/utils/unified-api'
-import { extractResponseData, getRequestErrorCode, getRequestErrorName } from '@/utils/api-response'
+import { getRequestErrorMessage, extractResponseData, getRequestErrorCode, getRequestErrorName } from '@/utils/api-response'
 import { formatDate, formatImageUrl, formatAmount } from '@/utils/format'
 import { getOptionLabel, sortOptionsByOrder } from '@/utils/option-sort'
 import { searchEmployees, getModels, getCachedQueryOptions, type ReferenceRecord } from '@/services/reference-options'
@@ -796,7 +796,7 @@ import UnifiedSearchPanel from '@/components/search/UnifiedSearchPanel.vue'
 import QueryModeButtons from './page/QueryModeButtons.vue'
 import ImportExportActions from '@/components/business/ImportExportActions.vue'
 import { refreshScrollAnimations } from '@/utils/scrollAnimation'
-import { PHONE_STATUS_OPTIONS, getPhoneStatusClass, getPhoneStatusLabel, getEffectivePhoneStatus } from '@/constants/phoneStatuses'
+import { PHONE_STATUS_OPTIONS, getPhoneStatusClass, getPhoneStatusLabel, getEffectivePhoneStatus, getPhoneRemovalMessage } from '@/constants/phoneStatuses'
 import { normalizeAppleId, normalizePersonName, normalizePhoneDigits } from '@/utils/security'
 import { logger } from '@/utils/logger'
 import { isVideoMedia, type MediaPreviewItem } from '@/utils/media'
@@ -2094,7 +2094,7 @@ const deleteSingleImage = async (image: SoldProductImage) => {
   } catch (error: unknown) {
     if (error !== 'cancel') {
       logger.error('删除图片失败:', error)
-      globalNotifications.error('删除图片失败')
+      globalNotifications.error(getRequestErrorMessage(error, '删除图片失败'))
     }
   }
 }
@@ -2160,7 +2160,7 @@ const deleteAllImages = async () => {
   } catch (error: unknown) {
     if (error !== 'cancel') {
       logger.error('删除图片失败:', error)
-      globalNotifications.error('删除图片失败')
+      globalNotifications.error(getRequestErrorMessage(error, '删除图片失败'))
     }
   }
 }
@@ -2525,10 +2525,10 @@ const deleteItem = async (item: QueryItem) => {
 
   try {
     await confirmAction(
-      `确定要删除设备 "${item.基本信息?.brand} ${item.基本信息?.model}" (IMEI: ${item.基本信息?.imei}) 吗？`,
+      getPhoneRemovalMessage(`${item.基本信息?.brand || ''} ${item.基本信息?.model || ''}（IMEI：${item.基本信息?.imei || '无'}）`),
       '删除确认',
       {
-        confirmButtonText: '确定',
+        confirmButtonText: '确定删除',
         cancelButtonText: '取消',
         type: 'warning',
         customClass: 'message-box-unified'
@@ -2558,7 +2558,7 @@ const performDelete = async (item: QueryItem) => {
     }
   } catch (err) {
     logger.error('删除失败:', err)
-    globalNotifications.error('删除失败')
+    globalNotifications.error(getRequestErrorMessage(err, '删除失败'))
   }
 }
 

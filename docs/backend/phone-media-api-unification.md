@@ -21,7 +21,7 @@
 
 历史 `/api/shop/phones/:id/images`、`/api/shop/images/:id`、`/api/shop/images/:id/primary`、`/api/shop/products/:id/images`、`/api/shop/products/:id/images/reorder` 和 `/api/shop/upload-phone-image` 暂作迁移期兼容路由。它们复用 canonical 控制器或媒体持久化函数，响应带有弃用标记及替代路径；仓库内前端不得继续调用这些地址。删除兼容路由前，应通过后端弃用日志确认外部客户端已迁移。
 
-`DELETE /api/shop/products/:id/images` 是已售商品管理的批量删除操作，不等同于单个媒体删除，因此仍保留其商城权限和路由；服务层逐条复用单个媒体删除逻辑。
+`DELETE /api/shop/products/:id/images` 是已售商品管理的批量删除操作，不等同于单个媒体删除，因此仍保留其商城权限和路由；服务层在一个事务中批量解除关联，与单删共用设备锁、有效订单检查和共享文件检查。待付款未超时（含无到期时间）、已付款、已确认、已发货的订单会阻止删除，返回 HTTP 409 和 `SHOP_ORDER_IN_PROGRESS`。事务提交后才清理[专属媒体文件](upload-storage-standard.md#二手机图片和视频)。
 
 商城模板的品牌、型号、颜色、内存调用也已迁移到通用基础数据路由，前端由 `reference-options.ts` 统一封装；旧 `/api/shop/base-data/*` 地址改为弃用兼容别名，查询仍复用 `reference-options.service`。其他 `/api/phones/*`、`/api/query/models` 与资源列表接口因数据同步行为、门店上下文或响应契约不同，不作为可直接删除的重复路由。
 

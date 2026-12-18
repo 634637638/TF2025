@@ -5,8 +5,8 @@ const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const path = require('node:path')
 const Controller = require('../src/controllers/role-permission-visibility.controller')
-const Service = require('../src/services/role-permission-visibility.service')
-const Repository = require('../src/repositories/role-permission-visibility.repository')
+const Service = require('../src/services/permission-menu-update.service')
+const { getUserMenuVisibility, getRoleMenuVisibility } = require('../src/services/access-control.service')
 
 const response = () => ({
   status(code) { this.statusCode = code; return this },
@@ -19,126 +19,78 @@ test('role permission visibility route keeps admin permission and delegates to c
   assert.match(route, /router\.put\('\/toggle-visibility', requirePermission\('permissions:admin'\), rolePermissionVisibilityController\.toggleVisibility\.bind\(rolePermissionVisibilityController\)\)/)
 })
 
-test('toggle visibility controller validates input and preserves supported and unsupported responses', async () => {
-  const controller = new Controller({ service: { async toggleVisibility(input) {
-    assert.deepEqual(input, { roleId: '5', moduleKey: 'sales', permissionType: 'menu_view', visible: true })
-    return { supported: true }
-  } }, logger: { error() {} } })
-
-  const invalid = response()
-  await controller.toggleVisibility({ body: { role_id: 5, visible: true } }, invalid)
-  assert.equal(invalid.statusCode, 400)
-
-  const success = response()
-  await controller.toggleVisibility({ body: { role_id: '5', module_key: 'sales', permission_type: 'menu_view', visible: true } }, success)
-  assert.deepEqual(success.body.data, { role_id: '5', module_key: 'sales', permission_type: 'menu_view', visible: true })
-
-  const unsupportedController = new Controller({ service: { async toggleVisibility() { return { supported: false } } }, logger: { error() {} } })
-  const unsupported = response()
-  await unsupportedController.toggleVisibility({ body: { role_id: '5', module_key: 'sales', permission_type: 'menu_view', visible: false } }, unsupported)
-  assert.equal(unsupported.statusCode, 400)
-  assert.equal(unsupported.body.message, '当前数据库结构不支持权限可见性配置')
-})
-
-test('role permission visibility controller preserves schema fallback and response mapping', async () => {
-  const controller = new Controller({ service: { async getVisibility(roleId) {
-    assert.equal(roleId, '5')
-    return null
-  } }, logger: { error() {} } })
-  const unsupported = response()
-  await controller.getVisibility({ params: { role_id: '5' } }, unsupported)
-  assert.deepEqual(unsupported.body, {
-    success: true,
-    message: '当前数据库结构不支持权限可见性配置',
-    data: { roleId: '5', permissions: [] }
-  })
-
-  const supportedController = new Controller({ service: { async getVisibility() {
-    return [
-      { module_key: 'sales', permission_type: 'menu_view', menu_visible: 1 },
-      { module_key: 'inventory', permission_type: 'view', menu_visible: 0 }
-    ]
-  } } })
-  const supported = response()
-  await supportedController.getVisibility({ params: { role_id: '6' } }, supported)
-  assert.deepEqual(supported.body.data, {
-    role_id: '6',
-    permissions: [
-      { module_key: 'sales', permission_type: 'menu_view', visible: true },
-      { module_key: 'inventory', permission_type: 'view', visible: false }
-    ]
-  })
-})
-
-test('role permission visibility service checks schema support before reading', async () => {
-  let reads = 0
-  const unsupported = new Service({ repository: { async getVisibility() { reads += 1; return [] } }, supportsVisibility: async () => false })
-  assert.equal(await unsupported.getVisibility('3'), null)
-  assert.equal(reads, 0)
-
-  const supported = new Service({ repository: { async getVisibility(roleId) {
-    reads += 1
-    assert.equal(roleId, '4')
-    return [{ module_key: 'sales' }]
-  } }, supportsVisibility: async () => true })
-  assert.deepEqual(await supported.getVisibility('4'), [{ module_key: 'sales' }])
-  assert.equal(reads, 1)
-})
-
-test('role permission visibility service keeps writes transactional and releases connection', async () => {
+test('旧接口只切换菜单，隐藏不存在的新增权限不能生成授权', async () => {
   const calls = []
-  const connection = {
-    async beginTransaction() { calls.push('begin') },
-    async commit() { calls.push('commit') },
-    async rollback() { calls.push('rollback') },
-    release() { calls.push('release') }
+  const controller = new Controller({ writer: { async update(...args) { calls.push(args) } } })
+  const body = { role_id: '5', module_key: 'sales', permission_type: 'menu_view', visible: false }
+  for (const input of [{ ...body, permission_type: 'create' }, { ...body, visible: 0 }, {}]) {
+    const res = response()
+    await controller.toggleVisibility({ body: input }, res)
+    assert.equal(res.statusCode, 400)
   }
-  const service = new Service({
-    repository: {
-      async findPermission() { calls.push('find'); return false },
-      async insertPermission(_connection, options) { calls.push(['insert', options.supportsCreatedAt, options.visible]) },
-      async updatePermissionVisibility() { calls.push('update') }
-    },
-    databaseProvider: async () => ({ async getConnection() { return connection } }),
-    columnExists: async (_table, column) => column === 'menu_visible'
-  })
-  assert.deepEqual(await service.toggleVisibility({ roleId: '5', moduleKey: 'sales', permissionType: 'menu_view', visible: true }), { supported: true })
-  assert.deepEqual(calls, ['begin', 'find', ['insert', false, true], 'commit', 'release'])
-
-  calls.length = 0
-  const failingService = new Service({
-    repository: { async findPermission() { throw new Error('write failed') } },
-    databaseProvider: async () => ({ async getConnection() { return connection } }),
-    columnExists: async () => true
-  })
-  await assert.rejects(failingService.toggleVisibility({ roleId: 5, moduleKey: 'sales', permissionType: 'menu_view', visible: false }), /write failed/)
-  assert.deepEqual(calls, ['begin', 'rollback', 'release'])
+  const req = { body }
+  const res = response()
+  await controller.toggleVisibility(req, res)
+  assert.deepEqual(res.body.data, body)
+  assert.deepEqual(calls, [['5', [{ module_key: 'sales', menu_visible: false }], req, { single: true }]])
 })
 
-test('role permission visibility repository binds the role and keeps deterministic ordering', async () => {
-  const calls = []
-  const repository = new Repository({ database: () => ({ async execute(sql, params) {
-    calls.push({ sql, params })
-    return [[{ module_key: 'sales', permission_type: 'menu_view', menu_visible: 1 }]]
-  } }) })
-  assert.deepEqual(await repository.getVisibility('9'), [{ module_key: 'sales', permission_type: 'menu_view', menu_visible: 1 }])
-  assert.deepEqual(calls[0].params, ['9'])
-  assert.match(calls[0].sql, /menu_visible IS NOT NULL[\s\S]*ORDER BY module_key, permission_type/)
+test('可见性查询复用角色菜单读取，保持响应格式并隐藏内部异常', async () => {
+  const controller = new Controller({ reader: { async getByRole(id) {
+    assert.equal(id, '5')
+    return [{ module_key: 'sales', menu_visible: 0 }]
+  } }, logger: { error() {} } })
+  const req = { params: { role_id: '5' } }
+  const res = response()
+  await controller.getVisibility(req, res)
+  assert.deepEqual(res.body.data, { role_id: '5', permissions: [{ module_key: 'sales', permission_type: 'menu_view', visible: false }] })
+  controller.reader.getByRole = async () => { throw new Error('internal') }
+  await controller.getVisibility(req, res)
+  assert.equal(res.statusCode, 500)
+  assert.doesNotMatch(res.body.message, /internal/)
 })
 
-test('role permission visibility repository parameterizes existence, insert and update', async () => {
-  const calls = []
-  const repository = new Repository()
-  const connection = { async execute(sql, params) {
-    calls.push({ sql, params })
-    return [[{ id: 1 }]]
+test('角色与用户菜单保留业务兜底，显式隐藏优先，缺表不放开', async () => {
+  const db = { async execute(sql) {
+    if (sql.includes('information_schema')) return [[{ present: 1 }]]
+    if (sql.includes('FROM role_permissions')) {
+      assert.match(sql, /permission_type != 'menu_view'/)
+      return [[{ module_key: 'sales', visible: 1 }, { module_key: 'other', visible: 1 }]]
+    }
+    assert.match(sql, /FROM role_menu_visibility/)
+    if (sql.includes('user_roles')) {
+      for (const rule of ['MAX(', 'ur.status', 'r.is_active', 'ur.expires_at']) assert.ok(sql.includes(rule))
+    }
+    return [[{ module_key: 'sales', visible: 0 }, { module_key: 'test', visible: 1 }]]
   } }
-  assert.equal(await repository.findPermission(connection, { roleId: 5, moduleKey: 'sales', permissionType: 'menu_view' }), true)
-  await repository.insertPermission(connection, { roleId: 5, moduleKey: 'sales', permissionType: 'menu_view', visible: false, supportsCreatedAt: true })
-  await repository.updatePermissionVisibility(connection, { roleId: 5, moduleKey: 'sales', permissionType: 'menu_view', visible: true })
-  assert.deepEqual(calls.map(call => call.params), [
-    [5, 'sales', 'menu_view'],
-    [5, 'sales', 'menu_view', 0],
-    [1, 5, 'sales', 'menu_view']
-  ])
+  for (const reader of [getUserMenuVisibility, getRoleMenuVisibility]) {
+    assert.deepEqual(await reader(5, db), { sales: false, other: true, test: true })
+    await assert.rejects(reader(5, { async execute(sql) {
+      if (sql.includes('role_menu_visibility')) throw new Error('missing table')
+      return db.execute(sql)
+    } }), /missing table/)
+  }
+})
+
+test('角色动作与批量分配在删除原授权前拒绝菜单标记及别名', async () => {
+  const Batch = require('../src/services/permission-batch.service')
+  const Roles = require('../src/services/role-permissions.service')
+  const deps = { databaseProvider() { assert.fail('不得访问数据库') } }
+  for (const type of ['menu_view', '菜单显示', 'menu_view_permission', 'MENU_VIEW']) {
+    const rows = [{ module_key: 'sales', permission_type: type }]
+    await assert.rejects(new Batch(deps).assign(1, rows), { code: 'MENU_IN_ACTIONS' })
+    await assert.rejects(new Roles(deps).updateActionPermissions(1, rows), { code: 'MENU_IN_ACTIONS' })
+  }
+})
+
+test('菜单单项更新找不到角色返回404', async () => {
+  const writer = new Service({ databaseProvider: () => ({}), repository: {
+    async withConnection(db, operation) { return operation({ async query() {} }) },
+    async findRole() { return null }
+  } })
+  const res = response()
+  await new Controller({ writer }).toggleVisibility({ body: {
+    role_id: 77, module_key: 'sales', permission_type: 'menu_view', visible: true
+  } }, res)
+  assert.equal(res.statusCode, 404)
 })

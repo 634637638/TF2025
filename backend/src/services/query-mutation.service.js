@@ -1,5 +1,7 @@
 'use strict'
 
+const PhoneProductRepository = require('../repositories/phone-product.repository')
+const { removeDetachedPhoneMedia } = require('../utils/phone-media-storage')
 const PhoneMutationAccessService = require('./phone-mutation-access.service')
 const BaseService = require('../core/base/base.service')
 const QueryRepository = require('../repositories/query.repository')
@@ -103,6 +105,7 @@ class QueryMutationService extends BaseService {
         }
         await this.access.authorize(actor, phoneRows[0], 'delete')
         assertStandaloneSale(phoneRows[0].checkout_order_id)
+        const media = await PhoneProductRepository.detachForRemoval(connection, phoneId)
 
         // 1. 删除关联的销售记录
         const [saleRows] = await this.repository.lockSalesForDelete(connection, phoneId)
@@ -143,6 +146,7 @@ class QueryMutationService extends BaseService {
 
         // 提交事务
         await connection.commit()
+        await removeDetachedPhoneMedia(media)
 
         return {
           success: true,

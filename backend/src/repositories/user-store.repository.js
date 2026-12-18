@@ -17,7 +17,7 @@ class UserStoreRepository {
   }
 
   /**
-   * 获取用户关联的所有门店
+   * 获取用户关联的有效门店
    * @param {number} userId - 用户ID
    * @returns {Promise<Array>} 门店列表
    */
@@ -37,10 +37,10 @@ class UserStoreRepository {
           s.manager_id,
           u.name as manager_name
         FROM ${this.tableName} us
-        INNER JOIN stores s ON us.store_id = s.id
+        INNER JOIN stores s ON us.store_id = s.id AND s.status = 1
         LEFT JOIN users u ON s.manager_id = u.id
         WHERE us.user_id = ?
-        ORDER BY us.is_primary DESC, us.assigned_at DESC
+        ORDER BY us.is_primary DESC, us.store_id ASC
       `, [userId])
 
       return rows
@@ -67,9 +67,13 @@ class UserStoreRepository {
           us.assigned_at,
           u.username,
           u.name as user_name,
-          u.role,
+          (SELECT GROUP_CONCAT(DISTINCT r.name ORDER BY r.id SEPARATOR ', ')
+           FROM user_roles ur JOIN roles r ON r.id = ur.role_id AND r.is_active = 1
+           WHERE ur.user_id = u.id AND ur.status = 'active'
+             AND (ur.expires_at IS NULL OR ur.expires_at > NOW())) AS role,
           u.phone as user_phone
         FROM ${this.tableName} us
+        INNER JOIN stores s ON s.id = us.store_id AND s.status = 1
         INNER JOIN users u ON us.user_id = u.id
         WHERE us.store_id = ?
         ORDER BY us.is_primary DESC, u.username ASC
@@ -115,7 +119,11 @@ class UserStoreRepository {
       const [stores] = await connection.execute(
         `SELECT id FROM stores WHERE id IN (${ids.map(() => '?').join(',')}) AND status = 1 FOR UPDATE`, ids)
       if (stores.length !== ids.length) throw Object.assign(new Error('部分门店不存在或已停用'), { statusCode: 400 })
-      if (replaceExisting) await connection.execute('DELETE FROM user_stores WHERE user_id = ?', [userId])
+      // 管理页仅展示启用门店，替换时保留未展示的停用绑定。
+      if (replaceExisting) {
+        await connection.execute(`DELETE FROM user_stores WHERE user_id = ?
+          AND store_id IN (SELECT id FROM stores WHERE status = 1)`, [userId])
+      }
       if (isPrimary) await connection.execute('UPDATE user_stores SET is_primary = 0 WHERE user_id = ?', [userId])
       await connection.execute(`INSERT INTO user_stores (user_id, store_id, is_primary, assigned_by)
         VALUES ${ids.map(() => '(?, ?, ?, ?)').join(', ')}
@@ -203,9 +211,10 @@ class UserStoreRepository {
           s.manager_id,
           u.name as manager_name
         FROM ${this.tableName} us
-        INNER JOIN stores s ON us.store_id = s.id
+        INNER JOIN stores s ON us.store_id = s.id AND s.status = 1
         LEFT JOIN users u ON s.manager_id = u.id
-        WHERE us.user_id = ? AND us.is_primary = 1
+        WHERE us.user_id = ?
+        ORDER BY us.is_primary DESC, us.store_id ASC
         LIMIT 1
       `, [userId])
 

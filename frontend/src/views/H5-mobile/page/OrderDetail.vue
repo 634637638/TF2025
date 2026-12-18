@@ -107,10 +107,9 @@
             class="order-item"
           >
             <div class="item-image">
-              <Image
-                :src="item.image_url"
-                :alt="item.product_name"
-                mode="lazy"
+              <OrderThumbnail
+                :item="item"
+                detail
               />
             </div>
             <div class="item-info">
@@ -399,7 +398,7 @@ import { getOrderByNumber, getPublicConfig, cancelOrder, confirmPayment, type Sh
 import { getRequestErrorMessage } from '@/utils/api-response'
 import { TimeUtil, TIME_FORMATS } from '@/utils/time'
 import { formatAmount, formatDateTime as formatGlobalDateTime } from '@/utils/format'
-import Image from '@/components/Image.vue'
+import OrderThumbnail from '../components/OrderThumbnail.vue'
 import SectionLoading from '@/components/SectionLoading.vue'
 import { formatImageUrl } from '@/utils/format'
 import { logger } from '@/utils/logger'
@@ -412,29 +411,7 @@ const globalNotifications = useNotification()
 const router = useRouter()
 const route = useRoute()
 
-interface OrderDetailItem {
-  id?: number | string
-  image_url?: string
-  product_name?: string
-  specs?: string
-  sale_price?: number | string
-  quantity?: number
-}
-
-interface OrderDetailRecord {
-  id?: number | string
-  order_number: string
-  status: string
-  expires_at?: string
-  created_at?: string
-  payment_method?: string
-  customer_name?: string
-  customer_phone?: string
-  customer_address?: string
-  items: OrderDetailItem[]
-  total_amount?: number | string
-  remarks?: string
-}
+type OrderDetailRecord = PublicOrder & { order_number: string; status: string }
 
 const orderData = ref<OrderDetailRecord | null>(null)
 const orderAccessToken = ref('')
@@ -476,7 +453,8 @@ const loadOrder = async () => {
       ? String(storedOrder.accessToken || '')
       : ''
     const data = await getOrderByNumber(orderNumber as string, orderAccessToken.value)
-    orderData.value = data as PublicOrder as OrderDetailRecord
+    if (!data.order_number || !data.status) throw new Error('订单信息不完整')
+    orderData.value = { ...data, order_number: data.order_number, status: data.status }
   } catch (error: unknown) {
     logger.error('获取订单详情失败:', error)
     globalNotifications.error(getRequestErrorMessage(error, '获取订单详情失败'))

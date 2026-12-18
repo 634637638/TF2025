@@ -51,6 +51,7 @@ class RolePermissionsController {
       if (!result) return res.status(404).json({ success: false, message: '角色不存在' })
       return res.json({ success: true, message: '角色权限更新成功' })
     } catch (error) {
+      if (error.code === 'MENU_IN_ACTIONS') return res.status(400).json({ success: false, message: error.message })
       this.logger.error('更新角色权限失败:', error)
       return res.status(500).json({
         success: false,

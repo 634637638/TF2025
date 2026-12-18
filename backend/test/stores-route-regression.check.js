@@ -109,6 +109,7 @@ const loadStoresRouter = () => {
         unifiedAuth: pass,
         requirePermission: () => pass,
         requireAnyPermission: () => pass,
+        invalidateAuthProfiles() {},
         isSuperAdmin: () => false
       }
     }

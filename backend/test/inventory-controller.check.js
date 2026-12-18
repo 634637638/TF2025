@@ -361,6 +361,11 @@ test('库存删除成功提交并返回删除摘要，缺少记录时回滚', as
         return {
           async beginTransaction() { events.push('begin') },
           async execute(sql) {
+            if (sql.includes('FROM H5_images') || sql.includes('FROM H5_order_items')) return [[]]
+            if (sql.startsWith('DELETE FROM H5_product')) {
+              events.push('remove-product')
+              return [{ affectedRows: 1 }]
+            }
             if (sql.startsWith('DELETE FROM phones')) {
               events.push('delete')
               return [{ affectedRows: 1 }]
@@ -381,7 +386,7 @@ test('库存删除成功提交并返回删除摘要，缺少记录时回滚', as
   await controller.remove({ user: actor, params: { id: '15' } }, success)
   assert.equal(success.body.message, '商品删除成功')
   assert.deepEqual(success.body.data, { id: 15, deleted: true, item: { id: 15, imei: 'imei-value' } })
-  assert.deepEqual(events, ['begin', 'delete', 'commit', 'release'])
+  assert.deepEqual(events, ['begin', 'remove-product', 'delete', 'commit', 'release'])
 
   events.length = 0
   found = false

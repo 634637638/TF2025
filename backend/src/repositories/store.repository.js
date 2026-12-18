@@ -79,7 +79,9 @@ class StoreRepository extends BaseRepository {
   }
 
   async removeManagementStore(id) {
-    const [result] = await this.executePrepared('DELETE FROM stores WHERE id = ?', [id])
+    const [result] = await this.executePrepared(`DELETE FROM stores WHERE id = ?
+      AND NOT EXISTS (SELECT 1 FROM user_stores WHERE store_id = stores.id)
+      AND NOT EXISTS (SELECT 1 FROM users WHERE store_id = stores.id)`, [id])
     return result.affectedRows
   }
 

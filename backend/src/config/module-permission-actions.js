@@ -30,6 +30,16 @@ function normalizePermissionType(permissionType) {
   return normalizedType
 }
 
+function isMenuPermission(type) {
+  return typeof type === 'string' && normalizePermissionType(type.trim().toLowerCase()) === 'menu_view'
+}
+
+function assertActionPermissions(permissions) {
+  if (permissions.some(item => isMenuPermission(item?.permission_type))) {
+    throw Object.assign(new Error('菜单显示请通过菜单权限单独设置'), { code: 'MENU_IN_ACTIONS' })
+  }
+}
+
 function sortPermissionTypes(permissionTypes = []) {
   return [...new Set(permissionTypes.map(normalizePermissionType).filter(Boolean))].sort((a, b) => {
     const indexA = ACTION_ORDER.indexOf(a)
@@ -60,6 +70,8 @@ function getModulePermissionMetadata(moduleKey) {
 }
 
 module.exports = {
+  isMenuPermission,
+  assertActionPermissions,
   ACTION_ORDER,
   DEFAULT_PERMISSION_TYPES,
   MODULE_PERMISSION_METADATA,

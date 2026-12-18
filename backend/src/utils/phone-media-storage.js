@@ -1,6 +1,8 @@
 const fs = require('fs').promises
 const path = require('path')
-const { getUploadsRoot, getUploadSubdir, getUploadUrl } = require('./upload-paths')
+const { getUploadsRoot, getUploadSubdir, getUploadUrl, getUploadPathFromUrl } = require('./upload-paths')
+
+const log = require('./log')
 
 function sanitizePhoneMediaPart(value, fallback = '') {
   const sanitized = String(value || '')
@@ -76,7 +78,32 @@ async function archivePhoneMediaUpload({ phoneId, file, mediaRoot = 'phones', da
   return getUploadUrl(mediaRoot, folderName, filename)
 }
 
+// 仅在删除事务提交后调用。逐个文件清理，同目录其他设备的文件不能随目录删除。
+async function removeDetachedPhoneMedia(media) {
+  for (const { id, image_url: url } of media) {
+    try {
+      const match = /^\/uploads\/(phones|videos)\/(?:([^/\\?#%]+)\/)?([^/\\?#%]+)$/.exec(url)
+      if (!match || match.includes('..') || match.includes('.')) continue
+      const filename = getUploadPathFromUrl(url)
+      const directory = path.dirname(filename)
+      const root = await fs.realpath(getUploadsRoot())
+      const expected = path.join(root, match[1], match[2] || '')
+      if (await fs.realpath(directory) !== expected || !(await fs.lstat(filename)).isFile()) {
+        log.warn('跳过异常手机媒体路径', { mediaId: id })
+        continue
+      }
+      await fs.unlink(filename)
+      if (match[2]) await fs.rmdir(directory).catch(error => {
+        if (!['ENOTEMPTY', 'ENOENT', 'EEXIST'].includes(error.code)) throw error
+      })
+    } catch (error) {
+      if (error.code !== 'ENOENT') log.warn('手机已删除，媒体清理失败', { mediaId: id, code: error.code })
+    }
+  }
+}
+
 module.exports = {
+  removeDetachedPhoneMedia,
   sanitizePhoneMediaPart,
   buildPhoneMediaDirectoryName,
   archivePhoneMediaUpload

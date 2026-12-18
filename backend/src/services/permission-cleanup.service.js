@@ -189,8 +189,7 @@ class PermissionCleanupService {
     )
 
     finalPermissions.forEach(p => {
-      if (p.permission_type === 'menu_view') result.menuPermissions = p.count
-      else result.actionPermissions += p.count
+      if (p.permission_type !== 'menu_view') result.actionPermissions += Number(p.count)
     })
 
     if (await this.hasTable('role_menu_visibility')) {

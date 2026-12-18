@@ -3,7 +3,7 @@
 class PermissionBatchRepository {
   async listRolePermissions(connection, roleId) {
     const [rows] = await connection.execute(
-      'SELECT module_key, permission_type FROM role_permissions WHERE role_id = ?',
+      "SELECT module_key, permission_type FROM role_permissions WHERE role_id = ? AND permission_type != 'menu_view'",
       [roleId]
     )
     return rows

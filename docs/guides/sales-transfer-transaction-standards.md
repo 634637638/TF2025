@@ -157,6 +157,8 @@ npm --prefix backend run migrate:sale-payment-methods -- --apply --backup-file=b
 
 ### 快速出库携带配件
 
+手机共同结算和快速出库保留调用方提交的日期精度。仅填销售日期或快速入库日期时，落账按北京时间补齐时分秒。幂等摘要排除系统补入的时间和由此派生的默认收款时间，跨秒、跨日重试返回原结果。明确提交的完整时间、不同日期及显式收款时间仍参与冲突校验。历史订单不重算摘要，升级前发起且未确认结果的请求应先核对原单。
+
 综合查询快速出库仅在零售状态且有 `query:view/create`、`inventory:sell`、共享商品查看及销售或赠送能力时展示“配件”。填写设备及客户/支付资料后进入共同结算，打开窗口不创建手机或销售；取消共同结算保留原快速出库草稿。批发调货及划拨不显示此入口。服务端独立校验实际商品动作，不用 `sales:sell` 代替快速出库权限。
 
 请求使用原 `/sales/checkout`，提交空 `phones` 与 `quick_phone: {brand_id, model_id, color_id, memory_id, supplier_id, is_new, imei, serial_number, purchase_cost, sale_price, inventory_time}`，至少包含一条搭售或赠品。采购成本允许明确NULL，不把未知成本当0；不接受自定状态、操作员、门店或内部快照。商品行的 `linked_phone_id: 1` 只标识这台待建设备，不读取ID为1的真实手机；服务端在事务内新建设备后替换为真实ID，保存真实销售关联。已有库存手机与待建设备互斥。

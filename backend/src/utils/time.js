@@ -6,6 +6,7 @@
 const BEIJING_OFFSET_HOURS = 8
 
 const DATE_ONLY_RE = /^\d{4}-\d{2}-\d{2}$/
+const isDateOnly = value => typeof value === 'string' && DATE_ONLY_RE.test(value.trim())
 const DATETIME_RE = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/
 const DATETIME_NO_SECONDS_RE = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/
 const ISO_LOCAL_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?$/
@@ -200,8 +201,7 @@ function normalizeDateTime(input, defaultToNow = true) {
 function normalizeBusinessDateTime(input, now = getBeijingTimeString, existing) {
   const normalized = normalizeDateTime(input, false)
   if (!normalized || !isBeijingDateTime(normalized)) return null
-  const dateOnly = typeof input === 'string' && DATE_ONLY_RE.test(input.trim())
-  if (!dateOnly) return normalized
+  if (!isDateOnly(input)) return normalized
   const previous = preserveDateOnlyTime(input, existing)
   if (previous) return previous
   const current = now()
@@ -211,12 +211,13 @@ function normalizeBusinessDateTime(input, now = getBeijingTimeString, existing) 
 }
 
 function preserveDateOnlyTime(input, existing) {
-  if (typeof input !== 'string' || !DATE_ONLY_RE.test(input.trim())) return null
+  if (!isDateOnly(input)) return null
   const previous = normalizeDateTime(existing, false)
   return isBeijingDateTime(previous) && previous.slice(0, 10) === input.trim() ? previous : null
 }
 
 module.exports = {
+  isDateOnly,
   isBeijingDateTime,
   getBeijingTimeString,
   formatBeijingDateTime,

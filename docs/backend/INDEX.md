@@ -48,7 +48,7 @@
 - [手机退货原单核对](../guides/sales-transfer-transaction-standards.md#手机退货原单核对) - 当前手机定位、关联配件已退/剩余、原SN及可退SN、原快照单位及字段权限；核对表区分无SN，办理标题随退回数量联动，保留旧删除式退库保护；2026-11-14已迁移回读，真实业务未验收
 - [商品售后历史查询](../guides/sales-transfer-transaction-standards.md#商品售后历史查询) - 原商品明细的只读分页历史、逐行资金归属与同单互抵、双门店范围、资金/积分脱敏及详情展示
 - [上传文件存储与迁移规范](upload-storage-standard.md) - 国补、手机媒体、H5 商城目录及部署要求
-- [手机媒体接口统一说明](phone-media-api-unification.md) - canonical 路由、兼容迁移和权限边界
+- [手机媒体接口统一说明](phone-media-api-unification.md) - canonical 路由、兼容迁移、权限边界与单删及批量删除保护
 - [维修设备关联规范](repairs-device-link.md) - IMEI/序列号检索、手动录入和维修设备字段迁移
 - [配件公共资料与采购入库](accessory-entry.md) - 配件分类、共享主档、品牌/供应商范围、商品模板/采购入库、批次用途与成本流水及字段迁移边界
 - [当前批次库存查询](accessory-entry.md#当前批次库存查询) - 配件详情按当前门店/实际品牌核对原批次余额，复用只读快照与字段权限，输出编号归一及准确错误提示；2026-11-14完成云端只读回读，未新增表或执行真实写入验收
@@ -67,7 +67,7 @@
 - [导航站接口](guide-navigation-api.md) - `/DH` 公开导航、`/guide` 管理接口、密码策略和二维码存储
 - [安全文件访问](secure-file-access-standard.md) - 私有文件受控访问、短时签名、静态目录边界和生命周期
 - [商城地图与支付服务配置](shop-provider-config-standard.md) - provider 配置、密钥加密、公开字段白名单与支付接入边界
-- [商城手机占用与并发下单](shop-provider-config-standard.md#商城手机占用与并发下单) - 设备事务锁、付款截止、取消释放、冲突响应与商城单号
+- [商城手机占用与并发下单](shop-provider-config-standard.md#商城手机占用与并发下单) - 设备事务锁、付款截止、取消释放、冲突响应、商城单号与历史订单缩略图
 - [站内公告](site-announcements.md) - 管理/员工 API、权限及数据库迁移
 - [备份管理](backup-management.md) - 数据库/完整备份、定时生成与本地保留数量、多账户阿里云盘自动上传、文件管理与下载恢复边界
 

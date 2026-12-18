@@ -1,98 +1,82 @@
 'use strict'
 
 const { getDatabase } = require('../config/database')
-const { hasColumn, hasTable } = require('./schema-inspector.service')
+const { permissionCache } = require('../config/redis')
+const RolePermissionsService = require('./role-permissions.service')
 const { getRoleMenuVisibility } = require('./access-control.service')
 const PermissionChangeAuditService = require('./permission-change-audit.service')
 const PermissionLogsService = require('./permission-logs.service')
 const { normalizeManagedModuleKey } = require('../utils/managed-permission-modules')
 const PermissionMenuUpdateRepository = require('../repositories/permission-menu-update.repository')
 
-const visibilityMapToMenuPermissionRows = (visibility = {}) => {
-  if (visibility instanceof Map) {
-    return Array.from(visibility.entries()).filter(([, visible]) => Boolean(visible)).map(([moduleKey]) => ({
-      module_key: normalizeManagedModuleKey(moduleKey), permission_type: 'menu_view'
-    })).filter(permission => permission.module_key)
-  }
-  if (Array.isArray(visibility)) {
-    return visibility.filter(item => item && (item.menu_visible === true || item.menu_visible === 1 || item.visible === true || item.visible === 1)).map(item => ({
-      module_key: normalizeManagedModuleKey(item.module_key || item.key), permission_type: 'menu_view'
-    })).filter(permission => permission.module_key)
-  }
-  if (visibility && typeof visibility === 'object') {
-    return Object.entries(visibility).filter(([, visible]) => Boolean(visible)).map(([moduleKey]) => ({
-      module_key: normalizeManagedModuleKey(moduleKey), permission_type: 'menu_view'
-    })).filter(permission => permission.module_key)
-  }
-  return []
+const visibleRows = visibility => Object.entries(visibility)
+  .filter(([, visible]) => visible)
+  .map(([moduleKey]) => ({ module_key: moduleKey, permission_type: 'menu_view' }))
+
+function normalizeMenus(permissions) {
+  const seen = new Set()
+  return permissions.map(permission => {
+    const rawKey = permission?.module_key
+    const key = typeof rawKey === 'string' && normalizeManagedModuleKey(rawKey.trim())
+    if (typeof key !== 'string' || !key || key.length > 100 || seen.has(key) ||
+      ![true, false, 1, 0].includes(permission.menu_visible)) {
+      throw Object.assign(new Error('菜单模块或显示值无效，请检查是否重复'), { status: 400 })
+    }
+    seen.add(key)
+    return { module_key: key, menu_visible: Number(permission.menu_visible) }
+  })
 }
 
 class PermissionMenuUpdateService {
   constructor({
     repository = new PermissionMenuUpdateRepository(),
     databaseProvider = getDatabase,
-    columnExists = hasColumn,
-    tableExists = hasTable,
     visibilityReader = getRoleMenuVisibility,
     auditService = new PermissionChangeAuditService(),
-    permissionLogs = new PermissionLogsService()
+    permissionLogs = new PermissionLogsService(),
+    permissionCacheService = permissionCache
   } = {}) {
     this.repository = repository
     this.databaseProvider = databaseProvider
-    this.columnExists = columnExists
-    this.tableExists = tableExists
     this.visibilityReader = visibilityReader
     this.auditService = auditService
     this.permissionLogs = permissionLogs
+    this.roles = new RolePermissionsService({ repository, permissionCacheService })
   }
 
-  async update(roleId, menuPermissions, request) {
+  async update(roleId, menuPermissions, request, { single = false } = {}) {
+    const normalized = normalizeMenus(menuPermissions)
+    if (single && normalized.length !== 1) throw Object.assign(new Error('请选择单个菜单'), { status: 400 })
     const database = await this.databaseProvider()
-    return this.repository.withConnection(database, async connection => {
+    const result = await this.repository.withConnection(database, async connection => {
       await connection.query('START TRANSACTION')
       try {
         const role = await this.repository.findRole(connection, roleId)
-        if (!role) throw new Error('角色不存在')
-        const normalized = menuPermissions
-          .filter(permission => permission && permission.module_key)
-          .map(permission => ({
-            module_key: normalizeManagedModuleKey(permission.module_key),
-            menu_visible: permission.menu_visible ? 1 : 0
-          }))
-        const schema = {
-          moduleIsActive: await this.columnExists('modules', 'is_active', connection),
-          rolePermissionMenuVisible: await this.columnExists('role_permissions', 'menu_visible', connection),
-          rolePermissionModuleId: await this.columnExists('role_permissions', 'module_id', connection),
-          rolePermissionCreatedAt: await this.columnExists('role_permissions', 'created_at', connection),
-          visibilityTable: await this.tableExists('role_menu_visibility', connection)
+        if (!role) throw Object.assign(new Error('角色不存在'), { status: 404 })
+        const previous = visibleRows(await this.visibilityReader(roleId, connection))
+        if (single) {
+          await this.repository.setMenuVisibility(connection, roleId, normalized[0])
+        } else {
+          await this.repository.replaceMenuVisibility(connection, roleId, normalized)
         }
-        if (schema.visibilityTable) {
-          [schema.visibilityCreatedAt, schema.visibilityUpdatedAt] = await Promise.all([
-            this.columnExists('role_menu_visibility', 'created_at', connection),
-            this.columnExists('role_menu_visibility', 'updated_at', connection)
-          ])
-        }
-        const modules = await this.repository.listModuleIds(connection, schema.moduleIsActive)
-        const moduleIdMap = new Map(modules.map(module => [module.key, module.id]))
-        const previous = visibilityMapToMenuPermissionRows(await this.visibilityReader(roleId, connection))
-        await this.repository.replaceRoleMenuPermissions(connection, roleId, normalized, moduleIdMap, schema)
-        if (schema.visibilityTable) {
-          await this.repository.replaceMenuVisibility(connection, roleId, normalized, schema)
-        }
-        const next = normalized.filter(permission => permission.menu_visible === 1).map(permission => ({
-          module_key: permission.module_key, permission_type: 'menu_view'
-        }))
+        // 回读有效菜单，保留未显式配置模块的动作权限兜底。
+        const next = visibleRows(await this.visibilityReader(roleId, connection))
         const auditDetails = await this.auditService.build(connection, previous, next, 'role_menu_permissions')
+        const users = await this.roles.usersForRoles(connection, [roleId])
         await connection.query('COMMIT')
-        if (auditDetails.added_count > 0 || auditDetails.removed_count > 0) {
-          await this.permissionLogs.logPermissionModification(request, roleId, role.name, next, auditDetails)
-        }
-        return { receivedCount: normalized.length }
+        return { role, next, auditDetails, users }
       } catch (error) {
         await connection.query('ROLLBACK')
         throw error
       }
     })
+
+    const { role, next, auditDetails, users } = result
+    await this.roles.invalidateUsers(users)
+    if (auditDetails.added_count > 0 || auditDetails.removed_count > 0) {
+      await this.permissionLogs.logPermissionModification(request, roleId, role.name, next, auditDetails)
+    }
+    return { receivedCount: normalized.length }
   }
 }
 

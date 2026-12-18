@@ -20,8 +20,8 @@ class PermissionExportRepository {
         m.name as module_name,
         rp.permission_type
       FROM roles r
-      JOIN role_permissions rp ON r.id = rp.role_id
-      JOIN modules m ON rp.module_key = m.\`key\`
+      JOIN role_permissions rp ON r.id = rp.role_id AND rp.permission_type != 'menu_view'
+      JOIN modules m ON rp.module_key = m.\`key\` COLLATE utf8mb4_unicode_ci
       ${whereClause}
       ORDER BY r.name, m.category, m.sort_order, rp.permission_type
     `)

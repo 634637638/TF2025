@@ -3,7 +3,7 @@
 const { invalidateAuthProfiles } = require('../middleware/unified-auth')
 
 const { getDatabase } = require('../config/database')
-const { getModulePermissionTypes, normalizePermissionType, MODULE_PERMISSION_METADATA } = require('../config/module-permission-actions')
+const { getModulePermissionTypes, assertActionPermissions, normalizePermissionType, MODULE_PERMISSION_METADATA } = require('../config/module-permission-actions')
 const { hasColumn } = require('./schema-inspector.service')
 const { mergeManagedModules, normalizeManagedModuleKey } = require('../utils/managed-permission-modules')
 const RolePermissionsRepository = require('../repositories/role-permissions.repository')
@@ -22,6 +22,21 @@ const FALLBACK_MODULES = Object.entries(MODULE_PERMISSION_METADATA).map(([module
 }))
 
 class RolePermissionsService {
+  async usersForRoles(database, roleIds) {
+    const users = []
+    for (const roleId of new Set(roleIds)) {
+      users.push(...await this.repository.listUsersWithRole(database, roleId))
+    }
+    return users
+  }
+
+  async invalidateUsers(users) {
+    const ids = [...new Set(users.map(user => user.user_id))]
+    if (!ids.length) return
+    invalidateAuthProfiles(ids)
+    await Promise.all(ids.map(id => this.permissionCache.deleteUserPermissions(id)))
+  }
+
   constructor({
     databaseProvider = getDatabase,
     columnExists = hasColumn,
@@ -152,18 +167,14 @@ class RolePermissionsService {
         { ...auditDetails, batch_action: 'clear_all' }
       )
     }
-    const users = await this.repository.listUsersWithRole(database, roleId)
-
-    for (const user of users) {
-      invalidateAuthProfiles([user.user_id])
-      await this.permissionCache.deleteUserPermissions(user.user_id)
-      this.logger.debug(`已清除用户 ${user.user_id} 的权限缓存（角色 ${roleId} 清除权限）`)
-    }
+    const users = await this.usersForRoles(database, [roleId])
+    await this.invalidateUsers(users)
 
     return { role, deletedCount, auditDetails }
   }
 
   async updateActionPermissions(roleId, permissions, requestContext) {
+    assertActionPermissions(Array.isArray(permissions) ? permissions : [])
     const database = this.databaseProvider()
     const role = await this.repository.findRole(database, roleId)
     if (!role) return null
@@ -187,12 +198,8 @@ class RolePermissionsService {
       )
     }
 
-    const users = await this.repository.listUsersWithRole(database, roleId)
-    for (const user of users) {
-      invalidateAuthProfiles([user.user_id])
-      await this.permissionCache.deleteUserPermissions(user.user_id)
-      this.logger.debug(`已清除用户 ${user.user_id} 的权限缓存（角色 ${role.name} 权限变更）`)
-    }
+    const users = await this.usersForRoles(database, [roleId])
+    await this.invalidateUsers(users)
 
     return { role }
   }
@@ -248,12 +255,8 @@ class RolePermissionsService {
       )
     }
 
-    const users = await this.repository.listUsersWithRole(database, roleId)
-    for (const user of users) {
-      invalidateAuthProfiles([user.user_id])
-      await this.permissionCache.deleteUserPermissions(user.user_id)
-      this.logger.debug(`已清除用户 ${user.user_id} 的权限缓存（角色 ${roleId} 全选权限）`)
-    }
+    const users = await this.usersForRoles(database, [roleId])
+    await this.invalidateUsers(users)
 
     return { role, modulesCount: allModules.length, permissionsCount: permissions.length }
   }

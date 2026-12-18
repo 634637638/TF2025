@@ -237,8 +237,9 @@ class ShopManagementController {
       await this.service.deletePhoneImages(req.params.id)
       return this.response.success(res, null, '删除图片成功')
     } catch (error) {
+      if (error.statusCode === 409) return this.response.error(res, error.message, 409, error.code)
       this.logger.error('删除图片失败:', error)
-      return this.response.error(res, error.message || '删除图片失败', 500)
+      return this.response.error(res, error.message || '删除图片失败', error.statusCode || 500)
     }
   }
 
@@ -435,7 +436,7 @@ class ShopManagementController {
       return this.response.success(res, null, '删除图片成功')
     } catch (error) {
       this.logger.error('删除图片失败:', error)
-      return this.response.error(res, error.message || '删除图片失败', 500)
+      return this.response.error(res, error.message || '删除图片失败', error.statusCode || 500)
     }
   }
 

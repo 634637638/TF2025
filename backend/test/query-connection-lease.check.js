@@ -24,6 +24,8 @@ const createRepository = (execute, events, checkoutOrderId = null) => {
           events.push(['execute', sql, params])
           // 默认夹具是旧独立手机单；共同单先由真实仓储核对订单关联。
           if (sql.includes('FROM sales_order_items')) return [checkoutOrderId ? [{ order_id: checkoutOrderId }] : []]
+          if (sql.includes('FROM H5_order_items') || sql.includes('FROM H5_images')) return [[]]
+          if (sql.startsWith('DELETE FROM H5_product')) return [{ affectedRows: 0 }]
           return execute(sql, params)
         },
         async beginTransaction() { events.push('begin') },

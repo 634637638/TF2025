@@ -80,8 +80,11 @@ class UserStoreService extends BaseService {
     
     const userId = body?.user_id
     const storeIds = body?.store_ids
-    const isPrimary = body?.is_primary
+    const isPrimary = body?.is_primary ?? false
     const replaceExisting = body?.replace_existing ?? false
+    if (![isPrimary, replaceExisting].every(value => [true, false, 1, 0].includes(value))) {
+      throw this.createError('主店和替换标记必须是布尔值或 0、1', 400)
+    }
     const assignedBy = this.getActorId(actor)
     if (!userId || !storeIds || !Array.isArray(storeIds) || storeIds.length === 0) {
       throw this.createError('用户ID和门店ID列表不能为空', 400)

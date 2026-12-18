@@ -10,7 +10,8 @@ test('替换门店在单事务提交，插入失败恢复旧绑定，清空也�
       async beginTransaction() { before = [...bindings]; events.push('begin') },
       async execute(sql, params) {
         if (/SELECT id FROM users/.test(sql)) { events.push('user-lock'); return [[{ id: 9 }]] }
-        if (/SELECT id FROM stores/.test(sql)) return [[{ id: 2 }]]
+        if (/^SELECT id FROM stores/.test(sql)) return [[{ id: 2 }]]
+        if (/DELETE FROM user_stores/.test(sql) && bindings.includes(1)) assert.match(sql, /stores WHERE status = 1/)
         if (/DELETE FROM user_stores/.test(sql)) { bindings = []; return [{ affectedRows: 1 }] }
         if (/UPDATE user_stores/.test(sql)) return [{ affectedRows: 1 }]
         if (/INSERT INTO user_stores/.test(sql)) {
@@ -127,4 +128,30 @@ test('用户门店 controller 保留必填校验和清空无变化时不记审�
   await controller.removeAllStores({ params: { user_id: '8' } }, clearResponse)
   assert.equal(clearResponse.body.data.message, '无关联')
   assert.equal(auditCount, 0)
+})
+
+test('登录、门店主店回退与门店用户列表只读取有效门店', async () => {
+  const repository = new UserStoreRepository({ database: () => ({
+    async execute(sql) {
+      assert.match(sql, /JOIN stores s ON .*s\.status = 1/)
+      if (sql.includes('WHERE us.user_id')) assert.match(sql, /ORDER BY us\.is_primary DESC, us\.store_id ASC/)
+      if (sql.includes('WHERE us.store_id')) {
+        assert.match(sql, /FROM user_roles ur JOIN roles r/)
+        assert.doesNotMatch(sql, /\bu\.role\b/)
+      }
+      return [[]]
+    }
+  }) })
+  assert.deepEqual(await repository.getUserStores(7), [])
+  assert.equal(await repository.getUserPrimaryStore(7), null)
+  assert.deepEqual(await repository.getStoreUsers(3), [])
+})
+
+test('有关联用户的门店不能删除', async () => {
+  const StoreManagementService = require('../src/services/store-management.service')
+  const service = new StoreManagementService({ databaseConnected: () => true, repository: {
+    async removeManagementStore() { return 0 },
+    async currentManagementName() { return '测试门店' }
+  } })
+  await assert.rejects(service.remove(3), /门店仍有关联用户/)
 })

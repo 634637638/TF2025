@@ -165,6 +165,50 @@ test('快速出库混合单：新设备、销售、商品、收款同事务，�
   assert.equal(f.state.staged.length, 1)
 })
 
+test('跨日重试只忽略系统补入的时分秒，日期、明确时间和收款时间改变仍拒绝', async () => {
+  for (const quick of [true, false]) {
+    let now = '2026-11-20 23:59:59'
+    const f = fixture({ normalizeBusinessTime: value => normalizeBusinessDateTime(value, () => now) })
+    const body = quick ? quickRequest() : request()
+    body.sale_time = '2026-11-18'
+    const first = await f.service.checkout(body, actor)
+    now = '2026-11-21 00:00:01'
+    assert.deepEqual(await f.service.checkout(body, actor), first)
+    assert.equal(f.state.orders[0].time, '2026-11-18 23:59:59')
+    const changed = [
+      { sale_time: '2026-11-19' },
+      { sale_time: '2026-11-18 10:20:30' },
+      { payment_info: { ...body.payment_info, payment_time: '2026-11-18 10:20:30' } }
+    ]
+    if (quick) {
+      for (const inventory_time of ['2026-11-14', '2026-11-13 10:20:30']) {
+        changed.push({ quick_phone: { ...body.quick_phone, inventory_time } })
+      }
+    }
+    for (const override of changed) {
+      await assert.rejects(f.service.checkout({ ...body, ...override }, actor), { code: 'CHECKOUT_REQUEST_CONFLICT' })
+    }
+    assert.equal(f.state.orders.length, 1)
+    assert.equal(f.state.staged.length, quick ? 1 : 0)
+  }
+})
+
+test('快速出库入库日期自动补时不影响重试，明确时分秒仍参与冲突检查', async () => {
+  for (const date of ['2026-11-13', '2026-11-13 12:30:00']) {
+    let now = '2026-11-20 10:00:01'
+    const f = fixture({ normalizeBusinessTime: value => normalizeBusinessDateTime(value, () => now) })
+    const body = quickRequest()
+    body.quick_phone.inventory_time = date
+    const original = await f.service.checkout(body, actor)
+    now = '2026-11-20 10:00:03'
+    assert.deepEqual(await f.service.checkout(body, actor), original)
+    body.quick_phone.inventory_time = '2026-11-13 12:30:01'
+    await assert.rejects(f.service.checkout(body, actor), { code: 'CHECKOUT_REQUEST_CONFLICT' })
+    assert.equal(f.state.staged.length, 1)
+    assert.equal(f.state.sales.length, 1)
+  }
+})
+
 test('快速出库后任一商品落账失败，新设备及手机交易一并回滚，原键可安全重试', async () => {
   for (const failAt of ['item', 'serial', 'payment', 'complete']) {
     const f = fixture({ failAt })

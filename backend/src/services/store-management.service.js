@@ -3,7 +3,7 @@
 const StoreRepository = require('../repositories/store.repository')
 const BaseService = require('../core/base/base.service')
 const { isConnected } = require('../config/database')
-const { isSuperAdmin } = require('../middleware/unified-auth')
+const { isSuperAdmin, invalidateAuthProfiles } = require('../middleware/unified-auth')
 const { PAGINATION } = require('../config/constants')
 const ReferenceOrderingService = require('./reference-ordering.service')
 const XLSX = require('xlsx')
@@ -120,6 +120,7 @@ class StoreManagementService extends BaseService {
     if (values.every(value => value === undefined)) throw this.createError('没有要更新的字段', 400, 'EMPTY_UPDATE')
     const affected = await this.repository.updateManagementStore([...values, parsedId])
     if (!affected) throw this.createError('店铺不存在', 404, 'NOT_FOUND')
+    if (status !== undefined) invalidateAuthProfiles()
     if (sort_order !== undefined) await this.ordering.reorder([{ id: parsedId, sort_order }])
     return this.selectStoreById(parsedId)
   }
@@ -127,7 +128,14 @@ class StoreManagementService extends BaseService {
   async remove(id) {
     this.validateId(id)
     this.ensureConnected()
-    if (!(await this.repository.removeManagementStore(parseInt(id)))) throw this.createError('店铺不存在', 404, 'NOT_FOUND')
+    const storeId = Number(id)
+    if (!(await this.repository.removeManagementStore(storeId))) {
+      if (await this.repository.currentManagementName(storeId) !== undefined) {
+        throw this.createError('门店仍有关联用户或所属员工，请先解除关联或停用门店', 409, 'STORE_IN_USE')
+      }
+      throw this.createError('店铺不存在', 404, 'NOT_FOUND')
+    }
+    invalidateAuthProfiles()
   }
 
   async managers() {
