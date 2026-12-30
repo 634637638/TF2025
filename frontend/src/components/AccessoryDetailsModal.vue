@@ -80,7 +80,7 @@
               v-if="canViewAccessoryField('supplier_name')"
               class="detail-item"
             >
-              <label>供应商：</label>
+              <label>档案供应商：</label>
               <span>{{ accessory.supplier_name || '-' }}</span>
             </div>
             <div
@@ -131,7 +131,7 @@
           v-if="showStockSection && !isColorTemplate"
           class="detail-section"
         >
-          <h3>库存信息</h3>
+          <h3>{{ stockStoreName ? `库存信息（${stockStoreName}）` : '库存信息' }}</h3>
           <div class="detail-grid tf-detail-grid">
             <div
               v-if="canViewAccessoryField('total_stock')"
@@ -178,6 +178,9 @@
           </el-select>
         </div>
         <template v-if="inventoryAccessoryId">
+          <p v-if="stockStoreName">
+            以下明细包含所有授权门店。
+          </p>
           <AccessoryTransferHistory
             :key="`transfers-${inventoryAccessoryId}`"
             :accessory-id="inventoryAccessoryId"
@@ -287,6 +290,10 @@ interface AccessoryOptionItem {
 
 // Props
 const props = defineProps({
+  stockStoreName: {
+    type: String,
+    default: ''
+  },
   accessory: {
     type: Object as PropType<AccessoryRecord | null>,
     default: null

@@ -9,24 +9,37 @@
     size="page"
   />
   <ProductDetail
-    v-else-if="isUsedProduct"
+    v-else-if="product && !product.template_name"
+    :initial-product="product"
     :product-id="productId ?? undefined"
   />
-  <AggregatedProductDetail v-else />
+  <AggregatedProductDetail
+    v-else-if="product"
+    :initial-product="product"
+  />
+  <DataEmptyState
+    v-else
+    state="error"
+    size="page"
+    description="商品详情加载失败"
+    action-text="重试"
+    @action="resolveProductType(productId)"
+  />
 </template>
 
 <script setup lang="ts">
-import { ref, computed, watch } from 'vue'
+import { ref, shallowRef, computed, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import SectionLoading from '@/components/SectionLoading.vue'
 import ProductDetail from './ProductDetail.vue'
 import AggregatedProductDetail from './AggregatedProductDetail.vue'
 import { getProductDetail, type ProductDetail as ShopProductDetail } from '@/api/shop-public'
+import { useLatestRequest } from '@/composables/useLatestRequest'
 import { logger } from '@/utils/logger'
 const route = useRoute()
 const loading = ref(true)
-const isUsedProduct = ref(false)
-const resolveSequence = ref(0)
+const product = shallowRef<ShopProductDetail>()
+const requests = useLatestRequest()
 const productId = computed(() => {
   const rawId = route.params.id as string | undefined
   const parsedId = Number.parseInt(rawId || '', 10)
@@ -34,41 +47,25 @@ const productId = computed(() => {
 })
 
 const resolveProductType = async (id: number | null) => {
-  const sequence = ++resolveSequence.value
+  const request = requests.nextRequest()
 
+  product.value = undefined
   if (!id) {
-    if (sequence === resolveSequence.value) {
-      isUsedProduct.value = true
-      loading.value = false
-    }
+    loading.value = false
     return
   }
 
   loading.value = true
   try {
-    // 尝试获取商品详情
-    const data = await getProductDetail(id) as ShopProductDetail & { template_name?: string }
-    if (sequence !== resolveSequence.value) {
-      return
-    }
-
-    // 判断是模板商品还是普通商品
-    if (data.template_name) {
-      // 模板商品 - 使用 AggregatedProductDetail
-      isUsedProduct.value = false
-    } else {
-      // 普通商品（二手机）- 使用 ProductDetail
-      isUsedProduct.value = true
-    }
+    const data = await getProductDetail(id, { signal: request.signal })
+    if (request.isLatest()) product.value = data
   } catch (error) {
-    if (sequence !== resolveSequence.value) {
+    if (!request.isLatest() || requests.isCanceledError(error)) {
       return
     }
     logger.error('获取商品信息失败:', error)
-    // 出错时默认使用 ProductDetail
-    isUsedProduct.value = true
   } finally {
-    if (sequence === resolveSequence.value) {
+    if (request.isLatest()) {
       loading.value = false
     }
   }

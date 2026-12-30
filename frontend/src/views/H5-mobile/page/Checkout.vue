@@ -343,6 +343,7 @@ import { ref, computed, onMounted, onActivated, watch } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { FormInstance } from 'element-plus'
 import { ValidationRules } from '@/composables'
+import { useCart } from '@/composables/useCart'
 import { createOrder, getProductDetail, getStockDistribution, getPublicConfig, type CartItem, type OrderData, type ProductDetail, type ShopConfig } from '@/api/shop-public'
 import { baseDataApi } from '@/api/base-data'
 import SectionLoading from '@/components/SectionLoading.vue'
@@ -380,6 +381,7 @@ type CheckoutProductDetail = ProductDetail & {
 }
 interface DeliveryAddress { name: string, phone: string, address: string }
 const router = useRouter()
+const { clearCartData } = useCart()
 const route = useRoute()
 
 const currentUser = ref<AuthUser | null>(null)
@@ -867,6 +869,7 @@ const handleSubmit = async () => {
     // 清空购物车
     if (orderData.cartId) {
       storage.clearH5Cart()
+      clearCartData()
     }
 
     // 使用 sessionStorage 存储订单信息

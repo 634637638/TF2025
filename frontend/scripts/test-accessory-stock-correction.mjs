@@ -519,13 +519,21 @@ try {
       await settleLayout()
       await fillFilter('商品名称', '充电器')
       await fillFilter('适配型号', 'iPhone-17')
+      if (mode === 'inventory') {
+        await pickFilter('供应商', '原供应商')
+        await pickFilter('门店', '演示仓库')
+      } else {
+        assert.equal(await page.$('.unified-search-panel [aria-label="供应商"]'), null)
+        assert.equal(await page.$('.unified-search-panel [aria-label="门店"]'), null)
+      }
       await pickFilter('商品类型', '充电器'); await pickFilter('品牌', '演示品牌'); await pickFilter('颜色', '白色')
       await pickFilter('状态', '停用')
       await clickButton('.unified-search-panel button', '搜索')
       await page.waitForFunction(mode => {
         const query = window.fixtureListReads.at(-1)
         return query?.mode === mode && query.search === '充电器' && query.category === '充电器' && query.brand_id === 1 &&
-          query.model_name === 'iPhone-17' && query.color_id === 1 && query.page === 1 && query.status === 0
+          query.model_name === 'iPhone-17' && query.color_id === 1 && query.page === 1 && query.status === 0 &&
+          query.store_id === (mode === 'inventory' ? 1 : undefined) && query.supplier_id === (mode === 'inventory' ? 1 : undefined)
       }, {}, mode)
       const layout = await page.evaluate(() => {
         const panel = document.querySelector('.unified-search-panel'), rect = panel.getBoundingClientRect()
@@ -541,10 +549,31 @@ try {
       await clickButton('.unified-search-panel button', '重置')
       await page.waitForFunction(mode => {
         const query = window.fixtureListReads.at(-1)
-        return query?.mode === mode && query.page === 1 && query.status === (mode === 'inventory' ? 1 : 'all') &&
-          ['search','category','brand_id','model_name','color_id'].every(key => query[key] === undefined)
+        return query?.mode === mode && query.page === 1 && query.status === 1 &&
+          ['search','category','brand_id','model_name','color_id','supplier_id','store_id'].every(key => query[key] === undefined)
       }, {}, mode)
-      recordResult(`${width}px ${theme} ${title}五项筛选/独立状态/重置及公共响应式布局`)
+      recordResult(`${width}px ${theme} ${title}组合筛选/门店范围/默认启用/重置及公共响应式布局`)
+    }
+    const sizeSelect = '.tf-pagination__sizes .el-select'
+    if (width > 480) {
+      await page.click(sizeSelect)
+      await settleLayout()
+      const sizes = await page.evaluate(() => {
+        const items = [...document.querySelectorAll('.el-select-dropdown__item')].filter(item => item.checkVisibility())
+        return items.map(item => {
+          const range = document.createRange()
+          range.selectNodeContents(item.querySelector('span') ?? item)
+          return range.getClientRects().length === 1 && item.scrollWidth <= item.clientWidth + 1 ? item.textContent.trim() : null
+        })
+      })
+      assert.deepEqual(sizes, ['16', '32', '64', '100'], '每页条数必须逐项单行完整显示')
+      await clickButton('.el-select-dropdown__item', '100')
+      await page.waitForFunction(() => window.fixtureListReads.at(-1)?.page_size === 100)
+      await settleLayout()
+      assert.ok(await page.$eval(`${sizeSelect} .el-select__placeholder`, el =>
+        el.textContent.trim() === '100' && el.clientWidth > 0 && el.scrollWidth <= el.clientWidth + 1), '已选条数被裁切')
+    } else {
+      assert.equal(await page.$(sizeSelect), null)
     }
     assert.deepEqual(await page.evaluate(() => window.fixtureWrites), [])
     assert.deepEqual(await page.evaluate(() => window.fixtureUnknown), [])

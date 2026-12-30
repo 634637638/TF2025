@@ -71,7 +71,7 @@ export interface SearchProduct {
  */
 export function getActiveHomeSections(options?: { useCache?: boolean }) {
   return unifiedApi.get<HomeSection[]>('/public/home/sections', {
-    // 首页配置和库存会由后台随时调整，进入首页始终读取最新推荐数据。
+    // 首页重新加载时直接读取最新推荐和库存，短时返回复用由页面控制。
     useCache: options?.useCache ?? false
   })
 }

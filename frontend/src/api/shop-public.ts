@@ -205,14 +205,14 @@ export interface PublicShopBanner {
  * 获取商城公开配置
  */
 export function getPublicConfig() {
-  return publicApi.get<ShopConfig>('/public/shop/config').then((response) => unwrapData<ShopConfig>(response))
+  return publicApi.get<ShopConfig>('/public/shop/config', { cacheTTL: 60_000 }).then((response) => unwrapData<ShopConfig>(response))
 }
 
 /**
  * 获取启用的轮播图
  */
 export function getActiveBanners() {
-  return publicApi.get<PublicShopBanner[]>('/public/shop/banners')
+  return publicApi.get<PublicShopBanner[]>('/public/shop/banners', { cacheTTL: 60_000 })
     .then((response) => unwrapData<PublicShopBanner[]>(response))
 }
 
@@ -249,7 +249,7 @@ export function getProducts(params?: ProductListParams, options?: { signal?: Abo
 /**
  * 获取商品详情
  */
-export function getProductDetail(id: number, options?: { useCache?: boolean }) {
+export function getProductDetail(id: number, options?: { useCache?: boolean, signal?: AbortSignal }) {
   return publicApi.get<ProductDetail>(`/public/products/${id}`, options).then((response) => unwrapData<ProductDetail>(response))
 }
 

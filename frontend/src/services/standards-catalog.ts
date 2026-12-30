@@ -219,7 +219,7 @@ const summaryByDocument: Record<string, string> = {
   'customer-search-standard.md': '客户搜索统一使用远程检索组件，避免加载或暴露不必要的客户数据。',
   'standards-exemptions.md': '规范例外必须记录具体页面、豁免规则、原因和复核范围。',
   'price-contact-standard.md': '销售报价和批发报价共用联系方式布局、字号和对齐样式。',
-  'data-freshness-standard.md': '新增、编辑、删除和状态操作成功后立即显示服务端最新数据。',
+  'data-freshness-standard.md': '写入成功后立即更新数据。批发报价与销售报价进入、查询、返回前台时实时读取，禁止复用旧价。',
   'dialog-standards.md': 'PC、平板和手机弹窗复用公共外壳；记录详情短字段两列、长字段整行，无动作无底部。',
   'empty-state-standard.md': '表格、列表、卡片和弹窗统一通过 DataEmptyState 展示空数据与异常状态。',
   'global-loading-standard.md': '页面首次加载、手动刷新和局部数据加载按场景使用唯一对应的 Loading。',

@@ -295,6 +295,18 @@ class AccessoryRepository extends BaseRepository {
 
       const stockConditions = ['current_stock.accessory_id = a.id'], stockParams = []
       appendStoreScopeCondition(options.store_scope, 'current_stock.store_id', stockConditions, stockParams)
+      if (mode === 'inventory' && supplier_id) {
+        // 同一商品可多次换供应商。按该店实际批次来源检索，不让多条流水重复累加库存。
+        const source = 'e.accessory_id = current_stock.accessory_id AND e.store_id = current_stock.store_id'
+        stockConditions.push(`(EXISTS (
+          SELECT 1 FROM accessory_inventory_events e
+          JOIN accessory_stock_in si ON si.id = e.stock_in_id AND si.accessory_id = e.accessory_id
+          WHERE ${source} AND si.status = 'completed' AND si.supplier_id = ?
+        ) OR (a.supplier_id = ? AND NOT EXISTS (
+          SELECT 1 FROM accessory_inventory_events e WHERE ${source} AND e.stock_in_id IS NOT NULL
+        )))`)
+        stockParams.push(supplier_id, supplier_id)
+      }
       const stockExists = `EXISTS (SELECT 1 FROM accessory_stock current_stock WHERE ${stockConditions.join(' AND ')})`
       if (mode === 'templates') {
         conditions.push('a.template_id IS NULL')
@@ -356,7 +368,7 @@ class AccessoryRepository extends BaseRepository {
         params.push(color_id, ...(templateColorsReady ? [color_id] : []))
       }
 
-      if (supplier_id) {
+      if (supplier_id && mode !== 'inventory') {
         conditions.push('a.supplier_id = ?')
         params.push(supplier_id)
       }

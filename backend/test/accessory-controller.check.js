@@ -285,6 +285,13 @@ test('模板查询支持全部/启用/停用，状态隐藏不能借全部状态
   const denied = createResponse()
   await controller.list({ user: { id: 5 }, query: { status: 'all' } }, denied)
   assert.equal(denied.statusCode, 403)
+  hiddenFields = ['basic_info.supplier_name', 'stock_info.distribution']
+  for (const key of ['supplier_id', 'store_id']) {
+    const hidden = createResponse()
+    await controller.list({ user: { id: 5 }, query: { mode: 'inventory', [key]: '1' } }, hidden)
+    assert.equal(hidden.statusCode, 403)
+    assert.equal(hidden.body.code, 'FIELD_PERMISSION_DENIED')
+  }
   assert.equal(calls.length, before)
 })
 

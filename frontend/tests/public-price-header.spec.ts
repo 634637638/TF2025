@@ -1,5 +1,6 @@
 import { mount } from '@vue/test-utils'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+import { usePublicPriceRefresh } from '@/utils/publicPriceSettings'
 import PublicPriceHeader from '@/components/base/PublicPriceHeader.vue'
 
 describe('公开报价按钮声明', () => {
@@ -25,4 +26,35 @@ describe('公开报价按钮声明', () => {
     expect((wrapper.element as HTMLElement).style.getPropertyValue('--tf-price-header-action-width')).toBe('')
     wrapper.unmount()
   })
+})
+
+it('实时批发与销售报价进入时取数，恢复事件合并，卸载后不再刷新', () => {
+  const prices = vi.fn(async () => [])
+  const settings = vi.fn(async (_force: boolean) => ({}))
+  const visible = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
+  const page = mount({
+    setup() { usePublicPriceRefresh(prices, settings) },
+    render: () => null
+  })
+  const restore = () => {
+    visible.mockReturnValue('hidden')
+    document.dispatchEvent(new Event('visibilitychange'))
+    window.dispatchEvent(new Event('pagehide'))
+    visible.mockReturnValue('visible')
+    document.dispatchEvent(new Event('visibilitychange'))
+    window.dispatchEvent(new Event('pageshow'))
+  }
+  try {
+    window.dispatchEvent(new Event('pageshow'))
+    expect(prices).toHaveBeenCalledTimes(1)
+    expect(settings).toHaveBeenCalledWith(false)
+    restore()
+    expect(prices).toHaveBeenCalledTimes(2)
+    expect(settings).toHaveBeenLastCalledWith(true)
+    page.unmount()
+    restore()
+    expect(prices).toHaveBeenCalledTimes(2)
+  } finally {
+    visible.mockRestore()
+  }
 })

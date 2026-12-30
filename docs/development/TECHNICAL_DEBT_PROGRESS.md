@@ -286,6 +286,8 @@ H5 登录/注册/查单首次提交主动执行公共验证，错误直接绑定
 
 同日完善商品库存/模板组合检索：公共`UnifiedSearchPanel`按商品名称、商品类型、品牌、适配型号、颜色、状态排列；状态独立放在颜色之后，两TAB均支持全部/启用/停用，库存默认启用、模板默认全部。类型/品牌/颜色复用`getAccessoryEntryOptions`与公共排序，不以列表当前页截断选项；名称保留原模糊搜索，适配型号独立匹配直接/多型号及通用，不按商品品牌错误加载手机型号。后端新增`model_name/color_id`筛选校验和字段权限，模板品牌关联仅核对授权店实际商品，多颜色按规格命中父模板；COUNT/分页/只读快照共用条件。选择/清除/回车/重置回第一页，刷新保留筛选并重读资料，切TAB恢复默认。名称/品牌表头同步文案，无新接口、类型定义、样式覆盖、权限动作或迁移。
 
+后续调整见[商品库存与模板组合筛选](../backend/accessory-entry.md#商品库存与模板组合筛选)。商品库存增加供应商与授权门店检索，两个页签默认启用，取代此前模板默认全部的规则。
+
 - `npm --prefix frontend run test:unit -- tests/accessory-management.spec.ts tests/accessory-entry.spec.ts tests/accessory-stock-in-state.spec.ts tests/accessory-scan.spec.ts --maxWorkers=1 --no-file-parallelism`：四文件142项通过，涵盖两TAB组合、状态位置及停用/全部、选项超过100条/排序、隐藏字段、失败重试、重置/翻页/刷新。并行全量检查期间一项原入库重试用例曾超过5000ms，原时限单独复核及停止并行重负载后的完整重跑均通过，未增加超时或放宽断言。
 - 在`backend`运行`ENV_FILE=test/missing-unit-env RUN_DB_TESTS=false npm test`：2728项中2714通过、0失败、14项真实数据库条件测试跳过；包括SQLite实际条件/COUNT/分页、模板品牌门店边界、颜色规格、型号标准化/字面通配符/旧型号/通用、状态继承及HTTP字段权限。未以跳过项替代MySQL验收。
 - `node frontend/scripts/test-accessory-stock-correction.mjs --filters-only`：1440/768/390/320px×明暗主题×两TAB共16组通过，验证真实控件组合参数、颜色后状态、停用查询、重置及控件边界；真实API请求0、运行时错误0。桌面及320/390px截图已检查并清理，隔离浏览器临时服务/目录自动释放，未做物理设备或真实业务库查询。

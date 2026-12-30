@@ -6,17 +6,20 @@ import { afterEach, expect, it, vi } from 'vitest'
 import H5MobileLayout from '@/views/H5-mobile/H5-mobileView.vue'
 import MobileHome from '@/views/H5-mobile/page/MobileHome.vue'
 
-const { success } = vi.hoisted(() => ({ success: vi.fn() }))
+const { success, sections } = vi.hoisted(() => ({
+  success: vi.fn(),
+  sections: vi.fn(async () => ({ success: true, data: [] }))
+}))
 
 vi.mock('@/api/shop-public', () => ({
   getPublicConfig: async () => ({ shop_name: '测试商城' }),
   getActiveBanners: async () => []
 }))
 vi.mock('@/api/home-sections', () => ({
-  getActiveHomeSections: async () => ({ success: true, data: [] })
+  getActiveHomeSections: sections
 }))
 vi.mock('@/composables', () => ({
-  useCart: () => ({ refreshCart: async () => {} }),
+  useCart: () => ({ cartCount: ref(0), syncCartCount: vi.fn(), refreshCart: async () => {} }),
   useLoadingState: (initial: boolean) => ({ loading: ref(initial) })
 }))
 vi.mock('@/composables/useNotification', () => ({
@@ -163,4 +166,26 @@ it.each([
   await button.trigger('click')
   await flushPromises()
   expect(writeText).toHaveBeenCalledExactlyOnceWith(locationUrl(expected))
+})
+
+it('首页和列表各自保留，短时间详情往返不重读推荐，过期后重新获取', async () => {
+  sections.mockClear()
+  const page = await open('/m')
+  const router = page.vm.$router
+  await router.push('/m/product/42')
+  await router.push('/m')
+  await router.push('/m/products')
+  expect(page.find('.mobile-home').exists()).toBe(false)
+  await router.push('/m')
+  expect(page.find('.mobile-home').exists()).toBe(true)
+  expect(sections).toHaveBeenCalledTimes(1)
+  await router.push('/m/product/42')
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 31_000)
+  try {
+    await router.push('/m')
+    await flushPromises()
+    expect(sections).toHaveBeenCalledTimes(2)
+  } finally {
+    clock.mockRestore()
+  }
 })

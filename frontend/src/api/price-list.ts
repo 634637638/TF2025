@@ -16,8 +16,9 @@ export function getStockPhones(params?: unknown) {
 }
 
 /** 获取令牌范围内的在库二手机型号汇总，不返回设备识别信息。 */
-export function getInventoryUsedModels(queryToken: string, keyword = '') {
+export function getInventoryUsedModels(queryToken: string, keyword = '', signal?: AbortSignal) {
   return unifiedApi.get('/phones/used-models', {
+    signal,
     params: keyword ? { keyword } : undefined,
     headers: { 'X-Inventory-Query-Token': queryToken },
     useCache: false
@@ -192,8 +193,9 @@ export function getAllPrices(config?: RequestConfig) {
 /**
  * 获取所有销售价格（公开，销售报价用，显示所有有价格的商品）
  */
-export function getAllSalesPrices() {
+export function getAllSalesPrices(signal?: AbortSignal) {
   return unifiedApi.get('/public/price/sales/all', {
+    signal,
     params: { _t: Date.now() },
     useCache: false
   })
@@ -202,8 +204,9 @@ export function getAllSalesPrices() {
 /**
  * 搜索销售价格（公开，不限采集状态）
  */
-export function searchSalesPrices(keyword: string) {
+export function searchSalesPrices(keyword: string, signal?: AbortSignal) {
   return unifiedApi.get(`/public/price/sales/search/${encodeURIComponent(keyword)}`, {
+    signal,
     params: { _t: Date.now() },
     useCache: false
   })
@@ -213,14 +216,15 @@ export function searchSalesPrices(keyword: string) {
  * 获取所有品牌列表（公开）
  */
 export function getPublicBrands() {
-  return unifiedApi.get('/public/price/brands')
+  return unifiedApi.get('/public/price/brands', { useCache: false, params: { _t: Date.now() } })
 }
 
 /**
  * 搜索价格（公开，批发报价用，只显示采集的商品）
  */
-export function searchPrices(keyword: string) {
+export function searchPrices(keyword: string, signal?: AbortSignal) {
   return unifiedApi.get(`/public/price/search/${encodeURIComponent(keyword)}`, {
+    signal,
     params: { _t: Date.now() },
     useCache: false
   })

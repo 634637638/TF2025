@@ -25,8 +25,7 @@ import type { ApiResponse, Store } from '@/types'
 export async function loadStores(page = 1): Promise<ApiResponse<Store[]>> {
   const config: RequestConfig = {
     params: { page, page_size: 20 },
-    useCache: true,
-    cacheTTL: 30_000
+    useCache: false
   }
   return unifiedApi.get<Store[]>('/stores', config)
 }
@@ -44,8 +43,12 @@ export async function loadStores(page = 1): Promise<ApiResponse<Store[]>> {
 | `loadingText` | 当前业务操作的等待文案；不传时由公共规则选择，优先级及区域反馈见全局 Loading 规范 |
 | `showError` | 决定状态码处理及通用错误是否提示，业务自行提示时避免重复；不跳过认证清理 |
 | `reportError` | 仅错误上报基础设施设为 false，防止上报失败递归进入队列；业务请求保持默认 |
-| `useCache` / `cacheTTL` | 已有请求缓存开关及有效期，不使用不存在的 `cache: { ttl, key }` 配置 |
+| `useCache` / `cacheTTL` | 控制允许复用的匿名 GET 响应及有效期（毫秒），不能让登录数据或实时报价进入缓存 |
 | `cacheInvalidationScope` | 写入后的缓存失效范围，结合现有领域服务使用 |
+
+普通站内 JSON GET 通过 `unifiedApi.get` 按会话、实际请求地址和参数、缓存策略及反馈配置合并相同的在途请求。一个调用方取消只结束自己的等待，最后一个取消才中止网络请求。写请求、认证和权限校验、带自定义请求头的请求、文件以及[实时批发和销售报价](../frontend/data-freshness-standard.md#报价必须实时读取)独立执行。
+
+已完成的响应仅在当前页面内存中复用。商城公开配置和轮播图由业务 API 设置 60 秒，公开品牌、型号、颜色和内存字典默认 3 秒。命中直接返回独立副本，不再发送请求或启动 Loading。响应的 `max-age` 可缩短有效期，`no-store`、`private`、`no-cache`、零有效期及失败响应禁止复用。其他可缓存的匿名读取需在业务入口显式指定有限的 `cacheTTL`，例如模板内存选项。商品列表和库存默认实时读取，认证数据、购物车、订单和报价不存入该响应缓存。显式 `useCache: false` 跳过历史结果。写入失效后旧请求不能重新填入缓存，也不能删除新一轮的在途记录。
 
 `clearCache` 的字符串参数按包含关系匹配，不是 glob；精确复杂匹配可使用现有正则范围。优先让领域服务维护缓存失效，不在每个页面复制逻辑。
 

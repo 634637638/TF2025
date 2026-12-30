@@ -12,6 +12,20 @@
 - GET 请求带缓存代次。写操作前发出的慢 GET 即使晚返回，也不能在写成功后回填旧缓存。
 - 明确要求实时读取时使用 `{ useCache: false }`，例如写成功后立即重载列表。
 
+## 报价必须实时读取
+
+**批发报价（`/price-query`）和销售报价（`/sales-price-display`）必须实时读取。** 进入页面、搜索、清空、浏览器刷新和从后台恢复都向服务端取数。两页统一通过 `utils/publicPriceSettings.ts` 的 `usePublicPriceRefresh` 处理前台恢复，同一次恢复的 `visibilitychange` 和 `pageshow` 只触发一轮。站点设置可复用启动时 Pinia 刚读取的结果，报价始终单独请求。
+
+- `/public/price/*` 和 `/price-list` 不复用已完成的响应，也不合并进行中的查询。禁用页面快照和过期回退。报价接口明确传 `useCache: false`，后端保持禁止缓存。
+- 使用 `useLatestRequest` 取消被替代的请求，仅最新查询可更新结果。加载失败不展示上次价格。恢复时沿用已提交的有效筛选，批发报价不自动提交输入框草稿或重放密码验证。库存查询仍要求有效授权。
+- 行为回归见 `frontend/tests/api-loading.spec.ts` 和 `frontend/tests/public-price-header.spec.ts`。
+
+## 页面返回与重复读取
+
+- 后台标签页通过现有 `KeepAlive` 保留页面。相同条件返回时复用现有结果，写入、条件变化、权限变更和明确刷新仍按相应规则重新读取。
+- H5 在首页、商品列表、详情和购物车间浏览时只保留首页和列表。相同条件下 30 秒内返回可复用，超时或读取失败后返回重新加载。离开浏览流程进入结算、订单或账号页时释放浏览页，详情每次进入独立取数，商品类型判断和详情展示使用同一次响应。整页刷新重建内存状态。
+- H5 购物车数量由 `useCart` 统一同步，加入购物车成功后只更新一次。价格、可用库存及结算校验始终以服务端为准。回归见 `frontend/tests/h5-share.spec.ts` 和 `frontend/tests/h5-product-copy.spec.ts`。
+
 ## 页面 CRUD 规则
 
 写操作成功后的顺序必须保持一致：

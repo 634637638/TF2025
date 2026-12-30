@@ -4,6 +4,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import axios, { AxiosError, AxiosHeaders, CanceledError } from 'axios'
 import type { AxiosResponse, InternalAxiosRequestConfig } from 'axios'
 import { unifiedApi } from '@/utils/unified-api'
+import { useCachedRequest } from '@/composables/usePageCache'
 import { useLoadingStore } from '@/stores/loading'
 import { storage } from '@/services/storage'
 import { SECURITY_STORAGE_KEYS } from '@/constants/storage'
@@ -43,9 +44,9 @@ beforeEach(() => {
   storage.set(SECURITY_STORAGE_KEYS.CSRF_TOKEN, {
     token: 'synthetic-csrf-token', expiresAt: Date.now() + 3_600_000
   }, 'session')
-  instance.defaults.adapter = config => new Promise<AxiosResponse>((resolve, reject) => {
+  instance.defaults.adapter = vi.fn((config: InternalAxiosRequestConfig) => new Promise<AxiosResponse>((resolve, reject) => {
     pending.set(config.url || '', { config, resolve, reject })
-  })
+  }))
 })
 
 afterEach(() => {
@@ -307,29 +308,185 @@ it('注销等待在途刷新完成，期间不允许再刷新，然后通过同�
 })
 
 it('服务端 no-store 响应替换旧公开缓存，后续请求不能继续使用旧数据', async () => {
-  const first = unifiedApi.get('/isolated-cache-scope', { showLoading: false })
+  const first = unifiedApi.get('/public/shop/config', { showLoading: false })
   await flushPromises()
-  succeed('/isolated-cache-scope', { cost: 300 })
+  succeed('/public/shop/config', { cost: 300 })
   await first
-  const second = unifiedApi.get('/isolated-cache-scope', { showLoading: false })
+  const second = unifiedApi.get('/public/shop/config', { showLoading: false, useCache: false })
   await flushPromises()
-  succeed('/isolated-cache-scope', { cost: null }, new AxiosHeaders({ 'cache-control': 'no-store' }))
+  succeed('/public/shop/config', { cost: null }, new AxiosHeaders({ 'cache-control': 'no-store' }))
   expect((await second).data).toEqual({ cost: null })
-  const third = unifiedApi.get('/isolated-cache-scope', { showLoading: false })
+  const third = unifiedApi.get('/public/shop/config', { showLoading: false })
   await flushPromises()
-  succeed('/isolated-cache-scope', { cost: 100 })
+  succeed('/public/shop/config', { cost: 100 })
   expect((await third).data).toEqual({ cost: 100 })
 })
 
 it('携带认证的请求始终展示新响应，不复用同 URL 的历史缓存', async () => {
-  const first = unifiedApi.get('/isolated-auth-scope', { showLoading: false })
+  const first = unifiedApi.get('/isolated-auth-scope', { showLoading: false, cacheTTL: 60_000 })
   await flushPromises()
   succeed('/isolated-auth-scope', { stores: [1, 2] })
   await first
+  const cached = await unifiedApi.get('/isolated-auth-scope', { showLoading: false, cacheTTL: 60_000 })
+  expect(cached.data).toEqual({ stores: [1, 2] })
+  expect(instance.defaults.adapter).toHaveBeenCalledTimes(1)
   // 认证头统一由存储生成，不能通过请求参数伪造登录身份。
   vi.spyOn(storage, 'getToken').mockReturnValue([btoa('{}'), btoa('{"sub":7}'), 'isolated'].join('.'))
-  const second = unifiedApi.get('/isolated-auth-scope', { showLoading: false })
+  const second = unifiedApi.get('/isolated-auth-scope', { showLoading: false, cacheTTL: 60_000 })
   await flushPromises()
   succeed('/isolated-auth-scope', { stores: [1] })
   expect((await second).data).toEqual({ stores: [1] })
+})
+
+it('公开配置并发只走一次适配器，命中时不启动 Loading，也不共享可变对象', async () => {
+  const path = '/public/shop/config'
+  const read = () => unifiedApi.get<{ name: string }>(path)
+  const first = read()
+  const joined = read()
+  await flushPromises()
+  expect(useLoadingStore().activeOperationCount).toBe(1)
+  succeed(path, { name: '原值' })
+  const [a, b] = await Promise.all([first, joined])
+  if (a.data) a.data.name = '本地修改'
+  expect(b.data?.name).toBe('原值')
+  const start = vi.spyOn(useLoadingStore(), 'startLoading')
+  expect((await read()).data?.name).toBe('原值')
+  expect(start).not.toHaveBeenCalled()
+  expect(instance.defaults.adapter).toHaveBeenCalledTimes(1)
+})
+
+it('服务器 max-age 限制本地有效期，写入后立即读取新数据', async () => {
+  const path = '/public/shop/config'
+  const first = unifiedApi.get(path)
+  await flushPromises()
+  succeed(path, 1, new AxiosHeaders({ 'Cache-Control': 'public, max-age=1' }))
+  await first
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 1100)
+  try {
+    const expired = unifiedApi.get(path)
+    await flushPromises()
+    succeed(path, 2)
+    await expired
+    const write = unifiedApi.put('/shop/config/title', {})
+    await flushPromises()
+    succeed('/shop/config/title')
+    await write
+    const latest = unifiedApi.get(path)
+    await flushPromises()
+    succeed(path, 3)
+    expect((await latest).data).toBe(3)
+  } finally {
+    clock.mockRestore()
+  }
+})
+
+it('同条件读取分别取消，仍有订阅时保留网络请求', async () => {
+  const path = '/query/options'
+  const a = new AbortController()
+  const b = new AbortController()
+  const canceled = expect(unifiedApi.get(path, { signal: a.signal })).rejects.toMatchObject({ code: 'ERR_CANCELED' })
+  const second = unifiedApi.get(path, { signal: b.signal })
+  await flushPromises()
+  a.abort()
+  await canceled
+  expect(pending.get(path)?.config.signal?.aborted).toBe(false)
+  succeed(path, 2)
+  expect((await second).data).toBe(2)
+  expect(instance.defaults.adapter).toHaveBeenCalledTimes(1)
+})
+
+it('清理后旧请求迟到不能删除新请求或覆盖缓存', async () => {
+  const path = '/public/shop/banners'
+  const previous = unifiedApi.get(path)
+  await flushPromises()
+  const oldEntry = pending.get(path)
+  if (!oldEntry) throw new Error('旧请求没有发出')
+  unifiedApi.clearCache('/shop')
+  const current = unifiedApi.get(path)
+  await flushPromises()
+  oldEntry.resolve({ config: oldEntry.config, data: { success: true, data: 1 }, headers: {}, status: 200, statusText: 'OK' })
+  await previous
+  const joined = unifiedApi.get(path)
+  await flushPromises()
+  expect(instance.defaults.adapter).toHaveBeenCalledTimes(2)
+  succeed(path, 2)
+  expect((await current).data).toBe(2)
+  expect((await joined).data).toBe(2)
+  expect((await unifiedApi.get(path)).data).toBe(2)
+})
+
+it('页面级缓存清理后，旧请求完成不会让新请求失去去重保护', async () => {
+  let finishOld!: (value: number) => void
+  let finishNew!: (value: number) => void
+  const key = '/query/cache'
+  const old = useCachedRequest(key, () => new Promise<number>(resolve => { finishOld = resolve }))
+  unifiedApi.clearCache(key)
+  const latest = useCachedRequest(key, () => new Promise<number>(resolve => { finishNew = resolve }))
+  finishOld(1)
+  await old
+  const duplicate = vi.fn(async () => 3)
+  const joined = useCachedRequest(key, duplicate)
+  finishNew(2)
+  expect(await latest).toBe(2)
+  expect(await joined).toBe(2)
+  expect(duplicate).not.toHaveBeenCalled()
+})
+
+it.each(['/public/price/all', '/public/price/sales/all', '/public/price/search/ab', '/public/price/sales/search/ab'])(
+  '批发报价和销售报价每次请求实时读取，显式开启缓存也无效 %s', async path => {
+    for (const value of [1, 2]) {
+      const read = unifiedApi.get(path, { useCache: true, cacheTTL: 60_000 })
+      await flushPromises()
+      succeed(path, value)
+      expect((await read).data).toBe(value)
+    }
+    expect(instance.defaults.adapter).toHaveBeenCalledTimes(2)
+  }
+)
+
+it.each(['no-store', 'private', 'no-cache', 'max-age=0'])('公开接口服从 %s，不在本地命中', async directive => {
+  const path = '/public/brands'
+  for (const value of [1, 2]) {
+    const request = unifiedApi.get(path)
+    await flushPromises()
+    succeed(path, value, new AxiosHeaders({ 'Cache-Control': directive }))
+    expect((await request).data).toBe(value)
+  }
+})
+
+it('失败响应不进缓存，重试可重新发起，参数隔离', async () => {
+  const path = '/public/models'
+  const read = (brand: number) => unifiedApi.get(path, { params: { brand_id: brand } })
+  const failed = read(1)
+  await flushPromises()
+  const entry = pending.get(path)
+  if (!entry) throw new Error('请求没有发出')
+  entry.resolve({ config: entry.config, data: { success: false }, headers: {}, status: 200, statusText: 'OK' })
+  expect((await failed).success).toBe(false)
+  for (const brand of [1, 2]) {
+    const request = read(brand)
+    await flushPromises()
+    succeed(path, brand)
+    expect((await request).data).toBe(brand)
+  }
+  expect((await read(1)).data).toBe(1)
+  expect(instance.defaults.adapter).toHaveBeenCalledTimes(3)
+})
+
+it('最后一位调用方取消后终止传输，下一次读取重新请求', async () => {
+  const path = '/public/shop/config'
+  const controller = new AbortController()
+  const aborted = expect(unifiedApi.get(path, { signal: controller.signal })).rejects.toMatchObject({ code: 'ERR_CANCELED' })
+  await flushPromises()
+  const old = pending.get(path)
+  if (!old) throw new Error('请求没有发出')
+  controller.abort()
+  expect(old.config.signal?.aborted).toBe(true)
+  old.reject(new CanceledError('canceled', old.config))
+  await aborted
+  const request = unifiedApi.get(path)
+  await flushPromises()
+  succeed(path, 2)
+  expect((await request).data).toBe(2)
+  expect(useLoadingStore().activeOperationCount).toBe(0)
 })

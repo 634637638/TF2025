@@ -1,6 +1,7 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { ElButton } from 'element-plus'
 import { expect, it, vi } from 'vitest'
+import SmartProductDetail from '@/views/H5-mobile/page/SmartProductDetail.vue'
 import ProductDetail from '@/views/H5-mobile/page/ProductDetail.vue'
 
 const mocks = vi.hoisted(() => ({ detail: vi.fn(), copy: vi.fn(), downloadImage: vi.fn(), success: vi.fn() }))
@@ -21,7 +22,7 @@ vi.mock('@/composables/useNotification', () => ({
   useNotification: () => ({ success: mocks.success, error: vi.fn(), warning: vi.fn() })
 }))
 vi.mock('vue-router', () => ({
-  useRoute: () => ({ params: {} }),
+  useRoute: () => ({ params: { id: '16532' }, query: {} }),
   useRouter: () => ({})
 }))
 
@@ -112,6 +113,23 @@ it('二手机销售价旁提供保存和复制，按顺序下载原图并提示�
       [16532, 12, '商品-16532-图片-02.jpeg']
     ])
     expect(mocks.success).toHaveBeenCalledWith('已发起 2 张图片下载', { customClass: 'tf-message--single-line' })
+  } finally {
+    wrapper.unmount()
+  }
+})
+
+it('智能详情判定商品类型后直接展示返回的数据，只读取一次', async () => {
+  mocks.detail.mockClear().mockResolvedValue({ id: 16532, is_new: 0, images: [], sale_price: 1234 })
+  const wrapper = mount(SmartProductDetail, {
+    global: {
+      components: { ElButton },
+      stubs: { Swiper: true, MobileDialog: true, DataEmptyState: true, IconRenderer: true }
+    }
+  })
+  try {
+    await flushPromises()
+    expect(wrapper.findComponent(ProductDetail).exists()).toBe(true)
+    expect(mocks.detail).toHaveBeenCalledTimes(1)
   } finally {
     wrapper.unmount()
   }

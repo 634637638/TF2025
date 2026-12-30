@@ -17,7 +17,7 @@
 - [客户搜索与姓名保护](customer-search-standard.md)
 - [前端规范豁免登记](standards-exemptions.md)
 - [报价页联系方式](price-contact-standard.md)
-- [数据实时刷新](data-freshness-standard.md)
+- [数据实时刷新](data-freshness-standard.md) — 批发报价与销售报价实时读取，普通页面返回复用及写入后失效
 - [对话框与手机媒体预览](dialog-standards.md) — 复用专用详情或公共 RecordDetailDialog，短字段两列、长字段整行
 - [空状态](empty-state-standard.md)
 - [全局加载](global-loading-standard.md) — 区块默认全宽，区域覆盖层铺满当前宽高，手机提示文字统一单行省略

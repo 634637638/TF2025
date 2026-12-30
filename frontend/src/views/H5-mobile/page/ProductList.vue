@@ -270,6 +270,7 @@
 </template>
 
 <script setup lang="ts">
+import { DEFAULT_CACHE_TTL } from '@/composables/usePageCache'
 import { ref, computed, onActivated, onDeactivated, onMounted, onUnmounted, watch } from 'vue'
 import { isNavigationFailure, NavigationFailureType, useRouter, useRoute } from 'vue-router'
 
@@ -316,7 +317,7 @@ const reloadSequence = ref(0) // 用于终止旧的分批加载流程
 const config = ref<ShopConfig | null>(null) // 商城配置
 
 // 购物车功能
-const { cartCount: _cartCount, getCartId: _getCartId, addCartItem, refreshCart } = useCart()
+const { addCartItem } = useCart()
 const addingToCart = ref<string | null>(null)
 
 const scrollToTop = () => {
@@ -682,9 +683,9 @@ const handleCartClick = async (product: ProductListItem) => {
         const availablePhone = phones.find(p => p.status === 'in_stock')
 
         if (availablePhone) {
-          await addCartItem(availablePhone.id, 1)
-          await refreshCart()
-          globalNotifications.success('已加入购物车')
+          const result = await addCartItem(availablePhone.id, 1)
+          if (result.success) globalNotifications.success('已加入购物车')
+          else globalNotifications.error(result.message || '加入购物车失败')
         } else {
           globalNotifications.warning('该商品暂无库存')
         }
@@ -705,9 +706,9 @@ const handleCartClick = async (product: ProductListItem) => {
   if (!phoneId) return
   addingToCart.value = getProductKey(product)
   try {
-    await addCartItem(phoneId, 1)
-    await refreshCart()
-    globalNotifications.success('已加入购物车')
+    const result = await addCartItem(phoneId, 1)
+    if (result.success) globalNotifications.success('已加入购物车')
+    else globalNotifications.error(result.message || '加入购物车失败')
   } catch (error) {
     logger.error('加入购物车失败:', error)
     globalNotifications.error('加入购物车失败')
@@ -730,7 +731,9 @@ const goDetail = (product: ProductListItem) => {
   }
 }
 
+let loadedAt = 0
 const reloadProductsByRoute = async () => {
+  loadedAt = Date.now()
   const sequence = ++reloadSequence.value
   products.value = []
   currentPage.value = 1
@@ -743,7 +746,6 @@ const reloadProductsByRoute = async () => {
 
 onMounted(() => {
   void loadConfig()
-  void refreshCart()
   void loadBrands()
   void loadSearchOptions()
 })
@@ -766,7 +768,11 @@ onUnmounted(() => {
 
 let displayedListPath: string | undefined
 watch(() => route.name === 'MobileProducts' ? route.fullPath : undefined, fullPath => {
-  if (!fullPath || fullPath === displayedListPath) return
+  if (!fullPath) return
+  if (fullPath === displayedListPath) {
+    if (loading.value || (!productsFailed.value && Date.now() - loadedAt < DEFAULT_CACHE_TTL.DYNAMIC)) return
+    void loadConfig()
+  }
 
   displayedListPath = fullPath
   draftFilters.value = { ...filters.value }

@@ -1,3 +1,4 @@
+import { onBeforeUnmount, onMounted } from 'vue'
 import { TIME_FORMATS, TimeUtil } from '@/utils/time'
 
 export interface PublicPriceContact {
@@ -40,4 +41,41 @@ export const formatPublicPriceWatermark = (template: string | undefined, contact
   return includeTime
     ? `${withoutLegacyTime} ${TimeUtil.nowFormatted(TIME_FORMATS.DATETIME)}`.trim()
     : withoutLegacyTime
+}
+
+/** 批发报价、销售报价均为实时数据。返回前台或浏览器恢复页面时只刷新一次。 */
+export function usePublicPriceRefresh(loadPrices: () => Promise<unknown>, loadSettings: (force: boolean) => Promise<unknown>) {
+  let suspended = false
+  const refresh = (forceSettings: boolean) => {
+    void Promise.allSettled([loadSettings(forceSettings), loadPrices()])
+  }
+  const suspend = () => { suspended = true }
+  const resume = () => {
+    if (!suspended || document.visibilityState === 'hidden') return
+    suspended = false
+    refresh(true)
+  }
+  const visibilityChanged = () => {
+    if (document.visibilityState === 'hidden') suspend()
+    else resume()
+  }
+  const settingsChanged = (event: StorageEvent) => {
+    if (event.key === 'tf2025:site-settings-version' && event.newValue && !suspended) void loadSettings(true)
+  }
+
+  onMounted(() => {
+    suspended = document.visibilityState === 'hidden'
+    document.addEventListener('visibilitychange', visibilityChanged)
+    window.addEventListener('pagehide', suspend)
+    window.addEventListener('pageshow', resume)
+    window.addEventListener('storage', settingsChanged)
+    // Pinia 可复用应用刚启动时的站点设置，报价始终重新取数。
+    refresh(false)
+  })
+  onBeforeUnmount(() => {
+    document.removeEventListener('visibilitychange', visibilityChanged)
+    window.removeEventListener('pagehide', suspend)
+    window.removeEventListener('pageshow', resume)
+    window.removeEventListener('storage', settingsChanged)
+  })
 }

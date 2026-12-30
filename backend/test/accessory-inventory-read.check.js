@@ -183,6 +183,34 @@ test('适配型号检索支持旧单型号、多型号、通用及字面通配�
   assert.equal(injection.pagination.total, 0)
 })
 
+test('供应商按授权店批次来源匹配，换供、划拨及重复流水不丢商品或放大库存，旧库存可按档案查询', async t => {
+  const { db, service } = fixture(t)
+  db.exec(`ALTER TABLE accessory_stock_in ADD COLUMN supplier_id INTEGER;
+    CREATE TABLE accessory_inventory_events (accessory_id INTEGER, store_id INTEGER, stock_in_id INTEGER);
+    UPDATE accessories SET supplier_id = 40 WHERE id IN (2,7);
+    INSERT INTO accessory_stock_in (id, accessory_id, store_id, status, supplier_id) VALUES
+      (11,2,1,'completed',41), (12,2,2,'completed',42), (13,2,1,'cancelled',40),
+      (14,2,1,'completed',43), (15,3,1,'completed',41), (16,6,1,'completed',41);
+    INSERT INTO accessory_inventory_events VALUES
+      (2,1,11),(2,1,11),(2,2,12),(2,1,13),(2,1,14),(2,2,14),(3,1,15),(6,1,16);`)
+  const read = async (supplier_id, params = {}, user = actor) => {
+    const result = await service.getAccessories({ mode: 'inventory', supplier_id, ...params }, user)
+    assert.equal(result.success, true)
+    return result.data
+  }
+  const both = { id: 7, store_ids: [1, 2] }
+  const first = await read(41, { page_size: 1 })
+  assert.equal(first.pagination.total, 2)
+  assert.deepEqual(first.data.map(row => row.id), [3])
+  assert.deepEqual((await read(41, { page_size: 1, page: 2 })).data.map(row => [row.id, row.total_stock, row.total_out]), [[2, 2, 2]])
+  assert.deepEqual((await read(40)).data.map(row => row.id), [7])
+  assert.equal((await read(42)).pagination.total, 0)
+  assert.equal((await read(41, { store_id: 2 }, both)).pagination.total, 0)
+  assert.deepEqual((await read(43, { store_id: 2 }, both)).data.map(row => [row.id, row.total_stock]), [[2, 30]])
+  assert.deepEqual((await read(43, {}, both)).data.map(row => [row.id, row.total_stock]), [[2, 32]])
+  assert.deepEqual((await read(41, { status: 0 })).data.map(row => row.id), [6])
+})
+
 test('库存与模板均可按启用、停用或全部状态筛选，品牌子商品继承模板状态', async t => {
   const { repository, connection } = fixture(t)
   for (const [mode, active, disabled] of [['inventory', 2, 6], ['templates', 1, 5]]) {

@@ -355,12 +355,13 @@ const route = useRoute()
 
 interface Props {
   productId?: number
+  initialProduct?: ProductDetail
 }
 
 const props = defineProps<Props>()
 
 // 购物车功能
-const { addCartItem, refreshCart } = useCart()
+const { addCartItem } = useCart()
 
 // 获取图片 URL - 使用统一的图片URL处理函数
 const getImageUrl = (imageUrl: string): string => {
@@ -722,7 +723,7 @@ const loadProduct = async (id = resolvedProductId.value) => {
 
   loading.value = true
   try {
-    const response = await getProductDetail(id)
+    const response = props.initialProduct && props.productId === id ? { ...props.initialProduct } : await getProductDetail(id)
     if (sequence !== loadSequence.value) {
       return
     }
@@ -868,7 +869,6 @@ const executeAddToCart = async (phoneId: number) => {
     const result = await addCartItem(phoneId)
     if (result.success) {
       globalNotifications.success('已加入购物车')
-      await refreshCart()
     } else {
       globalNotifications.error(result.message || '加入购物车失败')
     }
@@ -933,7 +933,6 @@ watch(resolvedProductId, (newId, oldId) => {
 
 onMounted(() => {
   void loadConfig()
-  void refreshCart()
 })
 </script>
 

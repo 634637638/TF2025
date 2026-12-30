@@ -274,7 +274,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, onUnmounted, onActivated, nextTick, type Component } from 'vue'
+import { ref, computed, onMounted, onActivated, nextTick, type Component } from 'vue'
 import { useRouter } from 'vue-router'
 import { Swiper, SwiperSlide } from 'swiper/vue'
 import type { Swiper as SwiperInstance } from 'swiper'
@@ -283,6 +283,7 @@ import { Autoplay, Pagination } from 'swiper/modules'
 
 import 'swiper/css'
 import 'swiper/css/pagination'
+import { DEFAULT_CACHE_TTL } from '@/composables/usePageCache'
 import { getPublicConfig, getActiveBanners } from '@/api/shop-public'
 import { getActiveHomeSections } from '@/api/home-sections'
 import { useCart, useLoadingState } from '@/composables'
@@ -313,11 +314,8 @@ const TypedSwiper: Component = Swiper
 
 const router = useRouter()
 
-// 滚动监听器（在 setup 顶层定义，避免 onUnmounted 警告）
-let scrollHandler: (() => void) | null = null
-
 // 购物车功能
-const { cartCount: _cartCount, getCartId: _getCartId, addCartItem, refreshCart } = useCart()
+const { addCartItem } = useCart()
 const addingToCart = ref<number | null>(null)
 
 // 获取图片 URL
@@ -449,7 +447,9 @@ const loadBanners = async () => {
 }
 
 // 获取首页推荐区域
+let loadedAt = 0
 const loadHomeSections = async () => {
+  loadedAt = Date.now()
   loading.value = true
   homeSectionsFailed.value = false
   try {
@@ -486,9 +486,9 @@ const handleCartClick = async (product: HomeSectionProduct) => {
         const availablePhone = phones.find(p => p.status === 'in_stock')
 
         if (availablePhone) {
-          await addCartItem(availablePhone.id, 1)
-          await refreshCart()
-          globalNotifications.success('已加入购物车')
+          const result = await addCartItem(availablePhone.id, 1)
+          if (result.success) globalNotifications.success('已加入购物车')
+          else globalNotifications.error(result.message || '加入购物车失败')
         } else {
           globalNotifications.warning('该商品暂无库存')
         }
@@ -507,9 +507,9 @@ const handleCartClick = async (product: HomeSectionProduct) => {
   // 二手机直接加入购物车
   addingToCart.value = product.phone_id
   try {
-    await addCartItem(product.phone_id, 1)
-    await refreshCart()
-    globalNotifications.success('已加入购物车')
+    const result = await addCartItem(product.phone_id, 1)
+    if (result.success) globalNotifications.success('已加入购物车')
+    else globalNotifications.error(result.message || '加入购物车失败')
   } catch (error) {
     logger.error('加入购物车失败:', error)
     globalNotifications.error('加入购物车失败')
@@ -703,19 +703,15 @@ onMounted(async () => {
   loadConfig()
   loadBanners()
   await loadHomeSections()
-  await refreshCart()
-})
-
-onUnmounted(() => {
-  // 清理滚动监听
-  if (scrollHandler) {
-    window.removeEventListener('scroll', scrollHandler)
-    scrollHandler = null
-  }
 })
 
 // 当从详情页返回时恢复滚动位置
 onActivated(async () => {
+  if (!loading.value && (homeSectionsFailed.value || Date.now() - loadedAt >= DEFAULT_CACHE_TTL.DYNAMIC)) {
+    void loadConfig()
+    void loadBanners()
+    void loadHomeSections()
+  }
   const scrollKey = `${SCROLL_POSITION_PREFIX}/m`
   const savedScrollY = storage.get<string>(scrollKey, 'session')
 

@@ -489,7 +489,8 @@ import { logger } from '@/utils/logger'
 import { loadHtml2Canvas } from '@/utils/html2canvas'
 import { useImageGallery } from '@/composables/useImageGallery'
 import { useSiteSettingsStore } from '@/stores/siteSettings'
-import { parsePublicPriceContacts, getDefaultPublicPriceContact, formatPublicPriceWatermark } from '@/utils/publicPriceSettings'
+import { useLatestRequest } from '@/composables/useLatestRequest'
+import { usePublicPriceRefresh, parsePublicPriceContacts, getDefaultPublicPriceContact, formatPublicPriceWatermark } from '@/utils/publicPriceSettings'
 import { getRequestErrorStatus } from '@/utils/api-response'
 import { useNotification } from '@/composables/useNotification'
 import '@/styles/admin-layout.css'
@@ -580,7 +581,10 @@ const showInventoryResult = ref(false)
 const selectedProductIsUsed = ref(false)
 const selectedProductPurchaseCost = ref<number | null>(null)
 let inventoryTokenExpiryTimer: ReturnType<typeof setTimeout> | null = null
-let activePriceRequestId = 0
+const priceRequests = useLatestRequest()
+const usedRequests = useLatestRequest()
+let submittedKeyword = ''
+let usedKeyword = ''
 const selectedProduct = ref<{
   brand_id?: number
   model_id?: number
@@ -639,9 +643,13 @@ const toggleInStockFilter = () => {
 
 const loadUsedPhoneModels = async (keyword = '') => {
   if (!passwordVerified.value || !inventoryQueryToken.value) return
+  const request = usedRequests.nextRequest()
+  usedKeyword = keyword
+  usedPhoneModels.value = []
   usedModelsLoading.value = true
   try {
-    const response = await getInventoryUsedModels(inventoryQueryToken.value, keyword)
+    const response = await getInventoryUsedModels(inventoryQueryToken.value, keyword, request.signal)
+    if (!request.isLatest()) return
     if (response.success) {
       usedPhoneModels.value = (Array.isArray(response.data) ? response.data : []).map((model: UsedPhoneModel) => ({
         ...model,
@@ -652,7 +660,7 @@ const loadUsedPhoneModels = async (keyword = '') => {
       globalNotifications.error(response.message || '二手机库存加载失败')
     }
   } catch (error: unknown) {
-    usedPhoneModels.value = []
+    if (!request.isLatest() || usedRequests.isCanceledError(error)) return
     const status = getRequestErrorStatus(error) || Number((error as { status?: number })?.status || 0)
     if (status === 401) {
       resetInventoryAccess(true)
@@ -661,7 +669,7 @@ const loadUsedPhoneModels = async (keyword = '') => {
       globalNotifications.error('二手机库存加载失败，请稍后重试')
     }
   } finally {
-    usedModelsLoading.value = false
+    if (request.isLatest()) usedModelsLoading.value = false
   }
 }
 
@@ -669,7 +677,9 @@ const toggleUsedPhonesFilter = async () => {
   if (!passwordVerified.value) return
   if (showUsedPhonesOnly.value) {
     showUsedPhonesOnly.value = false
-    applyInventoryFilter()
+    usedRequests.cancelLatest()
+    usedModelsLoading.value = false
+    await loadPrices(submittedKeyword)
     return
   }
 
@@ -685,32 +695,40 @@ const getProductRowKey = (row: PriceQueryRow) => (
     .join(':')
 )
 
-// 加载所有数据
-const loadAllData = async () => {
-  const requestId = ++activePriceRequestId
+// 全量和搜索共用请求序列，旧响应不能覆盖当前筛选或恢复旧价。
+const loadPrices = async (keyword = '', notifyNoResults = false): Promise<boolean | null> => {
+  const request = priceRequests.nextRequest()
+  if (keyword !== submittedKeyword) submittedKeyword = ''
+  allResults.value = []
+  applyInventoryFilter()
   loading.value = true
   try {
-    const res = await getAllPrices()
-    if (requestId !== activePriceRequestId) return
-    if (res.success) {
-      allResults.value = normalizePriceRows(res.data)
-      applyInventoryFilter()
-      hasSearched.value = true
-    } else {
-      allResults.value = []
-      applyInventoryFilter()
-      hasSearched.value = true
+    const res = keyword
+      ? await searchPrices(keyword, request.signal)
+      : await getAllPrices({ signal: request.signal })
+    if (!request.isLatest()) return null
+    if (!res.success) {
       globalNotifications.error(res.message || '报价数据加载失败')
+      return null
     }
-  } catch (error) {
-    if (requestId !== activePriceRequestId) return
-    logger.error('加载数据失败', error)
-    allResults.value = []
+    allResults.value = normalizePriceRows(res.data)
     applyInventoryFilter()
-    hasSearched.value = true
+    if (allResults.value.length) submittedKeyword = keyword
+    if (keyword && !searchResults.value.length) {
+      if (notifyNoResults) globalNotifications.warning({ message: '未检索到相关数据', duration: 2000, offset: 60 })
+      return false
+    }
+    return true
+  } catch (error) {
+    if (!request.isLatest() || priceRequests.isCanceledError(error)) return null
+    logger.error('报价数据加载失败', error)
     globalNotifications.error('报价数据加载失败，请稍后重试')
+    return null
   } finally {
-    if (requestId === activePriceRequestId) loading.value = false
+    if (request.isLatest()) {
+      hasSearched.value = true
+      loading.value = false
+    }
   }
 }
 
@@ -723,18 +741,23 @@ const handleSearchInput = async () => {
     const keyword = searchKeyword.value.trim()
 
     if (!keyword || passwordVerified.value) {
-      await handleSearch()
+      if (keyword.length === 1) {
+        globalNotifications.warning('搜索关键词至少需要 2 个字符')
+        return
+      }
+      if (showUsedPhonesOnly.value) await loadUsedPhoneModels(keyword)
+      else await loadPrices(keyword, true)
       return
     }
 
     // 普通关键词优先搜索，避免每次查询都消耗密码验证限流额度。
-    const searchResult = keyword.length >= 2 ? await handleSearch(false) : false
+    const searchResult = keyword.length >= 2 ? await loadPrices(keyword) : false
     if (searchResult !== false) return
 
     const verified = await verifyInventoryPassword(keyword)
     if (verified) {
       searchKeyword.value = ''
-      await loadAllData()
+      await loadPrices()
       return
     }
 
@@ -750,76 +773,15 @@ const handleSearchInput = async () => {
   }
 }
 
-// 搜索
-const handleSearch = async (notifyNoResults = true): Promise<boolean | null> => {
-  const keyword = searchKeyword.value.trim()
-  if (showUsedPhonesOnly.value) {
-    if (keyword.length === 1) {
-      if (notifyNoResults) globalNotifications.warning('搜索关键词至少需要 2 个字符')
-      return false
-    }
-    await loadUsedPhoneModels(keyword)
-    return usedPhoneModels.value.length > 0
-  }
-  if (!keyword) {
-    // 如果搜索为空，加载所有数据
-    await loadAllData()
-    return true
-  }
-
-  if (keyword.length < 2) {
-    if (notifyNoResults) globalNotifications.warning('搜索关键词至少需要 2 个字符')
-    return false
-  }
-
-  const requestId = ++activePriceRequestId
-  loading.value = true
-  try {
-    const res = await searchPrices(keyword)
-    if (requestId !== activePriceRequestId) return null
-    if (res.success) {
-      // 后端已经按 show_price 过滤，前端直接使用返回的数据
-      allResults.value = normalizePriceRows(res.data)
-      applyInventoryFilter()
-      hasSearched.value = true
-
-      // 如果没有搜索结果，显示友好提示（和正常搜索行为一致）
-      if (searchResults.value.length === 0) {
-        if (notifyNoResults) {
-          globalNotifications.warning({
-            message: '未检索到相关数据',
-            duration: 2000,
-            offset: 60
-          })
-        }
-        return false
-      }
-      return true
-    } else {
-      allResults.value = []
-      applyInventoryFilter()
-      hasSearched.value = true
-      globalNotifications.error(res.message || '搜索失败')
-      return null
-    }
-  } catch (error) {
-    if (requestId !== activePriceRequestId) return null
-    logger.error('搜索失败', error)
-    allResults.value = []
-    applyInventoryFilter()
-    hasSearched.value = true
-    globalNotifications.error('搜索失败，请稍后重试')
-    return null
-  } finally {
-    if (requestId === activePriceRequestId) loading.value = false
-  }
-}
-
 const resetInventoryAccess = (showExpiredMessage = false) => {
   if (inventoryTokenExpiryTimer) {
     clearTimeout(inventoryTokenExpiryTimer)
     inventoryTokenExpiryTimer = null
   }
+  usedRequests.cancelLatest()
+  usedModelsLoading.value = false
+  usedKeyword = ''
+  const wasViewingUsed = showUsedPhonesOnly.value
   passwordVerified.value = false
   verifiedUserName.value = ''
   inventoryQueryToken.value = ''
@@ -827,7 +789,8 @@ const resetInventoryAccess = (showExpiredMessage = false) => {
   showUsedPhonesOnly.value = false
   usedPhoneModels.value = []
   showInventoryResult.value = false
-  applyInventoryFilter()
+  if (wasViewingUsed) void loadPrices(submittedKeyword)
+  else applyInventoryFilter()
   if (showExpiredMessage) globalNotifications.info('在库查询验证已失效，请重新验证')
 }
 
@@ -882,7 +845,7 @@ const handleClear = () => {
   if (showUsedPhonesOnly.value) {
     void loadUsedPhoneModels()
   } else {
-    void loadAllData()
+    void loadPrices()
   }
 }
 
@@ -1041,22 +1004,13 @@ const showInventoryResultDialog = (row: PriceQueryRow) => {
 
 const handleInventoryAuthorizationExpired = () => resetInventoryAccess(true)
 
-const refreshPublicPriceSettings = () => {
-  // 公开页面可能在后台设置页保存后才打开，不能依赖应用启动时的设置快照。
-  return siteSettingsStore.loadSiteSettings(true)
-}
-
-const handlePublicPriceVisibility = () => {
-  if (document.visibilityState === 'visible') {
-    void refreshPublicPriceSettings()
-  }
-}
-
-const handlePublicPriceSettingsStorage = (event: StorageEvent) => {
-  if (event.key === 'tf2025:site-settings-version' && event.newValue) {
-    void refreshPublicPriceSettings()
-  }
-}
+// 仅复用已查到报价的检索条件，绝不自动提交输入框草稿或重放库存密码验证。
+usePublicPriceRefresh(
+  () => showUsedPhonesOnly.value
+    ? loadUsedPhoneModels(usedKeyword)
+    : loadPrices(submittedKeyword),
+  siteSettingsStore.loadSiteSettings
+)
 
 const preventRubberBand = (event: TouchEvent) => {
   const touch = event.touches[0] || event.changedTouches[0]
@@ -1069,24 +1023,16 @@ const preventRubberBand = (event: TouchEvent) => {
   }
 }
 
-onMounted(async () => {
-  // 站点设置不可用时不能阻塞报价数据首屏加载。
-  await Promise.allSettled([refreshPublicPriceSettings(), loadAllData()])
-
+onMounted(() => {
   document.addEventListener('touchstart', preventRubberBand, { passive: false })
   document.addEventListener('touchmove', preventRubberBand, { passive: false })
-  document.addEventListener('visibilitychange', handlePublicPriceVisibility)
-  window.addEventListener('storage', handlePublicPriceSettingsStorage)
 })
 
 onBeforeUnmount(() => {
-  activePriceRequestId += 1
   if (inventoryTokenExpiryTimer) clearTimeout(inventoryTokenExpiryTimer)
   inventoryTokenExpiryTimer = null
   document.removeEventListener('touchstart', preventRubberBand)
   document.removeEventListener('touchmove', preventRubberBand)
-  document.removeEventListener('visibilitychange', handlePublicPriceVisibility)
-  window.removeEventListener('storage', handlePublicPriceSettingsStorage)
 })
 const { doubleTapOptions: detailTapOptions, handleRowDoubleClick: detailDoubleClick } = useMobileTableDetail<PriceQueryRow>({
   enabled: () => passwordVerified.value,

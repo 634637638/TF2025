@@ -29,6 +29,17 @@ const DEFAULT_WRITE_TIMEOUT = 120000
 const TRANSIENT_READ_RETRY_LIMIT = 2
 const TRANSIENT_READ_RETRY_BASE_DELAY = 350
 
+// 只有公开配置和分类字典默认复用。其他可缓存的匿名读取须由业务显式指定有效期。
+const publicReadPaths = new Set([
+  '/public/shop/config', '/public/shop/banners',
+  '/public/brands', '/public/models', '/public/colors', '/public/memories'
+])
+const defaultReadTTL = 3000
+
+// 兼容不支持 structuredClone 的旧版移动浏览器，仅用于默认 JSON 响应。
+const copyReadResult = (data: unknown): unknown =>
+  typeof structuredClone === 'function' ? structuredClone(data) : JSON.parse(JSON.stringify(data))
+
 const API_CONFIG = {
   baseURL: import.meta.env.VITE_API_BASE_URL || '/api',
   timeout: DEFAULT_WRITE_TIMEOUT,
@@ -94,11 +105,23 @@ export interface RequestConfig extends AxiosRequestConfig {
     method?: string
     cacheGeneration?: number
   }
-  cachedResponse?: unknown
   transientRetryCount?: number
 }
 
-type InternalRequestConfig = InternalAxiosRequestConfig & RequestConfig
+interface ReadConfig extends RequestConfig {
+  readCacheKey?: string
+  readGeneration?: number
+}
+
+interface PendingRead {
+  promise: Promise<unknown>
+  session: string | null
+  controller: AbortController
+  cacheKey?: string
+  subscribers: number
+}
+
+type InternalRequestConfig = InternalAxiosRequestConfig & ReadConfig
 
 // API响应接口 - 使用全局类型定义
 // 第三方/旧接口响应结构在运行时动态变化；以 JSON.parse 的运行时结果作为单一动态边界。
@@ -118,6 +141,7 @@ class UnifiedApiManager {
   private instance: AxiosInstance
   private cache = new Map<string, { data: unknown, timestamp: number, ttl: number }>()
   private cacheGeneration = 0
+  private pendingReads = new Map<string, PendingRead>()
   private refreshPromise: Promise<boolean> | null = null
   private sessionRefreshes = new Set<Promise<unknown>>()
   private signingOut = false
@@ -197,16 +221,7 @@ class UnifiedApiManager {
       startTime: Date.now(),
       url: config.url,
       method: config.method?.toUpperCase(),
-      cacheGeneration: this.cacheGeneration
-    }
-
-    // 缓存检查（仅对GET请求）
-    if (config.method?.toLowerCase() === 'get' && requestConfig.useCache !== false) {
-      const cacheKey = this.generateCacheKey(config)
-      const cached = this.cache.get(cacheKey)
-      if (cached && Date.now() - cached.timestamp < cached.ttl) {
-        config.cachedResponse = cached.data
-      }
+      cacheGeneration: requestConfig.readGeneration ?? this.cacheGeneration
     }
 
     // 显示加载状态
@@ -230,27 +245,13 @@ class UnifiedApiManager {
    * 处理响应
    */
   private handleResponse(response: AxiosResponse): AxiosResponse {
-    const requestConfig = response.config as RequestConfig
+    const requestConfig = response.config as ReadConfig
     const metadata = requestConfig.metadata || {
       requestId: 'unknown',
       startTime: Date.now(),
       url: requestConfig.url,
       method: requestConfig.method?.toUpperCase(),
-      cacheGeneration: this.cacheGeneration
-    }
-
-    const noStore = /(?:^|,)\s*(?:no-store|private)(?:\s|,|$)/i.test(String(response.headers?.['cache-control'] || ''))
-    if (noStore) {
-      delete requestConfig.cachedResponse
-      this.cache.delete(this.generateCacheKey(requestConfig))
-    }
-
-    // 公开响应缓存不得覆盖服务端明确禁止存储的响应。
-    if (requestConfig.cachedResponse) {
-      if (requestConfig.showLoading) {
-        this.hideLoading(requestConfig)
-      }
-      return requestConfig.cachedResponse as AxiosResponse
+      cacheGeneration: requestConfig.readGeneration ?? this.cacheGeneration
     }
 
     // 计算请求耗时
@@ -269,20 +270,22 @@ class UnifiedApiManager {
       }
     }
 
-    // 只缓存当前代次的GET响应，避免写操作前发出的慢请求回填旧数据。
-    if (
-      method === 'get' &&
-      !noStore &&
-      requestConfig.useCache !== false &&
-      metadata?.cacheGeneration === this.cacheGeneration
-    ) {
-      const cacheKey = this.generateCacheKey(requestConfig)
-      const ttl = requestConfig.cacheTTL || 3000 // 3秒默认缓存 - 平衡性能与实时性
-      this.cache.set(cacheKey, {
-        data: response.data,
-        timestamp: Date.now(),
-        ttl
-      })
+    // 写入前发出的慢请求不能回填，服务端的缓存指令优先于业务指定的有效期。
+    const key = requestConfig.readCacheKey
+    if (method === 'get' && key && metadata?.cacheGeneration === this.cacheGeneration) {
+      const control = String(response.headers?.['cache-control'] ?? response.headers?.['Cache-Control'] ?? '')
+      const maxAge = control.match(/(?:^|,)\s*max-age\s*=\s*"?(\d+)/i)
+      const ttl = Math.min(requestConfig.cacheTTL ?? defaultReadTTL, maxAge ? Number(maxAge[1]) * 1000 : Infinity)
+      if (requestConfig.useCache !== false && response.status === 200 && response.data?.success === true &&
+          ttl > 0 && !/(?:^|,)\s*(?:private|no-store|no-cache)\b/i.test(control)) {
+        if (this.cache.size >= 100) {
+          const oldest = this.cache.keys().next().value
+          if (oldest !== undefined) this.cache.delete(oldest)
+        }
+        this.cache.set(key, { data: copyReadResult(response.data), timestamp: Date.now(), ttl })
+      } else {
+        this.cache.delete(key)
+      }
     }
 
     // 性能监控
@@ -1235,12 +1238,31 @@ class UnifiedApiManager {
     return `req_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`
   }
 
-  /**
-   * 生成缓存键
-   */
-  private generateCacheKey(config: RequestConfig): string {
-    const { method, url, params, data } = config
-    return `${method?.toUpperCase() || 'GET'}:${url}:${JSON.stringify(params || {})}:${JSON.stringify(data || {})}`
+  // 批发报价、销售报价每次独立实时读取。鉴权、下载及自定义 Axios 行为也不参与合并。
+  private canShareRead(url: string, path: string, config: RequestConfig): boolean {
+    if (!/^\/(?!\/)/.test(url) || /^(?:\/public)?\/(?:price|price-list|auth|screen-lock|permissions)(?:\/|$)/.test(path)) return false
+    return Object.keys(config).every(key => [
+      'params', 'signal', 'showLoading', 'loadingText', 'showError', 'reportError', 'useCache', 'cacheTTL', 'timeout'
+    ].includes(key))
+  }
+
+  /** 合并网络请求，保留每个调用方自己的取消语义。最后一位取消时才中止 Axios。 */
+  private subscribeRead<T>(read: PendingRead, signal?: RequestConfig['signal']): Promise<T> {
+    read.subscribers++
+    return new Promise<T>((resolve, reject) => {
+      const cancel = () => {
+        if (--read.subscribers === 0) read.controller.abort()
+        reject(new axios.CanceledError('canceled'))
+      }
+      signal?.addEventListener?.('abort', cancel, { once: true })
+      read.promise.then(data => {
+        signal?.removeEventListener?.('abort', cancel)
+        if (!signal?.aborted) resolve((read.subscribers > 1 ? copyReadResult(data) : data) as T)
+      }, error => {
+        signal?.removeEventListener?.('abort', cancel)
+        reject(error)
+      })
+    })
   }
 
   private isMutationMethod(method?: string): boolean {
@@ -1249,6 +1271,7 @@ class UnifiedApiManager {
 
   private invalidateReadCache(scope?: CacheScope | CacheScope[]): void {
     this.cacheGeneration += 1
+    this.pendingReads.clear()
 
     if (!scope) {
       this.cache.clear()
@@ -1280,20 +1303,21 @@ class UnifiedApiManager {
     const path = this.normalizeUrlPath(url)
     const [moduleName] = path.split('/').filter(Boolean)
     if (!moduleName) return undefined
+    if (path.startsWith('/public/cart/')) return ['/public/cart']
     if (path === '/query/film-services/checkout') {
       return ['/sales', '/accessories', '/customers', '/dashboard', '/analytics', '/salary', '/query']
     }
 
     const scopeDependencies: Record<string, string[]> = {
       attendance: ['/attendance', '/dashboard', '/analytics'],
-      brands: ['/brands', '/accessories/options', '/options/phone-options', '/query/options', '/preorders/options', '/repairs/options', '/public/brands', '/public/price/brands'],
+      brands: ['/brands', '/accessories/options', '/options/phone-options', '/query/options', '/preorders/options', '/repairs/options', '/public/price/brands'],
       customers: ['/customers', '/dashboard', '/analytics'],
       'data-check': ['/data-check', '/phones', '/dashboard', '/analytics', '/query'],
       employees: ['/employees', '/users', '/dashboard', '/analytics'],
       inventory: ['/inventory', '/phones', '/dashboard', '/analytics', '/query'],
       menus: ['/menus'],
       payments: ['/payments', '/dashboard', '/analytics'],
-      phones: ['/phones', '/inventory', '/dashboard', '/analytics', '/query', '/shop', '/public/products'],
+      phones: ['/phones', '/inventory', '/dashboard', '/analytics', '/query', '/shop'],
       'price-list': ['/price-list', '/phones', '/inventory', '/sales', '/query'],
       preorders: ['/preorders', '/phones', '/dashboard', '/analytics'],
       repairs: ['/repairs', '/dashboard', '/analytics'],
@@ -1304,7 +1328,11 @@ class UnifiedApiManager {
       shop: ['/shop', '/home']
     }
 
-    return scopeDependencies[moduleName] || [`/${moduleName}`]
+    const scopes = scopeDependencies[moduleName] || [`/${moduleName}`]
+    if (['phones', 'inventory', 'sales', 'shop', 'brands', 'models', 'colors', 'memories'].includes(moduleName)) {
+      scopes.push('/public/brands', '/public/models', '/public/colors', '/public/memories', '/public/home/sections', '/public/products', '/public/templates')
+    }
+    return scopes
   }
 
   private normalizeUrlPath(url?: string): string {
@@ -1441,7 +1469,52 @@ class UnifiedApiManager {
    * GET请求
    */
   get<T = DynamicResponse, TSummary = Record<string, unknown>>(url: string, config?: RequestConfig): Promise<UnifiedApiResponse<T, TSummary>> {
-    return this.instance.get(url, config)
+    type Result = UnifiedApiResponse<T, TSummary>
+    const options = config ?? {}
+    const path = this.normalizeApiPath(url)
+    if (!this.canShareRead(url, path, options)) return this.instance.get(url, config)
+    if (options.signal?.aborted) return Promise.reject(new axios.CanceledError('canceled'))
+
+    // 使用 Axios 实际序列化的地址，保留分页、重复参数和数组的顺序。
+    const uri = this.instance.getUri({ url, params: options.params })
+    const session = path.startsWith('/public/') ? null : this.getValidToken()
+    const explicitTTL = options.cacheTTL !== undefined && Number.isFinite(options.cacheTTL)
+    const canCache = !session && (publicReadPaths.has(path) || explicitTTL) &&
+      !/^\/(?:public\/)?(?:cart|orders|users|backup|system|payments|salary)(?:\/|$)/.test(path)
+    const ttl = options.cacheTTL ?? defaultReadTTL
+    const bypass = options.useCache === false || ttl <= 0
+    if (canCache && !bypass) {
+      const cached = this.cache.get(uri)
+      if (cached && Date.now() - cached.timestamp < Math.min(ttl, cached.ttl)) {
+        return Promise.resolve(copyReadResult(cached.data) as Result)
+      }
+      this.cache.delete(uri)
+    }
+
+    const key = JSON.stringify([uri, bypass, ttl, options.timeout, options.showLoading ?? true,
+      options.loadingText, options.showError ?? true, options.reportError ?? true])
+    const pending = this.pendingReads.get(key)
+    if (pending && pending.session === session && !pending.controller.signal.aborted) {
+      return this.subscribeRead<Result>(pending, options.signal)
+    }
+
+    // 实时重读也要使此前显式指定 TTL 的慢请求失效，防止晚到的旧响应重新进入缓存。
+    if (bypass && (this.cache.has(uri) || [...this.pendingReads.values()].some(read => read.cacheKey === uri))) {
+      this.invalidateReadCache(uri)
+    }
+    const controller = new AbortController()
+    const requestConfig: ReadConfig = {
+      ...options,
+      signal: controller.signal,
+      readGeneration: this.cacheGeneration,
+      readCacheKey: canCache && !bypass ? uri : undefined
+    }
+    const promise = this.instance.get<unknown, Result>(url, requestConfig).finally(() => {
+      if (this.pendingReads.get(key)?.promise === promise) this.pendingReads.delete(key)
+    })
+    const read = { promise, session, controller, cacheKey: requestConfig.readCacheKey, subscribers: 0 }
+    this.pendingReads.set(key, read)
+    return this.subscribeRead<Result>(read, options.signal)
   }
 
   /**

@@ -246,7 +246,7 @@ import { useMobileTableDetail } from '@/composables/useMobileTableDetail'
 import type { RecordDetailField } from '@/types/component'
 import { applyPriceTableImageStyles, generateRandomWatermarkPositions } from '@/utils/price-table-image'
 import { formatAmount } from '@/utils/format'
-import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
+import { ref, computed } from 'vue'
 import { Download } from '@element-plus/icons-vue'
 import { getAllSalesPrices, searchSalesPrices } from '@/api/price-list'
 import { PublicPriceHeader } from '@/components/base'
@@ -259,7 +259,8 @@ import { logger } from '@/utils/logger'
 import { loadHtml2Canvas } from '@/utils/html2canvas'
 import { useImageGallery } from '@/composables/useImageGallery'
 import { useSiteSettingsStore } from '@/stores/siteSettings'
-import { parsePublicPriceContacts, getDefaultPublicPriceContact, formatPublicPriceWatermark } from '@/utils/publicPriceSettings'
+import { useLatestRequest } from '@/composables/useLatestRequest'
+import { usePublicPriceRefresh, parsePublicPriceContacts, getDefaultPublicPriceContact, formatPublicPriceWatermark } from '@/utils/publicPriceSettings'
 import type { SalesPriceDisplayRow } from '@/types/price-list'
 import { useNotification } from '@/composables/useNotification'
 import '@/styles/admin-layout.css'
@@ -298,52 +299,42 @@ const searchResults = ref<SalesPriceDisplayRow[]>([])
 const hasSearched = ref(false)
 const isGenerating = ref(false)
 
-// 加载所有数据
-const loadAllData = async () => {
+const priceRequests = useLatestRequest()
+let submittedKeyword = ''
+
+const loadPrices = async (keyword: string) => {
+  const request = priceRequests.nextRequest()
+  submittedKeyword = keyword
   loading.value = true
+  searchResults.value = []
   try {
-    const res = await getAllSalesPrices()
-    if (res.success) {
-      const rawData = Array.isArray(res.data) ? res.data : []
-      searchResults.value = rawData
-      hasSearched.value = true
+    const res = keyword
+      ? await searchSalesPrices(keyword, request.signal)
+      : await getAllSalesPrices(request.signal)
+    if (!request.isLatest()) return
+    if (!res.success) {
+      globalNotifications.error(res.message || '销售报价加载失败')
+      return
     }
+    const rows: SalesPriceDisplayRow[] = Array.isArray(res.data) ? res.data : []
+    searchResults.value = keyword ? rows.filter(hasDisplayRetailPrice) : rows
   } catch (error) {
-    logger.error('加载数据失败', error)
+    if (!request.isLatest() || priceRequests.isCanceledError(error)) return
+    logger.error('销售报价加载失败', error)
+    globalNotifications.error('销售报价加载失败，请稍后重试')
   } finally {
-    loading.value = false
+    if (request.isLatest()) {
+      hasSearched.value = true
+      loading.value = false
+    }
   }
 }
 
-// 搜索
-const handleSearch = async () => {
-  const keyword = searchKeyword.value.trim()
-  if (!keyword) {
-    // 如果搜索为空，加载所有数据
-    loadAllData()
-    return
-  }
+const handleSearch = () => loadPrices(searchKeyword.value.trim())
 
-  loading.value = true
-  try {
-    const res = await searchSalesPrices(keyword)
-    if (res.success) {
-      const rawData = Array.isArray(res.data) ? res.data : []
-      searchResults.value = rawData
-        .filter((item: SalesPriceDisplayRow) => hasDisplayRetailPrice(item))
-      hasSearched.value = true
-    }
-  } catch (error) {
-    logger.error('搜索失败', error)
-  } finally {
-    loading.value = false
-  }
-}
-
-// 清空
 const handleClear = () => {
   searchKeyword.value = ''
-  loadAllData()
+  void loadPrices('')
 }
 
 const getDisplayRetailPrice = (row: SalesPriceDisplayRow) => {
@@ -495,33 +486,7 @@ const downloadAsImage = async () => {
   }
 }
 
-const refreshPublicPriceSettings = () => {
-  return siteSettingsStore.loadSiteSettings(true)
-}
-
-const handlePublicPriceVisibility = () => {
-  if (document.visibilityState === 'visible') {
-    void refreshPublicPriceSettings()
-  }
-}
-
-const handlePublicPriceSettingsStorage = (event: StorageEvent) => {
-  if (event.key === 'tf2025:site-settings-version' && event.newValue) {
-    void refreshPublicPriceSettings()
-  }
-}
-
-onMounted(async () => {
-  // 进入公开报价页时强制读取数据库，确保联系人、站点名称和水印使用最新值。
-  await Promise.allSettled([refreshPublicPriceSettings(), loadAllData()])
-  document.addEventListener('visibilitychange', handlePublicPriceVisibility)
-  window.addEventListener('storage', handlePublicPriceSettingsStorage)
-})
-
-onBeforeUnmount(() => {
-  document.removeEventListener('visibilitychange', handlePublicPriceVisibility)
-  window.removeEventListener('storage', handlePublicPriceSettingsStorage)
-})
+usePublicPriceRefresh(() => loadPrices(submittedKeyword), siteSettingsStore.loadSiteSettings)
 
 const { isMobile } = useMobile()
 const { detailRow: priceDetailRow, detailVisible: priceDetailVisible, doubleTapOptions: priceDetailTapOptions, handleRowDoubleClick: priceDetailDoubleClick } = useMobileTableDetail<(typeof searchResults.value)[number]>({

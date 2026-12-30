@@ -280,7 +280,7 @@ import SectionLoading from '@/components/SectionLoading.vue'
 import 'swiper/css'
 import 'swiper/css/pagination'
 import { getPublicConfig, getStockDistribution, getProductDetail, getAggregatedProducts, type ShopConfig } from '@/api/shop-public'
-import type { AggregatedProduct, StockDistribution, StoreStock } from '@/api/shop-public'
+import type { ProductDetail, AggregatedProduct, StockDistribution, StoreStock } from '@/api/shop-public'
 import { useCart } from '@/composables'
 import { formatAmount, formatImageUrl, formatPhone } from '@/utils/format'
 import { storage } from '@/services/storage'
@@ -296,9 +296,10 @@ const SwiperPagination = Pagination
 const SwiperAutoplay = Autoplay
 
 // Swiper 配置
+const props = defineProps<{ initialProduct?: ProductDetail }>()
 const router = useRouter()
 const route = useRoute()
-const { addCartItem, refreshCart } = useCart()
+const { addCartItem } = useCart()
 
 // 数据
 const loading = ref(true)
@@ -439,7 +440,7 @@ const loadProductByTemplateId = async (templateId: number, sequence = loadSequen
   loading.value = true
   try {
     // 直接通过模板 ID 获取模板详情
-    const templateData = await getProductDetail(templateId, { useCache: false })
+    const templateData = props.initialProduct ?? await getProductDetail(templateId, { useCache: false })
     if (sequence !== loadSequence.value) {
       return
     }
@@ -593,7 +594,6 @@ const addToCart = async () => {
     const result = await addCartItem(firstItem.phone_id)
     if (result.success) {
       globalNotifications.success('已加入购物车')
-      await refreshCart()
     } else {
       globalNotifications.error(result.message || '加入购物车失败')
     }

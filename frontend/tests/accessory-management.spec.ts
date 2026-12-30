@@ -54,7 +54,7 @@ const TemplateEditor = {
   emits: ['success'],
   template: '<div class="template-editor"><button @click="$emit(\'success\')">模拟保存成功</button></div>'
 }
-const Details = { name: 'AccessoryDetailsModal', props: ['accessory'], emits: ['success', 'close'], template: '<accessory-details-modal-stub />' }
+const Details = { name: 'AccessoryDetailsModal', props: ['accessory', 'stockStoreName'], emits: ['success', 'close'], template: '<accessory-details-modal-stub />' }
 const Pagination = { name: 'AccessoryPaginationStub', props: { total: { type: Number, default: 0 } }, emits: ['change'], template: '<div />' }
 const Search = { emits: ['search', 'reset'], template: '<div><slot name="primary" /><slot /><button class="search" @click="$emit(\'search\')">查询</button><button class="reset" @click="$emit(\'reset\')">重置</button></div>' }
 const wrappers: ReturnType<typeof shallowMount>[] = []
@@ -66,7 +66,9 @@ const response = (data = rows, total = data.length) => ({ success: true, data: {
 const referenceOptions = (): AccessoryEntryOptions => ({
   categories: [{ id: 12, name: '充电头', sort_order: 2 }, { id: 11, name: '数据线', sort_order: 1 }],
   brands: [{ id: 21, name: '沃品', sort_order: 1 }], colors: [{ id: 3, name: '白色', sort_order: 1 }],
-  models: [], model_brands: [], suppliers: [], stores: [], units: []
+  models: [], model_brands: [], units: [],
+  suppliers: [{ id: 15, name: '乙供应商', sort_order: 2 }, { id: 18, name: '甲供应商', sort_order: 1 }],
+  stores: [{ id: 5, name: '东店', sort_order: 2 }, { id: 8, name: '西店', sort_order: 1 }]
 })
 const render = async () => {
   const wrapper = mount(AccessoriesView, {
@@ -178,6 +180,53 @@ describe('配件库存与商品模板管理', () => {
       category: undefined, brand_id: undefined, model_name: undefined, color_id: undefined })
   })
 
+  it('库存按授权门店查询并保留翻页与刷新条件，清除后恢复汇总，切换模板不带门店', async () => {
+    mocks.get.mockImplementation(async (_url: string, { params }: { params: { store_id?: number } }) =>
+      response([{ ...rows[0], remaining_stock: params.store_id === 8 ? 3 : 12 }], 45))
+    const wrapper = await render()
+    const supplier = filterSelect(wrapper, '全部供应商')
+    expect(supplier.findAllComponents(ElOption).map(item => item.props('label'))).toEqual(['甲供应商', '乙供应商'])
+    const store = filterSelect(wrapper, '全部门店')
+    expect(store.findAllComponents(ElOption).map(item => item.props('label'))).toEqual(['西店', '东店'])
+    const selectStore = async (id?: number) => {
+      store.vm.$emit('update:modelValue', id)
+      store.vm.$emit('change', id)
+      await flushPromises()
+    }
+    expect(wrapper.get('[data-column="剩余"]').text()).toBe('12')
+    wrapper.findComponent(Pagination).vm.$emit('change', 2, 16)
+    await flushPromises()
+    supplier.vm.$emit('update:modelValue', 18)
+    supplier.vm.$emit('change', 18)
+    await flushPromises()
+    expect(mocks.get.mock.lastCall?.[1].params).toMatchObject({ supplier_id: 18, page: 1 })
+    wrapper.findComponent(Pagination).vm.$emit('change', 2, 16)
+    await flushPromises()
+    await selectStore(8)
+    expect(mocks.get.mock.lastCall?.[1].params).toMatchObject({ mode: 'inventory', supplier_id: 18, store_id: 8, page: 1, status: 1 })
+    expect(wrapper.get('[data-column="剩余"]').text()).toBe('3')
+    await wrapper.get('[data-column="剩余"] button').trigger('click')
+    await flushPromises()
+    expect(wrapper.getComponent(Details).props('stockStoreName')).toBe('西店')
+    wrapper.getComponent(Details).vm.$emit('close')
+    wrapper.findComponent(Pagination).vm.$emit('change', 2, 16)
+    await flushPromises()
+    await button(wrapper, '刷新').trigger('click'); await flushPromises()
+    expect(mocks.get.mock.lastCall?.[1].params).toMatchObject({ supplier_id: 18, store_id: 8, page: 2 })
+    await selectStore()
+    expect(mocks.get.mock.lastCall?.[1].params).toMatchObject({ supplier_id: 18, store_id: undefined, page: 1 })
+    expect(wrapper.get('[data-column="剩余"]').text()).toBe('12')
+    await selectStore(5)
+    await button(wrapper, '商品模板').trigger('click'); await flushPromises()
+    expect(wrapper.find('[aria-label="门店"]').exists()).toBe(false)
+    expect(wrapper.find('[aria-label="供应商"]').exists()).toBe(false)
+    expect(mocks.get.mock.lastCall?.[1].params).toMatchObject({ mode: 'templates', status: 1 })
+    expect(mocks.get.mock.lastCall?.[1].params.store_id).toBeUndefined()
+    expect(mocks.get.mock.lastCall?.[1].params.supplier_id).toBeUndefined()
+    await button(wrapper, '商品库存').trigger('click'); await flushPromises()
+    expect(mocks.get.mock.lastCall?.[1].params).toMatchObject({ mode: 'inventory', supplier_id: undefined, store_id: undefined, status: 1 })
+  })
+
   it('筛选参考资料保留全部选项并使用公共排序，不把首批列表当作候选范围', async () => {
     const options = referenceOptions()
     options.brands = Array.from({ length: 121 }, (_, index) => ({ id: index + 1, name: `品牌${index + 1}`, sort_order: 121 - index }))
@@ -193,24 +242,28 @@ describe('配件库存与商品模板管理', () => {
     const wrapper = await render()
     if (mode === 'templates') { await button(wrapper, '商品模板').trigger('click'); await flushPromises() }
     expect(wrapper.findComponent(Search).find('input[aria-label="状态"]').exists()).toBe(true)
-    expect(wrapper.findAll('.filter-item').map(item => item.attributes('data-field'))).toEqual(['category', 'brand_id', 'model_name', 'color_id', 'status'])
+    const fields = ['category', 'brand_id', 'model_name', 'color_id', 'status']
+    if (mode === 'stock') fields.unshift('supplier_id', 'store_id')
+    expect(wrapper.findAll('.filter-item').map(item => item.attributes('data-field'))).toEqual(fields)
     const status = filterSelect(wrapper, '状态')
-    expect(status.props('modelValue')).toBe(mode === 'stock' ? 1 : 'all')
-    for (const value of [0, 'all', 1] as const) {
+    expect(status.props('modelValue')).toBe(1)
+    for (const value of [1, 0, 'all'] as const) {
       status.vm.$emit('update:modelValue', value); status.vm.$emit('change', value)
       await flushPromises()
       expect(mocks.get.mock.calls.at(-1)?.[1].params).toMatchObject({ page: 1, status: value })
     }
     await button(wrapper, '重置').trigger('click'); await flushPromises()
-    expect(status.props('modelValue')).toBe(mode === 'stock' ? 1 : 'all')
+    expect(status.props('modelValue')).toBe(1)
   })
 
   it('隐藏字段不展示独立筛选，不回传条件；无查看权限不读取选项', async () => {
-    for (const field of ['basic_info.name', 'basic_info.category', 'basic_info.brand_name', 'basic_info.model_name', 'basic_info.color_name', 'status_info.status']) mocks.hidden.add(field)
+    for (const field of ['basic_info.name', 'basic_info.category', 'basic_info.brand_name', 'basic_info.model_name', 'basic_info.color_name', 'basic_info.supplier_name', 'stock_info.distribution', 'status_info.status']) mocks.hidden.add(field)
     const wrapper = await render()
-    for (const label of ['商品名称', '商品类型', '品牌', '适配型号', '颜色', '状态']) expect(wrapper.find(`input[aria-label="${label}"]`).exists()).toBe(false)
+    for (const label of ['商品名称', '供应商', '门店', '商品类型', '品牌', '适配型号', '颜色', '状态']) expect(wrapper.find(`input[aria-label="${label}"]`).exists()).toBe(false)
     await button(wrapper, '查询').trigger('click'); await flushPromises()
-    expect(mocks.get.mock.calls.at(-1)?.[1].params).toMatchObject({ category: undefined, brand_id: undefined, model_name: undefined, color_id: undefined })
+    expect(mocks.get.mock.lastCall?.[1].params.store_id).toBeUndefined()
+    expect(mocks.get.mock.lastCall?.[1].params.supplier_id).toBeUndefined()
+    expect(mocks.get.mock.calls.at(-1)?.[1].params).toMatchObject({ status: undefined, category: undefined, brand_id: undefined, model_name: undefined, color_id: undefined })
     mocks.view = false; mocks.options.mockClear(); mocks.get.mockClear()
     await render()
     expect(mocks.options).not.toHaveBeenCalled()
@@ -294,10 +347,15 @@ describe('配件库存与商品模板管理', () => {
     expect(wrapper.find('[data-column="总库存"]').text()).toContain('6')
   })
 
-  it('详情收到盘点成功后刷新店铺库存并向主列表通知', async () => {
-    const wrapper = shallowMount(AccessoryDetailsModal, { props: { accessory: rows[0] },
+  it('详情区分所选门店库存与授权范围明细，盘点成功后刷新并通知主列表', async () => {
+    const wrapper = shallowMount(AccessoryDetailsModal, { props: { accessory: rows[0], stockStoreName: '西店' },
       global: { stubs: { MobileDialog: { template: '<div><slot /><slot name="footer" /></div>' }, DataEmptyState: true } } })
     wrappers.push(wrapper)
+    expect(wrapper.text()).toContain('库存信息（西店）')
+    expect(wrapper.text()).toContain('以下明细包含所有授权门店')
+    await wrapper.setProps({ stockStoreName: '' })
+    expect(wrapper.text()).not.toContain('西店')
+    expect(wrapper.text()).not.toContain('以下明细包含所有授权门店')
     const locations = wrapper.findComponent({ name: 'AccessoryStockLocations' })
     expect(locations.props('refreshKey')).toBe(0)
     wrapper.findComponent({ name: 'AccessoryBatchStock' }).vm.$emit('success')
@@ -365,10 +423,19 @@ describe('配件库存与商品模板管理', () => {
     expect(hiddenStatus.findAll('.status-in-stock, .status-low-stock, .status-out-of-stock')).toHaveLength(0)
   })
 
-  it('模板页默认查询全部状态，展示未入库和停用模板，新建/编辑复用模板表单', async () => {
+  it('模板页默认仅展示启用模板，未入库也可见，选择全部后可查看停用模板并复用模板表单', async () => {
+    mocks.get.mockImplementation(async (_url: string, { params }: { params: { status: number | 'all' } }) =>
+      response(rows.filter(row => params.status === 'all' || row.status === params.status)))
     const wrapper = await render()
     expect(mocks.get.mock.calls[0][1].params).toMatchObject({ mode: 'inventory', page: 1, page_size: 16, status: 1 })
     await button(wrapper, '商品模板').trigger('click')
+    await flushPromises()
+    expect(mocks.get.mock.lastCall?.[1].params).toMatchObject({ mode: 'templates', status: 1 })
+    expect(wrapper.text()).toContain('未入库模板')
+    expect(wrapper.text()).not.toContain('停用模板')
+    const status = filterSelect(wrapper, '状态')
+    status.vm.$emit('update:modelValue', 'all')
+    status.vm.$emit('change', 'all')
     await flushPromises()
     expect(mocks.get.mock.lastCall?.[1].params).toMatchObject({ mode: 'templates', status: 'all' })
     expect(wrapper.text()).toContain('未入库模板')

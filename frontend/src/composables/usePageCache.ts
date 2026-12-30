@@ -48,9 +48,10 @@ export async function useCachedRequest<T>(
   }
 
   // 3. 发起请求
+  const requestGeneration = cacheGeneration
+  let requestPromise: Promise<T> | undefined
   try {
-    const requestGeneration = cacheGeneration
-    const requestPromise = fetcher()
+    requestPromise = fetcher()
 
     if (deduplicate) {
       pendingRequests.set(key, requestPromise)
@@ -63,15 +64,9 @@ export async function useCachedRequest<T>(
       globalApiCache.set(key, data, ttl)
     }
 
-    // 5. 清理去重标记
-    pendingRequests.delete(key)
-
-    return data as T
+    return data
   } catch (error) {
-    // 6. 请求失败时，尝试返回过期缓存
-    pendingRequests.delete(key)
-
-    if (useStale) {
+    if (useStale && requestGeneration === cacheGeneration) {
       // 尝试获取任何缓存（包括过期的）
       const staleCache = getStaleCache(key)
       if (staleCache) {
@@ -81,6 +76,10 @@ export async function useCachedRequest<T>(
     }
 
     throw error
+  } finally {
+    if (deduplicate && requestPromise && pendingRequests.get(key) === requestPromise) {
+      pendingRequests.delete(key)
+    }
   }
 }
 

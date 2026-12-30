@@ -92,6 +92,29 @@
                 </el-input>
               </template>
               <div
+                v-for="field in inventoryFilters"
+                :key="field.key"
+                class="form-group filter-item"
+                :data-field="field.key"
+              >
+                <el-select
+                  v-model="filters[field.key]"
+                  :placeholder="`全部${field.label}`"
+                  :aria-label="field.label"
+                  clearable
+                  filterable
+                  :loading="filterOptionsLoading"
+                  @change="handleSearch"
+                >
+                  <el-option
+                    v-for="item in filterOptions[field.options]"
+                    :key="String(item.id)"
+                    :label="item.name"
+                    :value="Number(item.id)"
+                  />
+                </el-select>
+              </div>
+              <div
                 v-if="canViewAccessoryField('category')"
                 class="form-group filter-item"
                 data-field="category"
@@ -176,7 +199,7 @@
                 data-field="status"
               >
                 <el-select
-                  v-model="listStatus"
+                  v-model="filters.status"
                   placeholder="状态"
                   aria-label="状态"
                   @change="handleSearch"
@@ -561,6 +584,7 @@
       <AccessoryDetailsModal
         v-if="showDetailsModal && selectedAccessory"
         :accessory="selectedAccessory"
+        :stock-store-name="stockStoreName"
         :has-actions="canEdit || (canStockIn && isAccessoryEnabled(selectedAccessory)) || (!isTemplateMode && canTransfer) || (canDelete && (isTemplateMode ? isAccessoryEnabled(selectedAccessory) : canDeleteUnusedBrandVariant(selectedAccessory)))"
         @close="closeDetailsModal"
         @success="handleInventoryAdjusted"
@@ -687,7 +711,12 @@ const accessories = ref<AccessoryRecord[]>([])
 const total = ref(0)
 const activeMode = ref<'stock' | 'templates'>('stock')
 const isTemplateMode = computed(() => activeMode.value === 'templates')
-const listStatus = ref<'all' | 0 | 1>(1)
+const inventoryFields = [
+  { key: 'supplier_id', label: '供应商', options: 'suppliers', permission: 'supplier_name' },
+  { key: 'store_id', label: '门店', options: 'stores', permission: 'distribution' }
+] as const
+const inventoryFilters = computed(() => isTemplateMode.value ? [] :
+  inventoryFields.filter(field => canViewAccessoryField(field.permission)))
 const { nextRequest, isCanceledError } = useLatestRequest()
 const templateEditRequest = useLatestRequest()
 const profileEditOnlyModal = ref(false)
@@ -700,8 +729,28 @@ const stockEditOnlyModal = ref(false)
 const selectedAccessory = ref<AccessoryRecord | null>(null)
 const searchExpanded = ref(false)
 const searchKeyword = ref('')
-const filters = ref<{ category?: string; brand_id?: number; model_name: string; color_id?: number }>({ model_name: '' })
-const filterOptions = ref<Pick<AccessoryEntryOptions, 'categories' | 'brands' | 'colors'>>({ categories: [], brands: [], colors: [] })
+interface AccessoryFilters {
+  supplier_id?: number
+  store_id?: number
+  category?: string
+  brand_id?: number
+  model_name: string
+  color_id?: number
+  status: 'all' | 0 | 1
+}
+const defaultFilters = (): AccessoryFilters => ({ model_name: '', status: 1 })
+const filters = ref(defaultFilters())
+const filterOptions = ref<Pick<AccessoryEntryOptions, 'suppliers' | 'stores' | 'categories' | 'brands' | 'colors'>>({
+  suppliers: [], stores: [], categories: [], brands: [], colors: []
+})
+const inventoryParams = computed(() => {
+  const params: Pick<AccessoryFilters, 'supplier_id' | 'store_id'> = {}
+  for (const { key } of inventoryFilters.value) params[key] = filters.value[key]
+  return params
+})
+const stockStoreName = computed(() => inventoryParams.value.store_id
+  ? filterOptions.value.stores.find(store => Number(store.id) === inventoryParams.value.store_id)?.name
+  : undefined)
 const filterOptionsLoading = ref(false)
 const filterOptionsError = ref('')
 const filterOptionsRequest = useLatestRequest()
@@ -747,8 +796,7 @@ const handleSearch = async () => {
 
 const handleReset = async () => {
   searchKeyword.value = ''
-  filters.value = { model_name: '' }
-  listStatus.value = isTemplateMode.value ? 'all' : 1
+  filters.value = defaultFilters()
   await handleSearch()
 }
 
@@ -780,9 +828,13 @@ const loadFilterOptions = async () => {
     const response = await getAccessoryEntryOptions()
     if (!request.isLatest() || !canView.value) return
     const data = response.data
-    if (!response.success || !data || ![data.categories, data.brands, data.colors].every(Array.isArray)) throw new Error('筛选选项响应无效')
+    if (!response.success || !data || ![data.suppliers, data.stores, data.categories, data.brands, data.colors].every(Array.isArray)) throw new Error('筛选选项响应无效')
     filterOptions.value = {
-      categories: sortOptionsByOrder(data.categories), brands: sortOptionsByOrder(data.brands), colors: sortOptionsByOrder(data.colors)
+      suppliers: sortOptionsByOrder(data.suppliers),
+      stores: sortOptionsByOrder(data.stores),
+      categories: sortOptionsByOrder(data.categories),
+      brands: sortOptionsByOrder(data.brands),
+      colors: sortOptionsByOrder(data.colors)
     }
     return true
   } catch (err) {
@@ -807,11 +859,12 @@ const loadAccessories = async (showLoadingState = true, preserveOnError = false)
         page: currentPage.value,
         page_size: itemsPerPage.value,
         search: canViewAccessoryField('name') ? searchKeyword.value.trim() || undefined : undefined,
+        ...inventoryParams.value,
         category: canViewAccessoryField('category') ? filters.value.category || undefined : undefined,
         brand_id: canViewAccessoryField('brand_name') ? filters.value.brand_id || undefined : undefined,
         model_name: canViewAccessoryField('model_name') ? filters.value.model_name.trim() || undefined : undefined,
         color_id: canViewAccessoryField('color_name') ? filters.value.color_id || undefined : undefined,
-        status: canViewAccessoryField('status') ? listStatus.value : undefined
+        status: canViewAccessoryField('status') ? filters.value.status : undefined
       },
       signal: request.signal,
       showError: false,

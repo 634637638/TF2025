@@ -28,13 +28,27 @@ export function getCartId(): string {
 // 购物车状态
 const cartCount = ref(0)
 const cartTotal = ref(0)
+let cartRevision = 0
+
+function setCartSummary(data: Pick<CartData, 'count' | 'total'>) {
+  cartRevision++
+  cartCount.value = data.count || 0
+  cartTotal.value = data.total || 0
+  storage.setH5CartCount(cartCount.value)
+}
+
+function syncCartCount() {
+  cartRevision++
+  cartCount.value = storage.getH5CartId() ? storage.getH5CartCount() : 0
+}
 
 export function useCart() {
   // 添加商品到购物车
   const addCartItem = async (phoneId: number, quantity: number = 1) => {
     try {
       const cartId = getCartId()
-      await addToCart(cartId, phoneId, quantity)
+      const response = await addToCart(cartId, phoneId, quantity)
+      if (response.success === false) return { success: false, message: response.message }
 
       // 更新购物车数量
       await refreshCart()
@@ -51,9 +65,9 @@ export function useCart() {
   const refreshCart = async () => {
     try {
       const cartId = getCartId()
-      const data = await fetchCart(cartId) as CartData
-      cartCount.value = data.count || 0
-      cartTotal.value = data.total || 0
+      const revision = ++cartRevision
+      const data = await fetchCart(cartId)
+      if (revision === cartRevision && storage.getH5CartId() === cartId) setCartSummary(data)
     } catch (error) {
       logger.error('获取购物车失败:', error)
     }
@@ -61,6 +75,7 @@ export function useCart() {
 
   // 清空购物车
   const clearCartData = () => {
+    cartRevision++
     cartCount.value = 0
     cartTotal.value = 0
   }
@@ -71,6 +86,8 @@ export function useCart() {
     getCartId,
     addCartItem,
     refreshCart,
+    setCartSummary,
+    syncCartCount,
     clearCartData
   }
 }

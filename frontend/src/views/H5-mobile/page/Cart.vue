@@ -111,12 +111,13 @@ import { H5_STORAGE_KEYS } from '@/constants/storage'
 import Image from '@/components/Image.vue'
 import SectionLoading from '@/components/SectionLoading.vue'
 import { logger } from '@/utils/logger'
-import { getCartId as ensureCartId } from '@/composables/useCart'
+import { useCart } from '@/composables/useCart'
 import { formatAmount } from '@/utils/format'
 import { useNotification } from '@/composables/useNotification'
 const globalNotifications = useNotification()
 
 const router = useRouter()
+const { getCartId: ensureCartId, setCartSummary } = useCart()
 
 // 数据
 const cartData = ref<CartData | null>(null)
@@ -176,7 +177,7 @@ const loadCart = async () => {
     selectedItems.value = validSelectedItems
 
     // 更新本地存储的数量
-    storage.setH5CartCount(cartData.value.count)
+    setCartSummary(cartData.value)
   } catch (error) {
     logger.error('获取购物车失败:', error)
     cartData.value = { items: [], total: 0, count: 0 }

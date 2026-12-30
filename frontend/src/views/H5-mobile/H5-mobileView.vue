@@ -42,15 +42,19 @@
       :class="{ 'with-header': showHeader, 'with-bottom-nav': showBottomNav }"
     >
       <router-view v-slot="{ Component }">
-        <KeepAlive v-if="keepProductList">
+        <KeepAlive
+          v-if="keepBrowsing"
+          :max="2"
+        >
           <component
             :is="Component"
-            v-if="route.name === 'MobileProducts' && Component"
+            v-if="isCatalog && Component"
+            :key="route.name"
           />
         </KeepAlive>
         <component
           :is="Component"
-          v-if="route.name !== 'MobileProducts' && Component"
+          v-if="!isCatalog && Component"
           :key="route.fullPath"
         />
       </router-view>
@@ -172,6 +176,8 @@ import { useRoute, useRouter } from 'vue-router'
 
 import { getPublicConfig, type ShopConfig } from '@/api/shop-public'
 import { formatPhone } from '@/utils/format'
+import { useCart } from '@/composables'
+import { H5_STORAGE_KEYS } from '@/constants/storage'
 import { storage } from '@/services/storage'
 import { H5_SESSION_EXPIRED_EVENT } from '@/utils/auth-session'
 import { logger } from '@/utils/logger'
@@ -186,7 +192,7 @@ const router = useRouter()
 const shopConfig = ref<Partial<ShopConfig>>({})
 
 // 购物车数量
-const cartCount = ref(0)
+const { cartCount, refreshCart, syncCartCount } = useCart()
 
 // 客服弹窗
 const serviceVisible = ref(false)
@@ -221,9 +227,10 @@ const showBottomNav = computed(() => {
   return !hideBottomNavRoutes.some(path => route.path.startsWith(path))
 })
 
-const keepProductList = computed(() => (
-  route.name === 'MobileProducts' || route.path === '/m/product' || route.path.startsWith('/m/product/')
-))
+// 仅保留浏览页。结算、订单及账号切换离开浏览流程，返回时重新读取库存。
+const isCatalog = computed(() => route.name === 'MobileHome' || route.name === 'MobileProducts')
+const keepBrowsing = computed(() => isCatalog.value || route.name === 'MobileCart' ||
+  route.path === '/m/product' || route.path.startsWith('/m/product/'))
 
 // 页面标题
 const pageTitle = computed(() => {
@@ -260,16 +267,6 @@ const loadConfig = async () => {
   }
 }
 
-// 更新购物车数量
-const updateCartCount = () => {
-  const cartId = storage.getH5CartId()
-  if (cartId) {
-    // 这里可以调用API获取购物车数量
-    const count = storage.getH5CartCount()
-    cartCount.value = count
-  }
-}
-
 // 显示客服弹窗
 const showServiceDialog = () => {
   serviceVisible.value = true
@@ -296,8 +293,7 @@ const copyWechat = () => {
 }
 
 const handleCartStorageChange = (event: StorageEvent) => {
-  if (event.key !== 'h5_cart_count') return
-  cartCount.value = event.newValue ? parseInt(event.newValue, 10) || 0 : 0
+  if (event.key === H5_STORAGE_KEYS.CART_COUNT || event.key === H5_STORAGE_KEYS.CART_ID) syncCartCount()
 }
 
 const handleSessionExpired = () => {
@@ -309,7 +305,8 @@ const handleSessionExpired = () => {
 
 onMounted(() => {
   loadConfig()
-  updateCartCount()
+  syncCartCount()
+  if (route.name !== 'MobileCart' && storage.getH5CartId()) void refreshCart()
 
   // 监听购物车变化
   window.addEventListener('storage', handleCartStorageChange)
@@ -323,7 +320,7 @@ onUnmounted(() => {
 
 // 暴露方法供子组件调用
 defineExpose({
-  updateCartCount
+  updateCartCount: syncCartCount
 })
 </script>
 
